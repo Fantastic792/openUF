@@ -347,6 +347,8 @@ than a few hours. The upstream projects' results for some of these are
   and the address is found on the LAN bridge.
 - **A MAC filter with no addresses yet stopped every WiFi change** on that AP. It now
   applies, and with an empty allow list nobody joins that network, as on a UniFi AP.
+- **A static IP that could not be applied was still remembered**, so openUF kept
+  retrying it at every start. It is now recorded only once it is in place.
 
 **Fixed in 1.0.1** (upgrade if you run 1.0.0; [release notes](docs/release-notes/1.0.1.md)):
 
