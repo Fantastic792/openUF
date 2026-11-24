@@ -2,6 +2,8 @@
 -- Run from project root: lua tests/run_tests.lua
 
 local netconfig = dofile("openuf/netconfig.lua")
+-- No test reads the host's own interfaces: a port with no master by default.
+netconfig._read = function() return "" end
 
 local function with_capture(fn)
 	local cmds = {}
@@ -12,6 +14,20 @@ local function with_capture(fn)
 	end
 	fn(cmds)
 	netconfig._exec = orig
+end
+
+-- Runs fn(cmds) with eth0 a port of `master` (nil: no master).
+local function with_master(master, fn)
+	local o_read = netconfig._read
+	netconfig._read = function(cmd)
+		if cmd == "readlink /sys/class/net/eth0/master 2>/dev/null" and master then
+			return "../../../virtual/net/" .. master .. "\n"
+		end
+		return ""
+	end
+	local ok, err = pcall(with_capture, fn)
+	netconfig._read = o_read
+	if not ok then error(err, 0) end
 end
 
 local RELOAD = "/etc/init.d/network reload 2>/dev/null"
@@ -459,6 +475,41 @@ return {
 				assert_true(netconfig.apply_static("br-lan", "192.0.2.10", "255.255.255.0",
 					nil, nil, "lan"), "applied the old way")
 				assert_eq(cmds[1], "ip addr flush dev br-lan 2>/dev/null", "kernel path")
+			end)
+		end
+	},
+	{
+		name = "netconfig: _l3dev gives a bridge port's master, else the name as given",
+		fn = function()
+			with_master("br-lan", function()
+				assert_eq(netconfig._l3dev("eth0"), "br-lan", "port of br-lan")
+			end)
+			with_master(nil, function()
+				assert_eq(netconfig._l3dev("eth0"), "eth0", "no master: unchanged")
+			end)
+			with_master("br-lan;reboot", function()
+				assert_eq(netconfig._l3dev("eth0"), "eth0", "a master name that is not one: unchanged")
+			end)
+			assert_eq(netconfig._l3dev("eth0;x"), "eth0;x", "a bad name is never read with")
+		end
+	},
+	{
+		name = "netconfig: ip addr fallback puts the address on the port's bridge, not the port",
+		fn = function()
+			with_master("br-lan", function(cmds)
+				assert_true(netconfig.apply_static("eth0", "192.0.2.10", "255.255.255.0", "192.0.2.1"),
+					"applied")
+				assert_eq(cmds[1], "ip addr flush dev br-lan 2>/dev/null", "flush the bridge")
+				assert_eq(cmds[2], "ip addr add 192.0.2.10/24 dev br-lan 2>/dev/null", "add on the bridge")
+			end)
+			with_master("br-lan", function(cmds)
+				assert_true(netconfig.apply_dhcp("eth0"), "dhcp")
+				assert_eq(cmds[1], "ip addr flush dev br-lan 2>/dev/null", "dhcp: flush the bridge")
+				assert_eq(cmds[2], "udhcpc -i br-lan -n -q 2>/dev/null", "dhcp: lease on the bridge")
+			end)
+			with_master("br-lan", function(cmds)
+				assert_true(netconfig.restore("eth0", {addrs = {"192.0.2.10/24"}}), "restore")
+				assert_eq(cmds[1], "ip -4 addr flush dev br-lan 2>/dev/null", "restore: the bridge")
 			end)
 		end
 	},

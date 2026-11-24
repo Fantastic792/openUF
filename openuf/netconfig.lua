@@ -12,7 +12,7 @@
 	All operations are safe no-ops without an iface (unconfigured hardware),
 	matching led.lua/ucihelper.lua's convention.
 
-	Where it lands (plan v2.0 Task 9b): given the UCI interface name
+	Where it lands: given the UCI interface name
 	(dev.conf.net.lan_name) and a libuci that knows it, the address is written
 	to network.<name> and netifd is reloaded -- persistent, and on the L3
 	device netifd runs rather than a bridge port. Otherwise (no libuci, no
@@ -194,6 +194,7 @@ function M.apply_static(iface, ip, netmask, gateway, dns, ifname)
 			gateway = (gateway and gateway ~= "" and gateway ~= "0.0.0.0") and gateway or nil,
 			dns = ipv4_list(dns)})
 	end
+	iface = M._l3dev(iface)
 	local prefix = M.netmask_to_prefix(netmask)
 	M._exec(string.format("ip addr flush dev %s 2>/dev/null", iface))
 	M._exec(string.format("ip addr add %s/%d dev %s 2>/dev/null", ip, prefix, iface))
@@ -219,6 +220,18 @@ local function is_cidr(s)
 	return a ~= nil and is_ipv4(a) and tonumber(p) <= 32
 end
 
+-- The device the `ip addr` fallback acts on. Most board maps name a bridge
+-- PORT as lan_cpueth (eth0, lan1, wan); an address on a port is never
+-- answered, the bridge owns the traffic. So a port that has a master (its
+-- bridge, or a bond) gives way to that master. Anything else stays as named.
+function M._l3dev(iface)
+	if not valid_iface(iface) then return iface end
+	-- readlink gives a relative sysfs path, ../../virtual/net/br-lan
+	local m = M._read(string.format("readlink /sys/class/net/%s/master 2>/dev/null", iface))
+		:match("^%.%./%S*/([^/%s]+)%s*$")
+	return valid_iface(m) and m or iface
+end
+
 -- What iface carries now, for a commit-confirm rollback (inform.lua):
 -- {addrs = {"a.b.c.d/nn", ...}, gw = "a.b.c.d" or nil, dns = {...}}.
 -- The kernel's view, not ours: it is right whether the address came from a
@@ -233,6 +246,7 @@ function M.snapshot(iface, ifname)
 		snap.uci = {}
 		for _, o in ipairs(UCI_OPTS) do snap.uci[o] = c:get("network", ifname, o) end
 	end
+	iface = M._l3dev(iface)
 	local out = M._read(string.format("ip -4 -o addr show dev %s 2>/dev/null", iface))
 	for cidr in out:gmatch("inet (%d+%.%d+%.%d+%.%d+/%d+)") do
 		if is_cidr(cidr) then snap.addrs[#snap.addrs + 1] = cidr end
@@ -279,6 +293,7 @@ function M.restore(iface, snap, ifname)
 	-- Had addresses, none usable: a corrupt record. Flushing would leave
 	-- the port with nothing, worse than the push it means to undo.
 	if #snap.addrs > 0 and #good == 0 then return false end
+	iface = M._l3dev(iface)
 	M._exec(string.format("ip -4 addr flush dev %s 2>/dev/null", iface))
 	for _, cidr in ipairs(good) do
 		M._exec(string.format("ip addr add %s dev %s 2>/dev/null", cidr, iface))
@@ -299,6 +314,7 @@ function M.apply_dhcp(iface, ifname)
 	if not valid_iface(iface) then return false end
 	local c = uci_iface(ifname)
 	if c then return write_opts(c, ifname, {proto = "dhcp"}) end
+	iface = M._l3dev(iface)
 	M._exec(string.format("ip addr flush dev %s 2>/dev/null", iface))
 	M._exec(string.format("udhcpc -i %s -n -q 2>/dev/null", iface))
 	return true
