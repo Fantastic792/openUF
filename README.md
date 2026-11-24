@@ -349,6 +349,8 @@ than a few hours. The upstream projects' results for some of these are
   applies, and with an empty allow list nobody joins that network, as on a UniFi AP.
 - **A static IP that could not be applied was still remembered**, so openUF kept
   retrying it at every start. It is now recorded only once it is in place.
+- **A static IP could land on a bridge port instead of the bridge** on boards whose LAN
+  port sits in br-lan, leaving the AP unreachable. It now goes on the bridge.
 
 **Fixed in 1.0.1** (upgrade if you run 1.0.0; [release notes](docs/release-notes/1.0.1.md)):
 
