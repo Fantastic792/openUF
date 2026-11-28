@@ -76,6 +76,7 @@ class MultiTest(unittest.TestCase):
         script = next(s.decode() for s in lab.t["vm3"].stdin if s and b"wpa_cli -i $IF roam" in s)
         self.assertIn(fakes.mac(2), script)  # the second AP's BSSID is the only one it may pick
         self.assertNotIn("/etc/hwsim-air.conf", script)  # nobody's air is cut
+        self.assertNotIn("sleep 4;", script)  # waits for the scan results, not a fixed 4 s (5 GHz scans take longer)
         self.assertTrue(c["roam"]["ok"], c["roam"]["detail"])
 
     def test_a_hard_cut_has_its_own_looser_limit(self):

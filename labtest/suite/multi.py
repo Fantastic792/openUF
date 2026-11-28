@@ -80,8 +80,10 @@ def run(conf, ctl):
         air((client, a2, "default"), (a2, client, "default"))  # the cable is still up: lab.sh reaches the client
         st["roamed"] = True
         targets = "|".join(sorted(common.bssids(a2)))
-        go = (f"( sleep 5; wpa_cli -i $IF scan >/dev/null; sleep 4; "
-              f"B=$(wpa_cli -i $IF scan_results | grep -ioE '{targets}' | head -1); "
+        # a 5 GHz scan can take >4 s (FAIL-BUSY meanwhile): poll the results, ask again every 5 s, 20 s max
+        go = (f"( sleep 5; B=; i=0; while [ -z \"$B\" ] && [ $i -lt 20 ]; do "
+              f"[ $((i % 5)) -eq 0 ] && wpa_cli -i $IF scan >/dev/null; sleep 1; i=$((i + 1)); "
+              f"B=$(wpa_cli -i $IF scan_results | grep -ioE '{targets}' | head -1); done; "
               f"wpa_cli -i $IF roam $B > /tmp/suite-roam.out 2>&1 ) &")
         return window([("go", go), ping(), ("roamed", "cat /tmp/suite-roam.out")], a1, a2, "roam_max_s")
 
