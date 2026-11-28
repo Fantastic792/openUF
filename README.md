@@ -319,6 +319,13 @@ than a few hours. The upstream projects' results for some of these are
 
 ## Known issues
 
+**Fixed for the next release** (on main, not released yet):
+
+- **A static IP could land on a bridge port instead of the bridge** on boards whose LAN
+  port sits in br-lan, leaving the AP unreachable. It now goes on the bridge.
+- **A static IP that could not be applied was still remembered**, so openUF kept
+  retrying it at every start. It is now recorded only once it is in place.
+
 **Fixed in 1.0.6** ([release notes](docs/release-notes/1.0.6.md)):
 
 - **Channel AI's quick scan swept every band on each radio** on boards where one radio
@@ -347,10 +354,6 @@ than a few hours. The upstream projects' results for some of these are
   and the address is found on the LAN bridge.
 - **A MAC filter with no addresses yet stopped every WiFi change** on that AP. It now
   applies, and with an empty allow list nobody joins that network, as on a UniFi AP.
-- **A static IP that could not be applied was still remembered**, so openUF kept
-  retrying it at every start. It is now recorded only once it is in place.
-- **A static IP could land on a bridge port instead of the bridge** on boards whose LAN
-  port sits in br-lan, leaving the AP unreachable. It now goes on the bridge.
 
 **Fixed in 1.0.1** (upgrade if you run 1.0.0; [release notes](docs/release-notes/1.0.1.md)):
 
@@ -367,6 +370,12 @@ than a few hours. The upstream projects' results for some of these are
 - **Four settings in the lab's change-and-restore table** (disable a device, mesh station
   off, network enable, port security) do not restore cleanly. Some look like
   test-side problems; port security needs real switch ports to check.
+- **"Push everything again" requests may go unanswered.** In three cases openUF asks the
+  controller for its whole configuration by clearing its config version: after an upgrade
+  from a build with the old 802.11r translator, after a plugin change, and when it learns a
+  new roaming neighbour. In the lab the controller accepted the cleared version and sent
+  nothing, so those changes wait for the next change made in the controller; any edit
+  there applies them.
 - The file-by-file audit is about a third of the way through the core files. Findings are
   fixed or listed here before a release.
 
