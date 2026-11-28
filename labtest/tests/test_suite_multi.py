@@ -1,9 +1,15 @@
+import os
+import shutil
+import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
 from labtest.suite import multi
 from labtest.suite.common import SKIP
 from labtest.tests import suite_fakes as fakes
+
+_POPEN = subprocess.Popen  # the lab fakes patch subprocess; the roam script runs under a real sh
 
 
 class MultiTest(unittest.TestCase):
@@ -78,6 +84,32 @@ class MultiTest(unittest.TestCase):
         self.assertNotIn("/etc/hwsim-air.conf", script)  # nobody's air is cut
         self.assertNotIn("sleep 4;", script)  # waits for the scan results, not a fixed 4 s (5 GHz scans take longer)
         self.assertTrue(c["roam"]["ok"], c["roam"]["detail"])
+
+    def _roam_to(self, scan):
+        """Run the soft roam's script under sh with a fake wpa_cli and sleep; return what it roamed to."""
+        lab = fakes.Lab(self)
+        multi.run(lab.conf, lab.ctl)
+        script = next(s.decode() for s in lab.t["vm3"].stdin if s and b"wpa_cli -i $IF roam" in s)
+        go = script[script.index("( sleep 5;"):script.index("/tmp/suite-roam.out")] + "/dev/null )"
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        fake = {"scan": "bssid / frequency / signal level / flags / ssid\n" + scan, "sleep": "#!/bin/sh\n",
+                "wpa_cli": f'#!/bin/sh\ncase "$3" in scan) echo OK;; scan_results) cat {d}/scan;; '
+                           f'roam) echo "$4" > {d}/roamed;; esac\n'}
+        for n, body in fake.items():
+            with open(os.path.join(d, n), "w") as f:
+                f.write(body)
+            os.chmod(os.path.join(d, n), 0o755)
+        _POPEN(["sh", "-c", go], env=dict(os.environ, PATH=d + ":" + os.environ["PATH"], IF="sta0")).communicate()
+        with open(os.path.join(d, "roamed")) as f:
+            return f.read().strip()
+
+    def test_the_soft_roam_takes_the_test_wlans_bssid_only(self):
+        # the second AP's other SSIDs and its mesh BSS are in the scan too; roaming to one of them fails
+        other = f"{fakes.mac(2)}\t5785\t-45\t[WPA2-EAP-CCMP][ESS]\tLabEAP\n"
+        self.assertEqual(self._roam_to(other), "")
+        mine = f"{fakes.mac(2)}\t5785\t-45\t[WPA2-PSK+FT/PSK-CCMP][ESS]\t{fakes.WLAN}\n"
+        self.assertEqual(self._roam_to(other + mine), fakes.mac(2))
 
     def test_a_hard_cut_has_its_own_looser_limit(self):
         lab = fakes.Lab(self, loss_from=40, loss_to=70)  # 6 s: over roam_max_s 3, under ap_loss_max_s 10
