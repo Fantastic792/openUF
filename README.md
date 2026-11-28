@@ -319,7 +319,7 @@ than a few hours. The upstream projects' results for some of these are
 
 ## Known issues
 
-**Fixed for the next release** (on main, not released yet):
+**Fixed in 1.0.8** ([release notes](docs/release-notes/1.0.8.md)):
 
 - **A static IP could land on a bridge port instead of the bridge** on boards whose LAN
   port sits in br-lan, leaving the AP unreachable. It now goes on the bridge.
