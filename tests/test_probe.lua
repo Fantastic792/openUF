@@ -111,7 +111,7 @@ return {
 				assert_not_nil(by["archer-c5-v1"], "swconfig map listed")
 				assert_eq(by["archer-c5-v1"].title, "TP-Link Archer C5 v1", "title from the header, suffix dropped")
 				assert_eq(by["archer-c5-v1"].boards[1], "tplink,archer-c5-v1", "boards from dev.openwrt_boards")
-				assert_eq(by["archer-c5-v1"].ufmodel, "u6iw", "its identity")
+				assert_eq(by["archer-c5-v1"].ufmodel, "uhdiw", "its identity")
 				assert_false(by["archer-c5-v1"].dsa, "swconfig")
 				assert_true(by["jiorouter-ax6000-jidu6101"].dsa, "DSA")
 				assert_true(by["archer-a7-v5"].unverified, "the ⚠ header is reported")

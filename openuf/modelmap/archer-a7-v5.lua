@@ -33,8 +33,8 @@
 
 	Presented to the controller as a UAP-IW-HD (ufmodel/uhdiw.lua): WiFi 5
 	like this hardware, five ethernet sockets like this hardware. That
-	identity is itself unvalidated -- if adoption stalls under it, switch the
-	ufmodel line at the bottom to "u6iw", which is validated end-to-end.
+	identity is proven in the VM lab (2026-11-29), not yet on hardware -- if
+	adoption stalls under it, switch the ufmodel line at the bottom to "u6iw".
 ]]--
 
 local dev = {}

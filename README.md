@@ -319,6 +319,13 @@ than a few hours. The upstream projects' results for some of these are
 
 ## Known issues
 
+**Changed for the next release** (on main, not released yet):
+
+- **The TP-Link Archer C5 v1 and the BT Home Hub 5 Type A now show as a UAP-IW-HD** (WiFi 5,
+  like their radios) instead of a U6 In-Wall (WiFi 6). Proven in the VM lab, not yet on
+  these boards. A unit adopted before keeps the old model in the controller and is offered a
+  firmware update: after upgrading, forget it in the controller and adopt it again.
+
 **Fixed in 1.0.8** ([release notes](docs/release-notes/1.0.8.md)):
 
 - **A static IP could land on a bridge port instead of the bridge** on boards whose LAN

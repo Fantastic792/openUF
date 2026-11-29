@@ -9,8 +9,11 @@
 	(each radio's band is read from its own UCI `band`/`hwmode`), but it is the
 	first thing to check when reading a `uci show wireless` dump from this board.
 
-	openUF presents itself as an 802.11ax U6-InWall on top of this 802.11n/ac
-	hardware; controller-pushed channel widths are clamped down to what these
+	Presented to the controller as a UAP-IW-HD (ufmodel/uhdiw.lua) since 2026-11-29: WiFi 5
+	like this hardware, five ethernet sockets like this hardware (proven in the VM lab: fresh
+	adoption and the five-port fake board). It was a U6-InWall before: a unit adopted under that
+	identity keeps its old model in the controller and is offered an update until it is
+	forgotten and adopted again. Controller-pushed channel widths are clamped down to what these
 	radios can really do (see ucihelper's clamp_htmode).
 ]]--
 
@@ -122,7 +125,7 @@ dev.conf.vlan = {
 dev.openuf = {}
 
 dev.openuf.uap = {
-	ufmodel		= "u6iw",
+	ufmodel		= "uhdiw",	-- UAP-IW-HD; see the header
 	hwassign	= {"radio0", "radio1"},	-- radio0 = 5 GHz, radio1 = 2.4 GHz
 }
 

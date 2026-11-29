@@ -11,10 +11,10 @@ identity sets the model, the radio slots and the port list the controller expect
 
 | Identity (`ufmodel`) | Shown as | Used by | Proof |
 |---|---|---|---|
-| `u6iw` (default) | U6 In-Wall (U6IW), WiFi 6, 5 ports | 8 board maps | hardware |
+| `u6iw` (default) | U6 In-Wall (U6IW), WiFi 6, 5 ports | 6 board maps | hardware |
 | `u7hd` | UAP-AC-HD (U7HD), WiFi 5 | 3 board maps | none |
 | `uapg1-lr` | UAP-LR (BZ2LR), WiFi 4, single band | 2 board maps | none |
-| `uhdiw` | UAP-IW-HD (UHDIW), WiFi 5, 5 ports | 1 board map | none |
+| `uhdiw` | UAP-IW-HD (UHDIW), WiFi 5, 5 ports | 3 board maps | lab (fresh adoption, five-port fake board) |
 | `uapg1`, `uapg2-ac-lr` | UAP (BZ2), UAP-AC-LR (U7LR) | no board map yet | none |
 
 ### Best identity per board
@@ -32,8 +32,8 @@ the first such board.
 | `xiaomi-ax3000t` | WiFi 6 / WiFi 6, 4 | `u6iw` | U6 In-Wall | match |
 | `generic-dualband-ap` | unknown, 2 | `u6iw` | - | the board decides |
 | `archer-a7-v5` | WiFi 4 / WiFi 5, 5 | `uhdiw` | UAP-IW-HD | match |
-| `archer-c5-v1` | WiFi 4 / WiFi 5, 5 | `u6iw` | UAP-IW-HD (`uhdiw`) | shown as WiFi 6; `uhdiw` not proven anywhere yet |
-| `bt-homehub-v5a` | WiFi 4 / WiFi 5, 4 | `u6iw` | UAP-IW-HD (`uhdiw`) | shown as WiFi 6; as above |
+| `archer-c5-v1` | WiFi 4 / WiFi 5, 5 | `uhdiw` | UAP-IW-HD | match (was `u6iw`: forget and adopt again after the upgrade) |
+| `bt-homehub-v5a` | WiFi 4 / WiFi 5, 4 | `uhdiw` | UAP-IW-HD | match (was `u6iw`: as above) |
 | `deco-m4r-v1`, `deco-m4r-v4`, `deco-m5` | WiFi 4 / WiFi 5, 2 | `u7hd` | UAP-AC-HD (WiFi 5 Wave 2 like these boards, 2 sockets) | match; `u7hd` adopted and meshed on a real Deco M4R |
 | `tl-wdr3500-v1` | WiFi 4 / WiFi 4 (2x2 each), 5 at 100 Mbit/s | `u6iw` | UAP-Pro (U7P, WiFi 4 dual band, 2 sockets) | no `ufmodel` for it; shown as WiFi 6 |
 | `generic-singleband-ap`, `tl-wr1043ndv2` | WiFi 4 2.4 GHz only | `uapg1-lr` | UAP-LR | match |

@@ -56,7 +56,8 @@ dev.conf.led = "green:broadband"
 dev.openuf = {}
 
 dev.openuf.uap = {
-	ufmodel		= "u6iw",
+	ufmodel		= "uhdiw",	-- UAP-IW-HD (WiFi 5, like this board) since 2026-11-29; was u6iw: a unit
+				-- adopted before must be forgotten and adopted again
 	hwassign	= {"radio0", "radio1"},	-- radio0 = 5 GHz, radio1 = 2.4 GHz
 }
 
