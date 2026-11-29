@@ -123,7 +123,7 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 	for _openuf_svc in openuf; do
 		if [ -x "/etc/init.d/$$_openuf_svc" ] && "/etc/init.d/$$_openuf_svc" running >/dev/null 2>&1; then
 			"/etc/init.d/$$_openuf_svc" restart >/dev/null 2>&1 \
-				&& echo "openuf: restarted $$_openuf_svc on the new version" >&2
+				&& echo "openuf: restarted $$_openuf_svc on the new version"
 		fi
 	done
 fi

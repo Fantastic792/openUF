@@ -255,7 +255,7 @@ stay connected.
 2. **System → Software** → **Update lists...** → **Dismiss**.
 3. Open the **Updates** tab and type `openuf` in the filter.
 4. Click **Upgrade...** next to `openuf`, then **Install**. When it finishes, the window
-   may show under **Errors**:
+   may show (under **Errors** when the router had 1.0.9 beta2 or older):
 
    ```
    * openuf: restarted openuf on the new version
