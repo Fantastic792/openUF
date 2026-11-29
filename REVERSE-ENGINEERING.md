@@ -994,6 +994,47 @@ Shared by all five:
 - Remote syslog is three config keys on every family (F6 reads the wire format).
 - The board is picked by sysid, not model name: every image carries the whole model table.
 
+## Transmit Power Low / Medium / High on a stock AP (Track F2, 2026-11-29)
+
+Read from the u6 6.8.2 image, `sbin/ubntbox` (sha256 d4f2b3edd3e5…), disassembled read-only;
+nothing was run. `ubntbox` turns system.cfg into the wireless start-up script, so the rule lives
+there, not in mcad or the shell plugins.
+
+**Keys.** `radio.N.txpower_mode` (auto | high | medium | low | custom, default auto) and
+`radio.N.txpower` (a number or `auto`). mcad has no `txpower_mode` string; that the controller's
+`tx_power_mode` lands in these keys is *inferred*.
+
+**Inputs.** Per radio, a hardware record holds `max` and `min` bytes and an `offset`
+(`ubntbox` prints `radio.N.txpower.max=` and `radio.N.txpower.offset=` from it). The radio's
+cap is `max` lowered to the country's limit for the channel (from `ol_regdomain` or
+`ubnt-regdomain`, minus any antenna gain above what the rules allow).
+
+**Rule (read in the code):**
+
+| Mode | Power |
+|---|---|
+| auto, high | the cap |
+| medium | (cap + min) / 2, integer division |
+| low | the hardware minimum |
+| custom | the pushed number, never above the cap |
+| custom with `auto` or no number | 25 dBm (iwconfig path) |
+
+The driver command is `iw dev <if> set txpower fixed <mBm>` (cfg80211 path, also
+`iwpriv twice_antgain`) or `iwconfig <if> txpower <dBm>`. On the iwconfig path, low is
+`max(min, offset + antenna value)`; on the cfg80211 path it is `min` alone.
+
+**Not known yet.**
+- Where the per-board `min` comes from; no instruction in `ubntbox` writes it, so it is a
+  built-in table or a driver call. Real dBm for Low and Medium per board stay unknown.
+- Which of the two paths a U6 In-Wall uses at run time.
+- u7pro (8.8.14) and uapacpro (6.8.2) carry the same strings but were not disassembled; u7pro
+  has no `iw ... set txpower fixed` string, so it likely uses the iwconfig path only.
+
+**For openUF** (`openuf/ucihelper.lua`, the `low` / `medium` branch): stock Low is not
+"max − 12 dB" and Medium is not "max − 6 dB". Stock Low is the radio's minimum and Medium is
+halfway between minimum and cap. openUF needs a minimum per radio first: OpenWrt reports only
+the maximum, so the change waits on a source for it (roadmap Phase 2).
+
 ## Backlog — other unimplemented surfaces
 
 Ordered by (value ÷ effort). Rows 8–11 were added on 2026-09-15 from the reference-material

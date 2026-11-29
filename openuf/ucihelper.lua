@@ -1902,8 +1902,8 @@ function M.rf_config(radio, htmode, chan, txpwr, minrssi_enabled, minrssi_raw, r
 		cursor:set("wireless", radio, "htmode", clamped)
 	end
 	if txpwr == "low" or txpwr == "medium" then
-		-- shortcut: max - 12 / max - 6 dB is a guess (no stock table found;
-		-- needs RE of a UAP's firmware), change here when one is known.
+		-- shortcut: max - 12 / max - 6 dB is a guess. Stock (REVERSE-ENGINEERING.md,
+		-- Track F2): low = radio minimum, medium = (cap + min) / 2; needs a per-radio min.
 		local max = (M.phy_caps()[band] or {}).max_txpower
 		if max then
 			txpwr = math.max(1, max - (txpwr == "low" and 12 or 6))
