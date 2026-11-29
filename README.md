@@ -570,6 +570,13 @@ Ubiquiti.
 Compared with [yesrab/openUF](https://github.com/yesrab/openUF) `main` at `6277bdf`
 (2026-10-26), the point this fork started from. Later yesrab fixes are merged in by hand.
 
+yesrab has since taken some of these (yesrab `main` at `21505cc`, 2026-11-22): the static IP
+fix, the STUN, Locate and discovery fixes and a set of security fixes came from this fork, and the
+guest portal and walled garden from jonasevcik/openUF. yesrab also has things this fork does not
+have yet: an `openuf ota` update command, U6 Pro counters with opt-in IGMP snooping and RTS, a
+pure-Lua AES fallback (no `lua-openssl` needed), device login, encrypted remote logging, and
+board profiles for the JIDU6J11, Linksys WRT3200ACM and OpenWrt One.
+
 | Area | Before | Now |
 |---|---|---|
 | Mesh | One hop | Several hops, with the loop guard and the controller's parent choice; a downlink beacons its path element even with no uplink station |
