@@ -1082,6 +1082,45 @@ forced to blue 255.
   on/off time is *inferred*, so check on hardware before changing.
 - `led_override*` and a beep: nothing to build.
 
+## Hostname and beacon name on a stock AP (Track F4 + F12, 2026-11-29)
+
+Read from `sbin/ubntbox` (strings plus read-only disassembly), the rc scripts and the u6lr
+driver, in the u6, u6lr, uapacpro (6.x) and u7pro (8.8.14) images. Nothing was run; no on-air
+capture was made.
+
+**Hostname.**
+- Boot default: `rc.sysinit` writes `UBNT` to `/proc/sys/kernel/hostname` (u6, u6lr,
+  uapacpro); u7pro writes the product name (`get_product`: the model).
+- The controller's name arrives as `resolv.host.1.name`. `unifi_util_funcs.sh` `sanitize_cfg`
+  strips everything outside `[a-zA-Z0-9_. -]`; a present but empty result becomes `UBNT`.
+- ubntbox's resolv plugin, when `resolv.host.1.status` is on, writes the name to
+  `/proc/sys/kernel/hostname`. No name: the boot default stays.
+- The same name goes to LLDP (`lldpcli configure system hostname`, fallback `unknown`), to
+  the DHCP client (`udhcpc -h`, *inferred* from adjacent code) and probably SNMP `sysName`.
+  The inform's `hostname` is whatever `/proc/sys/kernel/hostname` holds.
+
+**Beacon name** (the controller's "advertise AP name").
+- It is **not** the WPS Device Name. It is a Ubiquiti vendor element:
+  `DD <len> 00 15 6D 01 <name bytes>`, len = name bytes + 4, name at most 124 bytes.
+- u6lr (MediaTek): per BSS with `wireless.N.advertise_ap_name` on,
+  `iwpriv <if> set ubnt_ad_ap_name=<hex name>` in the interface-up hook; off sends it empty.
+- u7pro / u7outdoor (QCA): `wlanconfig <if> vendorie update len <n+4> oui 00156d pcap_data
+  01<hex name> ftype_map 18`; off or no name: `vendorie remove`. Name source:
+  `system.ap_name` first, then `resolv.host.1.name`. Which frames `ftype_map 18` selects
+  (beacon, probe response) is not resolved.
+- u6 (the U6 In-Wall image) and uapacpro have no such feature (no string in ubntbox or wpad).
+- **F12, no name:** no element is sent at all; there is no model or default name in the
+  beacon. A present but blank name becomes `UBNT` via the sanitiser (*inferred*).
+
+**For openUF** (`openuf/inform.lua` around the `resolv.host.1.name` parse, `openuf/announce.lua`):
+- openUF puts the name in the WPS Device Name; stock uses the vendor element above. On
+  OpenWrt that is a per-interface hostapd `vendor_elements=dd<len>00156d01<hex>`
+  (*inferred*, not tried), with no WPS needed.
+- With no name, stock beacons nothing; openUF beacons `openUF` (the README Known issue).
+- Hostname: stock sets it from the sanitised `resolv.host.1.name`; openUF does not (README
+  Known issue). openUF's default `openUF` vs stock `UBNT` / the model.
+- Example: `system.ap_name = "Lab"` gives the element `dd0700156d014c6162`.
+
 ## Backlog — other unimplemented surfaces
 
 Ordered by (value ÷ effort). Rows 8–11 were added on 2026-09-15 from the reference-material
