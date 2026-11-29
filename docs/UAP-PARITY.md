@@ -17,6 +17,27 @@ identity sets the model, the radio slots and the port list the controller expect
 | `uhdiw` | UAP-IW-HD (UHDIW), WiFi 5, 5 ports | 1 board map | none |
 | `uapg1`, `uapg2-ac-lr` | UAP (BZ2), UAP-AC-LR (U7LR) | no board map yet | none |
 
+### Best identity per board
+
+The closest real model by WiFi generation, streams and socket count (the controller's model list
+and Ubiquiti's spec pages, e.g. https://techspecs.ui.com/unifi/wifi/uap-ac-hd),
+next to the identity each map uses today. No board map has a 6 GHz radio, WiFi 7 or an outdoor
+case, so the U6 Enterprise, U7 Pro and U7 Outdoor identities are not needed yet: they come with
+the first such board.
+
+| Board map | Board's radios, sockets | Uses | Closest real model | Note |
+|---|---|---|---|---|
+| `jiorouter-ax6000-jidu6101`, `-jidu6j01` | WiFi 6 / WiFi 6, 5 | `u6iw` | U6 In-Wall | match |
+| `dynalink-dl-wrx36` | WiFi 6 / WiFi 6, 5 | `u6iw` | U6 In-Wall | match |
+| `xiaomi-ax3000t` | WiFi 6 / WiFi 6, 4 | `u6iw` | U6 In-Wall | match |
+| `generic-dualband-ap` | unknown, 2 | `u6iw` | - | the board decides |
+| `archer-a7-v5` | WiFi 4 / WiFi 5, 5 | `uhdiw` | UAP-IW-HD | match |
+| `archer-c5-v1` | WiFi 4 / WiFi 5, 5 | `u6iw` | UAP-IW-HD (`uhdiw`) | shown as WiFi 6; `uhdiw` not proven anywhere yet |
+| `bt-homehub-v5a` | WiFi 4 / WiFi 5, 4 | `u6iw` | UAP-IW-HD (`uhdiw`) | shown as WiFi 6; as above |
+| `deco-m4r-v1`, `deco-m4r-v4`, `deco-m5` | WiFi 4 / WiFi 5, 2 | `u7hd` | UAP-AC-HD (WiFi 5 Wave 2 like these boards, 2 sockets) | match; `u7hd` adopted and meshed on a real Deco M4R |
+| `tl-wdr3500-v1` | WiFi 4 / WiFi 4 (2x2 each), 5 at 100 Mbit/s | `u6iw` | UAP-Pro (U7P, WiFi 4 dual band, 2 sockets) | no `ufmodel` for it; shown as WiFi 6 |
+| `generic-singleband-ap`, `tl-wr1043ndv2` | WiFi 4 2.4 GHz only | `uapg1-lr` | UAP-LR | match |
+
 ## UniFi AP families
 
 From the controller's own model list (`dl/uidb/uidb.json`, Network 10.6.109): 67 AP models.
