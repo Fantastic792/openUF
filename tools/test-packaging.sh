@@ -268,6 +268,12 @@ check "fetch_asset writes the fallback download" grep -qx api "$R/o1"
 rm -f "$R/uf.log"; FETCH_OK=1 fa "$R/api.json" https://x/d/v1.2.3/openuf-1.2.3.tar.gz "$R/o2"
 check "fetch_asset uses the plain URL when it works" eval 'grep -qx direct "$R/o2" && [ ! -e "$R/uf.log" ]'
 check "fetch_asset gives up on a file the release does not list" eval '! FETCH_OK=0 fa "$R/api.json" https://x/d/v1.2.3/nope "$R/o3"'
+# After one github.com failure the next file skips it (30 s each where it never answers).
+rm -f "$R/uf.log" "$R/direct.n"; ( PATH="$R/bin:$PATH"; UF_LOG="$R/uf.log"; export UF_LOG; info() { :; }
+	fetch() { echo x >> "$R/direct.n"; return 1; }; . "$R/fa.sh"
+	fetch_asset "$R/api.json" https://x/d/v1.2.3/SHA256SUMS "$R/o4"
+	fetch_asset "$R/api.json" https://x/d/v1.2.3/openuf-1.2.3.tar.gz "$R/o5" ) >/dev/null 2>&1
+check "fetch_asset tries github.com once, then only the API" eval '[ "$(wc -l < "$R/direct.n")" -eq 1 ] && grep -qx api "$R/o5"'
 # self_fetch: the re-exec (wget ... | sh) fetches its own copy the same way.
 mkfunc setup.sh self_fetch > "$R/sf.sh"
 sf() { ( PATH="$R/bin:$PATH"; UF_LOG="$R/uf.log"; export UF_LOG; info() { :; }

@@ -328,6 +328,10 @@ than a few hours. The upstream projects' results for some of these are
 - **The TP-Link TL-WDR3500 v1 now shows as a UAP-Pro** (WiFi 4 on both bands, like its radios)
   instead of a U6 In-Wall. Same note: proven in the VM lab only; forget and adopt it again after
   upgrading.
+- **The installer could sit for many minutes on "Downloading openUF"** on a network where
+  github.com does not answer: each file waited 30 s before taking the api.github.com way.
+  After the first miss, `setup.sh` and `openuf-update` now fetch every other file straight
+  from api.github.com. Packaging test only; seen on a JIDU6401 install, not yet re-run there.
 
 **Fixed in 1.0.8** ([release notes](docs/release-notes/1.0.8.md)):
 
