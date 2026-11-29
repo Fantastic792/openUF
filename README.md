@@ -608,8 +608,12 @@ Compared with [yesrab/openUF](https://github.com/yesrab/openUF) `main` at `6277b
 | Full hostapd swap | The swap could leave the wpad service disabled, so the radios stayed down (seen on a JIDU6401) | The service is enabled and restarted after the swap; idea from [antoniocosta/unifi-openwrt](https://github.com/antoniocosta/unifi-openwrt); proven on hardware |
 | STUN | Never looked the controller's name up again | Looks it up again after 3 unanswered requests |
 | Package upgrade | Left the old daemon running | Restarts openUF on the new version. Packages up to 1.0.4 never ran this step (the hook had a name the build ignores); fixed in 1.0.5 |
+| Install | — | One `setup.sh` command or the LuCI page; on OpenWrt 25.12 it adds a signed package feed, so `apk upgrade` and LuCI's Updates tab bring the next release; a step-by-step [install and update guide](INSTALL-GUIDE.md) |
+| Required packages | `kmod-nft-bridge` and `kmod-sched-act-police` were required, so a router without them could not install | Optional: openUF installs, and only the multicast/broadcast blocker and the fallback upload speed limit wait for them (`openuf deps --check`) |
+| Model shown per board | Every board showed as a U6 In-Wall | Older WiFi 5 boards show as a UAP-IW-HD and the WiFi 4 TL-WDR3500 as a UAP-Pro, to match their radios; proven in the VM lab only |
+| Static IP | Could land on a bridge port and cut the AP off; one that failed was retried at every start | Goes on the bridge, and is remembered only once applied |
 | LuCI | — | A Setup page for a new router |
-| Tools | — | `tools/selfcheck.sh`, `tools/verify.py` (UniFi OS consoles and the self-hosted Network application), field reports with `tools/field_report.py`, and the VM lab suite in `labtest/` |
+| Tools | — | `tools/selfcheck.sh`, `tools/verify.py` (UniFi OS consoles and the self-hosted Network application), field reports with `tools/field_report.py`, and the VM lab suite in `labtest/`: before each release it checks that a test cannot lock out an AP, pushes more than 100 controller settings one by one and puts each back, installs and removes openUF cleanly, then runs one-AP and two-AP checks (clients, VLANs, guest, roaming, mesh). The lab's WiFi is simulated, so hardware results are listed apart |
 
 ## Inherited results, not verified here
 
