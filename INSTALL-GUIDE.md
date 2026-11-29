@@ -155,7 +155,8 @@ it.
    typing the IP is safer.
 
 5. It now installs everything by itself: the full hostapd, openUF, the web pages, the
-   matching web server, the roaming plugin. Then it converts the router to an access point
+   matching web server, the roaming plugin, and the openUF package source for later
+   updates. Then it converts the router to an access point
    and reboots. Your SSH window closes when it reboots. That is normal.
 
    If it sits on **"Downloading openUF"** for several minutes, leave it. On some networks
@@ -265,15 +266,19 @@ stay connected.
 
 ### Update over SSH
 
-If you installed with **Method A**, the package source is already set up:
+Method A, and Method B from openUF 1.0.9 on, set up the openUF package source during
+the install. Then every update is:
 
 ```
 apk update
 apk upgrade
 ```
 
-If you installed with **Method B (setup.sh)**, the router does not know the openUF
-package source yet. Add it once:
+Not sure? Run `grep -r fantastic792 /etc/apk/repositories.d/`. If it prints the address
+of the package source, the two lines above are all you need.
+
+If it prints nothing (a **Method B** install of 1.0.8 or older), add the
+package source once:
 
 ```
 wget -O /etc/apk/keys/openuf-feed.pem https://raw.githubusercontent.com/Fantastic792/openUF/main/keys/openuf-feed.pem

@@ -193,13 +193,17 @@ verify_sums_sig() {
 	fi
 	command -v openssl >/dev/null 2>&1 || { warn "no openssl on this image to check the signature with"; return 1; }
 	_pub="$1.pub"
-	cat > "$_pub" <<'PEM'
+	feed_pem > "$_pub"
+	openssl dgst -sha256 -verify "$_pub" -signature "$2" "$1" >/dev/null 2>&1
+}
+# The release key: signs SHA256SUMS and the apk feed's index.
+feed_pem() {
+	cat <<'PEM'
 -----BEGIN PUBLIC KEY-----
 MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYJEk/j4lcP30UQBA7Xglqu+8hhkr
 XhbAV+eV5dfX/VXbhQ/7nTBrNdPJ7V7mh4OdVyB+GMB48B20r5V9VvdbfA==
 -----END PUBLIC KEY-----
 PEM
-	openssl dgst -sha256 -verify "$_pub" -signature "$2" "$1" >/dev/null 2>&1
 }
 release_asset() {
 	tr ',' '\n' < "$1" \

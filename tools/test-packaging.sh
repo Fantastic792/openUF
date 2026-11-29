@@ -214,7 +214,7 @@ mkfunc() { # file, function name
 }
 for f in setup.sh update.sh; do
 	check "$f has no --no-check-certificate fetch" eval "! grep -q -- '--no-check-certificate' $f"
-	check "$f's verify helpers match setup.sh's" eval '[ "$(mkfunc '$f' check_sha256; mkfunc '$f' release_asset; mkfunc '$f' verify_sums_sig; mkfunc '$f' fetch_asset)" = "$(mkfunc setup.sh check_sha256; mkfunc setup.sh release_asset; mkfunc setup.sh verify_sums_sig; mkfunc setup.sh fetch_asset)" ]'
+	check "$f's verify helpers match setup.sh's" eval '[ "$(mkfunc '$f' check_sha256; mkfunc '$f' release_asset; mkfunc '$f' verify_sums_sig; mkfunc '$f' feed_pem; mkfunc '$f' fetch_asset)" = "$(mkfunc setup.sh check_sha256; mkfunc setup.sh release_asset; mkfunc setup.sh verify_sums_sig; mkfunc setup.sh feed_pem; mkfunc setup.sh fetch_asset)" ]'
 done
 check "setup.sh never defaults to a moving branch" eval "! grep -q 'OPENUF_REF:-main' setup.sh"
 check "update.sh never defaults to a moving branch" eval "! grep -q 'OPENUF_REF:-main' update.sh"
@@ -235,7 +235,7 @@ check "check_sha256 refuses a missing list" eval '! sumcheck "$R/rel/openuf-1.2.
 printf '{"tag_name":"v1.2.3","assets":[{"browser_download_url":"https://x/d/v1.2.3/openuf-1.2.3.tar.gz"},{"browser_download_url":"https://x/d/v1.2.3/openuf-1.2.3.tar.gz.sha256"},{"browser_download_url":"https://x/d/v1.2.3/SHA256SUMS"},{"browser_download_url":"https://x/d/v1.2.3/SHA256SUMS.sig"}]}' \
 	> "$R/rel.json"
 # The signature: the key is built into the script, so a list signed by any other key is refused.
-check "the key built into setup.sh is keys/openuf-feed.pem" eval '[ "$(mkfunc setup.sh verify_sums_sig | sed -n "/^-----BEGIN/,/^-----END/p")" = "$(cat keys/openuf-feed.pem)" ]'
+check "the key built into setup.sh is keys/openuf-feed.pem" eval '[ "$(mkfunc setup.sh feed_pem | sed -n "/^-----BEGIN/,/^-----END/p")" = "$(cat keys/openuf-feed.pem)" ]'
 openssl ecparam -name prime256v1 -genkey -noout -out "$R/other.pem" 2>/dev/null
 openssl dgst -sha256 -sign "$R/other.pem" -out "$R/rel/SHA256SUMS.sig" "$R/rel/SHA256SUMS" 2>/dev/null
 check "verify_sums_sig refuses a list signed by another key" eval '! ( . "$R/f.sh"; verify_sums_sig "$R/rel/SHA256SUMS" "$R/rel/SHA256SUMS.sig" ) >/dev/null 2>&1'
@@ -274,6 +274,20 @@ rm -f "$R/uf.log" "$R/direct.n"; ( PATH="$R/bin:$PATH"; UF_LOG="$R/uf.log"; expo
 	fetch_asset "$R/api.json" https://x/d/v1.2.3/SHA256SUMS "$R/o4"
 	fetch_asset "$R/api.json" https://x/d/v1.2.3/openuf-1.2.3.tar.gz "$R/o5" ) >/dev/null 2>&1
 check "fetch_asset tries github.com once, then only the API" eval '[ "$(wc -l < "$R/direct.n")" -eq 1 ] && grep -qx api "$R/o5"'
+# use_feed: files installed by path are pinned in /etc/apk/world, so `apk upgrade` never
+# moved openUF; the signed feed plus the packages by name unpin them.
+{ mkfunc setup.sh feed_pem; mkfunc setup.sh use_feed; } > "$R/uf.sh"
+uf() { ( APK_ETC="$R/etc"; OPENUF_FEED_URL=https://feed.example/apk/packages.adb
+	apk() { echo "$*" >> "$R/apk.log"; }; . "$R/uf.sh"; use_feed "$@" ) >/dev/null 2>&1; }
+rm -rf "$R/etc" "$R/apk.log"; uf openuf luci-app-openuf
+check "use_feed installs the built-in key" cmp -s "$R/etc/keys/openuf-feed.pem" keys/openuf-feed.pem
+check "use_feed adds the feed" grep -qx https://feed.example/apk/packages.adb "$R/etc/repositories.d/openuf.list"
+check "use_feed names the packages after an update" eval '[ "$(cat "$R/apk.log")" = "update
+add openuf luci-app-openuf" ]'
+rm -rf "$R/etc" "$R/apk.log"; mkdir -p "$R/etc/repositories.d"
+echo https://feed.example/apk/packages.adb > "$R/etc/repositories.d/customfeeds.list"; uf openuf
+check "use_feed leaves a feed LuCI already added alone" eval '[ ! -e "$R/etc/repositories.d/openuf.list" ]'
+check "setup.sh uses the feed only for its own latest release" eval 'grep -B3 "use_feed openuf" setup.sh | grep -q "OPENUF_PKG_DIR" && grep -B3 "use_feed openuf" setup.sh | grep -q "OPENUF_FEED_RELEASE"'
 # self_fetch: the re-exec (wget ... | sh) fetches its own copy the same way.
 mkfunc setup.sh self_fetch > "$R/sf.sh"
 sf() { ( PATH="$R/bin:$PATH"; UF_LOG="$R/uf.log"; export UF_LOG; info() { :; }

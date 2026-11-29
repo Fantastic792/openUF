@@ -213,11 +213,12 @@ one (the feed's index is), so apk refuses them with `UNTRUSTED signature`. Use t
    and reboot*. The conversion keeps a backup in `/etc/openuf/convert-backup.tgz`.
 7. Adopt the device in the UniFi controller. Later releases arrive in LuCI's **Updates** tab.
 
-Upgrading: a feed install takes `apk update && apk upgrade` (or LuCI's **Updates** tab). A
-`setup.sh` install has no feed and its packages are pinned to the downloaded files, so add
-the feed as above once and run `apk add openuf luci-app-openuf` before the first
-`apk upgrade` ([guide](INSTALL-GUIDE.md#update-over-ssh)). `openuf-update` is for the
-files install (`install.sh`) only.
+Upgrading: a feed install takes `apk update && apk upgrade` (or LuCI's **Updates** tab).
+From 1.0.9 `setup.sh` adds the feed itself on OpenWrt 25.12. A `setup.sh` install of 1.0.8 or
+older has no feed and its packages are pinned to the downloaded files, so add the feed as
+above once and run `apk add openuf luci-app-openuf` before the first `apk upgrade`
+([guide](INSTALL-GUIDE.md#update-over-ssh)). `openuf-update` is for the files install
+(`install.sh`) only.
 Install the packages or the files, never both. The [usage guide](USAGE.md) covers every
 option, the device page, upgrading, uninstalling and troubleshooting.
 
@@ -339,6 +340,11 @@ Confirmed:
   After the first miss, `setup.sh` and `openuf-update` now fetch every other file straight
   from api.github.com. The stall was seen on a JIDU6401; the fix is proven by the packaging
   test.
+- **A `setup.sh` install never updated with `apk upgrade`**: it installed the release's
+  files, which apk pins, and added no feed. On OpenWrt 25.12 `setup.sh` now adds the signed
+  feed (key built in) and names the packages, so `apk upgrade` and LuCI's Updates tab bring
+  the next release. That step proven on a JIDU6401 (pinned 1.0.7 → feed → `apk upgrade` to
+  1.0.8); a whole fresh `setup.sh` run with it not yet.
 
 Experimental, needs testing on the device:
 

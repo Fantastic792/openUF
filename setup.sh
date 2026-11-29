@@ -81,7 +81,10 @@ fi
 # release's JSON (.../releases/tags/v0.1.8); OPENUF_PKG_DIR=/path uses package
 # files already on the device instead of downloading any, checked against a
 # SHA256SUMS beside them.
+OPENUF_FEED_RELEASE="https://api.github.com/repos/Fantastic792/openUF/releases/latest"
 OPENUF_RELEASE_URL=${OPENUF_RELEASE_URL:-"https://api.github.com/repos/$OPENUF_REPO/$_api_rel"}
+# The signed apk feed of that same latest release (release.yml builds both from the tag).
+OPENUF_FEED_URL=https://fantastic792.github.io/openUF/apk/packages.adb
 # d-malinowski's rrb-unifi: the 802.11r translator for genuine UniFi APs and
 # its openUF plugin (USAGE.md § 6). A PINNED release is installed, the one this
 # openUF's test suite runs the plugin of (tests/fixtures/rrb-unifi/VERSION and
@@ -191,13 +194,30 @@ verify_sums_sig() {
 	fi
 	command -v openssl >/dev/null 2>&1 || { warn "no openssl on this image to check the signature with"; return 1; }
 	_pub="$1.pub"
-	cat > "$_pub" <<'PEM'
+	feed_pem > "$_pub"
+	openssl dgst -sha256 -verify "$_pub" -signature "$2" "$1" >/dev/null 2>&1
+}
+# The release key: signs SHA256SUMS and the apk feed's index.
+feed_pem() {
+	cat <<'PEM'
 -----BEGIN PUBLIC KEY-----
 MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYJEk/j4lcP30UQBA7Xglqu+8hhkr
 XhbAV+eV5dfX/VXbhQ/7nTBrNdPJ7V7mh4OdVyB+GMB48B20r5V9VvdbfA==
 -----END PUBLIC KEY-----
 PEM
-	openssl dgst -sha256 -verify "$_pub" -signature "$2" "$1" >/dev/null 2>&1
+}
+# use_feed <package>...: packages installed from files are pinned to those files in
+# /etc/apk/world, so `apk upgrade` never moved openUF on a setup.sh install (JIDU6401,
+# 2026-11-29). The signed feed (key above) plus the packages by name unpin them. A
+# feed that does not answer yet leaves the installed packages as they are.
+use_feed() {
+	_etc=${APK_ETC:-/etc/apk}
+	mkdir -p "$_etc/keys" "$_etc/repositories.d" && feed_pem > "$_etc/keys/openuf-feed.pem" || return 1
+	# LuCI's Configure apk may already list it (customfeeds.list): a second line would fetch it twice.
+	grep -qsF "$OPENUF_FEED_URL" "$_etc/repositories" "$_etc"/repositories.d/*.list \
+		|| echo "$OPENUF_FEED_URL" > "$_etc/repositories.d/openuf.list" || return 1
+	apk update
+	apk add "$@"
 }
 release_asset() {
 	tr ',' '\n' < "$1" \
@@ -1678,6 +1698,15 @@ else
 	[ -f "$PKG_DIR/inform.lua" ] \
 		|| die "the package manager reported success but $PKG_DIR/inform.lua is missing"
 	ok "installed openuf and luci-app-openuf${P_THEME:+ and luci-theme-halo}"
+	# Only this project's latest release has a feed behind it: a fork, a pinned tag
+	# (OPENUF_REF) or files of your own stay pinned as installed.
+	if [ "$PKG" = apk ] && [ -z "$OPENUF_PKG_DIR" ] && [ "$OPENUF_RELEASE_URL" = "$OPENUF_FEED_RELEASE" ]; then
+		if use_feed openuf luci-app-openuf ${P_THEME:+luci-theme-halo} >/dev/null 2>&1; then
+			ok "updates come from the openUF feed: 'apk update && apk upgrade', or LuCI's Updates tab"
+		else
+			warn "could not add the openUF feed; to update later see INSTALL-GUIDE.md, 'Update over SSH'"
+		fi
+	fi
 
 	head1 "Configuring openUF"
 
