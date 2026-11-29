@@ -357,6 +357,21 @@ Confirmed:
   feed (key built in) and names the packages, so `apk upgrade` and LuCI's Updates tab bring
   the next release. That step proven on a JIDU6401 (pinned 1.0.7 → feed → `apk upgrade` to
   1.0.8); a whole fresh `setup.sh` run with it not yet.
+- **A router set up with `--no-reboot` stopped working until it was restarted.** The
+  installer switched off the router's address handout and firewall straight away, but the
+  AP setup only happens at the reboot, so in between phones and PCs got no address and the
+  controller could not adopt the AP (only one port showed). Now the router keeps working as
+  before until you reboot it, and openUF starts on that boot. Proven on a JioRouter AX6000.
+- **APs plugged into the same switch showed each other as their parent** ("U6 IW Port 5")
+  in the controller. Many home switches and ISP routers pass the APs' neighbour messages
+  (LLDP) from one AP to the next. Each openUF AP now marks the messages it sends upstream,
+  and a marked one is never taken as the parent. Proven on three JioRouter AX6000 units;
+  APs still on an older openUF version keep showing up until they are updated too.
+- **The installer now stops if openUF is installed twice** (the package and a manual file
+  install). Before, an update could land on the copy that is not running and change
+  nothing. It says which copy to remove.
+- **The one-line install failed at once with `_gh_down: parameter not set`** on the newest
+  installer. Fixed in `setup.sh` and `openuf-update`.
 
 Experimental, needs testing on the device:
 
