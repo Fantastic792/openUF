@@ -123,6 +123,29 @@ function M._neighbors_uncached()
 	return result, true
 end
 
+-- The uplink tag: a private TLV on the frames this AP sends from its uplink
+-- socket and its bridge. Neither is ever another device's parent link, but a
+-- switch that floods LLDP (most unmanaged ones, and ISP routers) carries them
+-- to every AP beside this one, and the controller then hung each AP below the
+-- other. OUI is "ouf" in ASCII, a locally administered value.
+local TAG_OUI = "6F,75,66"
+M._tagged, M._tagged_at = nil, 0
+
+-- Tags the frames lldpd sends on `ifnames`, through lldpcli. Forks only when
+-- the list changes, and every 10 min in case lldpd restarted and lost it
+-- (shortcut: runtime config only, gone for up to 10 min after an lldpd restart).
+function M.tag_uplink(ifnames)
+	local key = table.concat(ifnames, ",")
+	local now = M._time()
+	if key == M._tagged and now - M._tagged_at < 600 then return end
+	M._tagged, M._tagged_at = key, now
+	M._run_cmd("lldpcli unconfigure lldp custom-tlv")
+	if key ~= "" then
+		M._run_cmd("lldpcli configure ports " .. key
+			.. " lldp custom-tlv oui 6f,75,66 subtype 1 oui-info 01")
+	end
+end
+
 -- Parse a single neighbor table from lldpctl JSON output.
 function M._parse_neighbor(port_name, nbr)
 	local chassis = type(nbr.chassis) == "table" and nbr.chassis or {}
@@ -187,8 +210,20 @@ function M._parse_neighbor(port_name, nbr)
 		end
 	end
 
+	-- openUF's own uplink tag (tag_uplink below): lldpd lists a custom TLV
+	-- under unknown-tlvs, one object or an array of them.
+	local tagged = false
+	local u = type(nbr["unknown-tlvs"]) == "table" and nbr["unknown-tlvs"]["unknown-tlv"]
+	if type(u) == "table" then
+		for _, t in ipairs(u[1] ~= nil and u or {u}) do
+			if type(t) == "table" and tostring(t.oui):upper() == TAG_OUI
+				and tostring(t.subtype) == "1" then tagged = true end
+		end
+	end
+
 	return {
 		port          = port_name,
+		openuf_uplink = tagged,
 		local_port_idx = M._local_port_idx(port_name),
 		chassis_id    = chassis_id,
 		port_id       = port_id,

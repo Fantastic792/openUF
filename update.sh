@@ -218,7 +218,7 @@ release_asset() {
 fetch_asset() {
 	# github.com failed once: each try costs uclient-fetch's 30 s timeout where it never
 	# answers (a home network, 2026-11-29: minutes per install), so the rest go to the API.
-	if [ -z "$_gh_down" ]; then fetch "$2" "$3" && return 0; _gh_down=1; fi
+	if [ -z "${_gh_down:-}" ]; then fetch "$2" "$3" && return 0; _gh_down=1; fi
 	_api=$(tr ',' '\n' < "$1" | awk -v want="\"$2\"" '
 		match($0, /https:\/\/api\.github\.com\/repos\/[^"]*\/releases\/assets\/[0-9]+/) { u = substr($0, RSTART, RLENGTH) }
 		/"browser_download_url"/ && index($0, want) { print u; exit }')

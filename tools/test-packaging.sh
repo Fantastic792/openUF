@@ -565,6 +565,37 @@ check "preinst does not take the link for a file install" \
 check "update.sh refuses to run on a package install" grep -q 'openUF is installed as the openuf package' update.sh
 check "setup.sh does not count the link as a file install" \
 	grep -q '! -L "\$INSTALL_DIR" \] && FILES_INSTALLED=1' setup.sh
+# fetch_asset under the scripts' own `set -u`, github.com failing: _gh_down was read
+# before it was ever set, and every README install died there (8e6fb11, 2026-11-30).
+gh_down_runs() { # script
+	{ echo 'set -u; fetch() { return 1; }; info() { :; }; command() { return 1; }'
+	  sed -n '/^fetch_asset() {/,/^}/p' "$1"
+	  echo 'fetch_asset /dev/null https://x/f /dev/null; echo "gh_down=$_gh_down"'
+	} | sh 2>&1 | grep -qx 'gh_down=1'
+}
+check "setup.sh fetch_asset survives set -u with github.com down" gh_down_runs setup.sh
+check "update.sh fetch_asset survives set -u with github.com down" gh_down_runs update.sh
+# A --no-reboot AP conversion leaves the device a router until the boot: DHCP, NAT
+# and openUF must not be stopped before it (JIDU6401, 2026-11-30: clients got no
+# address and the controller could not adopt until a restart).
+convert_calls_are() { # DO_REBOOT, expected init.d calls (sorted, space-separated)
+	_t=$(mktemp -d); mkdir "$_t/init.d"; : > "$_t/calls"
+	for _s in firewall dnsmasq odhcpd openuf; do
+		printf '#!/bin/sh\necho "%s $1" >> %s/calls\n' "$_s" "$_t" > "$_t/init.d/$_s"; chmod +x "$_t/init.d/$_s"
+	done
+	{ echo "DO_REBOOT=$1; ok() { :; }"
+	  sed -n '/^	for svc in firewall dnsmasq odhcpd; do/,/^	done/p' setup.sh
+	  sed -n '/^	if \[ "\$DO_REBOOT" = 0 \]; then/,/^	fi/p' setup.sh
+	} | sed "s#/etc/init.d#$_t/init.d#g" | sh
+	_got=$(sort "$_t/calls" | tr '\n' ' '); rm -rf "$_t"
+	[ "$_got" = "$2" ] || { echo "    got: $_got" >&2; return 1; }
+}
+check "setup.sh --no-reboot only disables DHCP/NAT and stops openUF until the boot" \
+	convert_calls_are 0 "dnsmasq disable firewall disable odhcpd disable openuf stop "
+check "setup.sh with the reboot disables and stops DHCP/NAT, leaves openUF" \
+	convert_calls_are 1 "dnsmasq disable dnsmasq stop firewall disable firewall stop odhcpd disable odhcpd stop "
+check "setup.sh stops when both the package and a file install are present" \
+	sh -c 'sed -n "/if \[ \"\$PKG_INSTALLED\" = 1 \] && \[ \"\$FILES_INSTALLED\" = 1 \]; then/,/^\tfi/p" setup.sh | grep -q "die \"remove one copy first"'
 
 # ── F7: uninstall drops the empty UCI file it made and names what stays ────
 newroot un-uci; fileinstall; mkdir -p "$R/etc/config"; : > "$R/etc/config/openuf"

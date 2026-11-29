@@ -3514,6 +3514,25 @@ return {
 			assert_eq(#d.lldp_table, 2, "both kept")
 		end
 	},
+	-- Two APs whose uplinks share a switch that floods LLDP heard each other
+	-- on their uplinks and the controller hung each below the other ("U6 IW
+	-- Port 5" on both, JIDU6401 x3, 2026-11-30). A frame tagged as another
+	-- openUF AP's uplink is never this AP's parent.
+	{
+		name = "inform json: lldp_table drops a neighbour tagged as another AP's uplink",
+		fn = function()
+			local two = '{"lldp":{"interface":['
+				.. '{"lan1":{"chassis":{"sibling":{"id":{"type":"mac","value":"aa:bb:cc:00:00:02"}}},'
+				.. '"port":{"id":{"type":"mac","value":"aa:bb:cc:00:00:03"}},'
+				.. '"unknown-tlvs":{"unknown-tlv":{"oui":"6F,75,66","subtype":"1","len":"1","value":"01"}}}},'
+				.. '{"lan1":{"chassis":{"upstream":{"id":{"type":"mac","value":"aa:bb:cc:00:00:01"}}},'
+				.. '"port":{"id":{"type":"mac","value":"aa:bb:cc:00:00:01"}}}}]}}'
+			local d = build_dsa({lldp = two})
+			inform._lldp._run_cmd = function() return "" end
+			assert_eq(#d.lldp_table, 1, "the sibling is dropped")
+			assert_eq(d.lldp_table[1].chassis_id, "aa:bb:cc:00:00:01", "the real parent stays")
+		end
+	},
 	{
 		name = "inform json: lldp_table reports one neighbour once",
 		fn = function()

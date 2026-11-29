@@ -232,7 +232,7 @@ release_asset() {
 fetch_asset() {
 	# github.com failed once: each try costs uclient-fetch's 30 s timeout where it never
 	# answers (a home network, 2026-11-29: minutes per install), so the rest go to the API.
-	if [ -z "$_gh_down" ]; then fetch "$2" "$3" && return 0; _gh_down=1; fi
+	if [ -z "${_gh_down:-}" ]; then fetch "$2" "$3" && return 0; _gh_down=1; fi
 	_api=$(tr ',' '\n' < "$1" | awk -v want="\"$2\"" '
 		match($0, /https:\/\/api\.github\.com\/repos\/[^"]*\/releases\/assets\/[0-9]+/) { u = substr($0, RSTART, RLENGTH) }
 		/"browser_download_url"/ && index($0, want) { print u; exit }')
@@ -674,8 +674,14 @@ if [ "$ALREADY_INSTALLED" = 1 ]; then
 	[ "$PKG_INSTALLED" = 1 ] && _how="the openuf package"
 	[ "$FILES_INSTALLED" = 1 ] && _how="${_how:+$_how AND }files under $INSTALL_DIR"
 	say "  openUF     already installed ($_how)$([ "$ADOPTED" = 1 ] && echo ', ADOPTED')"
-	[ "$PKG_INSTALLED" = 1 ] && [ "$FILES_INSTALLED" = 1 ] && \
-		warn "two copies of openUF: the service runs $PKG_DIR and ignores $INSTALL_DIR/conf.lua"
+	# Stop rather than install over both: the service runs only one copy, so an update
+	# can land on the idle one and change nothing. Nothing has been changed yet here.
+	if [ "$PKG_INSTALLED" = 1 ] && [ "$FILES_INSTALLED" = 1 ]; then
+		warn "two copies of openUF: the service runs $PKG_DIR and ignores $INSTALL_DIR"
+		die "remove one copy first, then run setup.sh again:
+       keep the package:     sh $INSTALL_DIR/install.sh uninstall
+       keep the file install: remove the openuf package (apk del openuf / opkg remove openuf)"
+	fi
 fi
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2156,14 +2162,20 @@ if [ "$DO_AP_MODE" = 1 ]; then
 	fi
 
 	# ── Services out of the boot sequence ───────────────────────────────────
-	# Disabled AND stopped: disable alone leaves them running until the reboot,
-	# and dnsmasq in particular keeps answering DHCP on a LAN that already has
-	# a server -- the exact conflict this conversion exists to remove.
+	# Stopped only when the reboot follows. Without it the network changes above
+	# wait for the next boot, so the device is still a router: stopping DHCP and
+	# NAT now left every client with no address and the AP reporting its old LAN
+	# address until a restart (JIDU6401, 2026-11-30). WAN is not bridged yet, so
+	# the running dnsmasq clashes with nothing until that boot.
 	for svc in firewall dnsmasq odhcpd; do
 		if [ -x "/etc/init.d/$svc" ]; then
 			"/etc/init.d/$svc" disable >/dev/null 2>&1
-			"/etc/init.d/$svc" stop    >/dev/null 2>&1
-			ok "$svc stopped and removed from startup"
+			if [ "$DO_REBOOT" = 1 ]; then
+				"/etc/init.d/$svc" stop >/dev/null 2>&1
+				ok "$svc stopped and removed from startup"
+			else
+				ok "$svc removed from startup (still running until the reboot)"
+			fi
 		fi
 	done
 
@@ -2184,6 +2196,14 @@ if [ "$DO_AP_MODE" = 1 ]; then
 	say "  disabled -- re-enabling them is one command if this device ever has"
 	say "  to be a router again. openUF's own nft tables are separate from"
 	say "  fw4's and keep working with the firewall off."
+
+	# The package and rrb-unifi started openUF already. On the half-converted
+	# router it informs with the old LAN address, which the controller cannot
+	# reach to adopt it. It stays enabled and starts on the boot that converts.
+	if [ "$DO_REBOOT" = 0 ]; then
+		/etc/init.d/openuf stop >/dev/null 2>&1
+		ok "openUF stopped until the reboot (it starts on that boot)"
+	fi
 fi
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2252,9 +2272,10 @@ if [ "$DO_REBOOT" = 1 ]; then
 else
 	say ""
 	if [ "$DO_AP_MODE" = 1 ]; then
-		warn "not rebooting. The AP conversion takes effect on the next boot,"
-		warn "or immediately with '/etc/init.d/network restart' -- which will"
-		warn "drop this SSH session."
+		warn "not rebooting. This device stays a router until you reboot it:"
+		warn "the AP conversion and openUF both start on the next boot. Use"
+		warn "'reboot', not '/etc/init.d/network restart' -- that would bridge"
+		warn "WAN while this device's DHCP server is still answering."
 	else
 		info "not rebooting. Restart openUF with: /etc/init.d/openuf restart"
 	fi

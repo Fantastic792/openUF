@@ -2124,12 +2124,31 @@ function M.build_json(st, cfg, ufhw)
 			if p.ifname == uplink_dev then uplink_idx = p.idx break end
 		end
 	end
+	-- Tag this AP's own uplink and bridge frames, so the APs beside it can
+	-- tell this one is not their parent. Unknown uplink: nothing tagged.
+	local tag_dev = uplink_dev
+	if not tag_dev then
+		for _, p in ipairs(ports) do
+			if p.uplink then tag_dev = p.ifname break end
+		end
+	end
+	local tag = {}
+	if tag_dev then
+		tag[1] = tag_dev
+		local ok_br, br = pcall(M._sysinfo.lan_bridge, tag_dev)
+		br = uplink_bridge or (ok_br and br) or nil
+		if br and br ~= tag_dev then tag[2] = br end
+	end
+	pcall(M._lldp.tag_uplink, tag)
 	local lldp_table, lldp_seen = {}, {}
 	for _, nbr in ipairs(lldp_nbrs) do
 		local key = tostring(nbr.port) .. "|" .. tostring(nbr.chassis_id)
 			.. "|" .. tostring(nbr.port_id)
 		-- skip a duplicate, and anything heard on a downstream socket
-		if not (lldp_seen[key] or (uplink_dev and nbr.port ~= uplink_dev)) then
+		-- skip, too, another openUF AP's uplink: a flooding switch between
+		-- two uplinks is not a parent link
+		if not (lldp_seen[key] or nbr.openuf_uplink
+			or (uplink_dev and nbr.port ~= uplink_dev)) then
 			lldp_seen[key] = true
 			lldp_table[#lldp_table + 1] = {
 				chassis_descr   = nbr.system_desc,

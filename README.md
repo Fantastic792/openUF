@@ -582,6 +582,9 @@ JIDU6J11, Linksys WRT3200ACM and OpenWrt One board profiles are ported here (not
 
 | Area | Before | Now |
 |---|---|---|
+| Parent Device | APs whose uplinks share a switch that passes LLDP on (most unmanaged switches and ISP routers) showed each other as parent, e.g. "U6 IW Port 5" | Each AP tags the LLDP it sends from its uplink, and a tagged neighbour is never taken as the parent |
+| `setup.sh --no-reboot` | DHCP, the firewall and openUF stopped at once, so clients got no address and adoption hung until a reboot | The device stays a working router until the reboot; the AP conversion and openUF start on that boot |
+| `setup.sh` over two copies | Installed over both the package and a file install, and an update could land on the copy the service does not run | Stops and says which copy to remove |
 | Mesh | One hop | Several hops, with the loop guard and the controller's parent choice; a downlink beacons its path element even with no uplink station |
 | Mesh station on a cabled AP | A cabled AP whose "Allow meshing to another access point" is off still joined the mesh when its cable went: the station was built even when the controller sent none | Built only when the controller sends the station entry (the switch is on); an AP on its mesh uplink keeps it |
 | Mesh failover time | Checked once per report, after two failed ones: 39 s to 98 s | The cable is read every second; the station comes up 10 to 16 s after it goes |

@@ -30,6 +30,50 @@ end
 
 return {
 	{
+		name = "lldp: a neighbour carrying openUF's uplink tag is marked",
+		fn = function()
+			local j = '{"lldp":{"interface":['
+				.. '{"wan":{"chassis":{"ap2":{"id":{"type":"mac","value":"aa:bb:cc:00:00:02"}}},'
+				.. '"port":{"id":{"type":"mac","value":"aa:bb:cc:00:00:03"},"descr":"wan"},'
+				.. '"unknown-tlvs":{"unknown-tlv":{"oui":"6F,75,66","subtype":"1","len":"1","value":"01"}}}},'
+				.. '{"wan":{"chassis":{"sw":{"id":{"type":"mac","value":"aa:bb:cc:00:00:09"}}},'
+				.. '"port":{"id":{"type":"local","value":"Port 3"}},'
+				.. '"unknown-tlvs":{"unknown-tlv":[{"oui":"00,27,22","subtype":"1","len":"1","value":"01"}]}}}]}}'
+			with_cmd(j, function()
+				local n = lldp.neighbors()
+				assert_eq(n[1].openuf_uplink, true, "tagged: another openUF AP's uplink")
+				assert_eq(n[2].openuf_uplink, false, "another vendor's TLV is not the tag")
+			end)
+		end
+	},
+	{
+		name = "lldp: tag_uplink tags the ports once, again on a change or after 10 min",
+		fn = function()
+			local calls, now = {}, 1000
+			local orig_time = lldp._time
+			lldp._time = function() return now end
+			lldp._tagged = nil
+			with_cmd(function(c) calls[#calls + 1] = c return "" end, function()
+				lldp.tag_uplink({"wan", "br-lan"})
+				assert_eq(#calls, 2, "clear, then tag")
+				assert_eq(calls[1], "lldpcli unconfigure lldp custom-tlv", "old tag cleared")
+				assert_eq(calls[2], "lldpcli configure ports wan,br-lan lldp custom-tlv oui 6f,75,66 subtype 1 oui-info 01", "tagged")
+				now = now + 10
+				lldp.tag_uplink({"wan", "br-lan"})
+				assert_eq(#calls, 2, "same ports: no fork")
+				lldp.tag_uplink({"lan2", "br-lan"})
+				assert_eq(#calls, 4, "uplink moved: retagged")
+				now = now + 600
+				lldp.tag_uplink({"lan2", "br-lan"})
+				assert_eq(#calls, 6, "re-applied after an lldpd restart could have dropped it")
+				lldp.tag_uplink({})
+				assert_eq(#calls, 7, "nothing to tag: only cleared")
+			end)
+			lldp._time = orig_time
+			lldp._tagged = nil
+		end
+	},
+	{
 		name = "lldp: neighbors() parses fixture JSON and returns one neighbor",
 		fn = function()
 			with_cmd(fixture("lldpctl_output.json"), function()
