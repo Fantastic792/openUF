@@ -1035,6 +1035,53 @@ The driver command is `iw dev <if> set txpower fixed <mBm>` (cfg80211 path, also
 halfway between minimum and cap. openUF needs a minimum per radio first: OpenWrt reports only
 the maximum, so the change waits on a source for it (roadmap Phase 2).
 
+## LED and Locate on a stock AP (Track F3, 2026-11-29)
+
+Read from the u6 6.8.2, u7pro and u7outdoor 8.8.14 images: shell scripts and binary strings only
+(mcad was not decompiled, so how mcad passes arguments is *inferred*). Nothing was run.
+
+**LED settings.**
+- mcad knows only `led_enabled` (mgmt_cfg); it writes `mgmt.led_enabled=true|false` to the
+  mgmt file. No image has a `led_override`, `led_override_color` or `..._brightness` string in
+  mcad or ubntbox: those controller fields have no stock consumer here.
+- `syswrapper.sh` `handle_led_special_cases` picks the LED state. Locate wins over everything,
+  then `led_enabled=false` (off), then two debug keys nothing writes (`mgmt.led_pattern_override`,
+  `mgmt.led_tempo_override`).
+- Single LED: a numeric preset pattern plus a tempo in BPM, written to `/proc/gpio/led_pattern`
+  and `led_tempo` (or a mode number to `/proc/gpio/led_mode`; u7: `/sys/class/ui_leds/`).
+  Patterns: 1 solid blue "ready" (tempo 120), 0 off, 3 blue, 12 blue/white, 10 locate (adopted),
+  20 locate (default state); locate uses tempo 480.
+- LED bar boards: `/proc/ubnt_ledbar/color` takes an index 0-7 (off, red, green, blue, yellow,
+  magenta, cyan, white) or `r,g,b`; `brightness` 0-255 (kept in u-boot env `ledbar_bright`);
+  u7 adds `pwmled`. ubntbox emits `ledbar.*` system.cfg keys (meanings *inferred*).
+
+**Locate.**
+- Commands: `set-locate`, `unset-locate`, `led-locate` on every image; u7 adds `set-port-locate`,
+  `unset-port-locate`, `set-etherlight-mode`. Each runs the same-named syswrapper subcommand.
+- `set-locate` sets `/proc/ubnthal/status/IsLocated`, reloads, and the LED fast-flashes (pattern
+  10 or 20, tempo 480) with **no timer**, until `unset-locate` clears the flag and reloads. The
+  LED then goes back to its normal state: solid blue, or off if `led_enabled=false`.
+- On an LED bar Locate forces blue at full brightness even when the LED is off, saves the old
+  colour, brightness and pwmled, and puts them back on `unset-locate`.
+- `led-locate [seconds]` runs `usr/etc/led_locate.sh`: it sets `duration=30` when no argument
+  is given but then sleeps `$1`, so with no argument the blink ends at once. A stock bug.
+- No beep on any of the three images (no beep/buzzer strings; `set-volume` drives an audio player
+  and is not used by Locate).
+
+**u7outdoor LED ring.** `ledring-ctrl` is a ubus object `ledring`, method `state`, `mode` = `wds`
+(colour follows the mesh uplink's signal) or `other`; on Locate it is set to `other` and the ring
+forced to blue 255.
+
+**For openUF** (`openuf/led.lua`, `openuf/inform.lua`):
+- `set-locate` / `unset-locate` and blink-until-unset already match stock.
+- `led-locate` is not handled. Stock's is broken without an argument; with one it blinks for
+  that many seconds.
+- Stock Locate lights the LED even when `led_enabled` is off; openUF's behaviour there is
+  not checked.
+- Blink rate: stock tempo 480 (BPM) is far faster than openUF's 250 ms timer; how tempo maps to
+  on/off time is *inferred*, so check on hardware before changing.
+- `led_override*` and a beep: nothing to build.
+
 ## Backlog — other unimplemented surfaces
 
 Ordered by (value ÷ effort). Rows 8–11 were added on 2026-09-15 from the reference-material
