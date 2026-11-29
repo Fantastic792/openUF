@@ -43,7 +43,7 @@ and want to use OpenWrt hardware they own, or hardware UniFi doesn't make, as ac
 in the same site.
 
 openUF is an access point only: no gateway or switch emulation, by design. How close it gets
-to a real U6 In-Wall, feature by feature: [docs/U6IW-PARITY.md](docs/U6IW-PARITY.md).
+to real UniFi APs, family by family and feature by feature: [docs/UAP-PARITY.md](docs/UAP-PARITY.md).
 
 **This repository is an independent fork.** openUF was started by
 [trueserve](https://github.com/trueserve/openUF) in 2016, grew up as
