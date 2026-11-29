@@ -139,6 +139,24 @@ return {
 		end
 	},
 	{
+		name = "ufmodel: u6mp is the U6 Mesh Pro with the catalog's bare firmware version",
+		fn = function()
+			-- The WiFi 6 TWO-socket identity, for the OpenWrt One. Same sourcing
+			-- rules as uhdiw; the model code is the one Ubiquiti's public device
+			-- database gives the U6 Mesh Pro (URL in the file header). UAP6MP
+			-- would be the U6 Pro, a one-socket AP, and is the typo this pins
+			-- against.
+			local uap = dofile(UFMODEL_DIR .. "/u6mp.lua")
+			assert_eq(uap.model, "U6MP", "model is Ubiquiti's code for the U6 Mesh Pro")
+			assert_eq(uap.platform, "U6MP", "platform matches model, as u6iw's does")
+			assert_true(uap.fw.ver:match("^%d+%.%d+%.%d+%.%d+$") ~= nil,
+				"fw.ver is bare M.m.p.build, got " .. tostring(uap.fw.ver))
+			assert_eq(uap.fw.pre, "U6MP.", "discovery prefix is the model code plus a dot")
+			assert_true(uap.fw.buildtime:match("^%d%d%d%d%d%d%.%d%d%d%d$") ~= nil,
+				"fw.buildtime is YYMMDD.HHMM, got " .. tostring(uap.fw.buildtime))
+		end
+	},
+	{
 		name = "ufmodel: every identity has every field the validated u6iw identity has",
 		fn = function()
 			-- u6iw is the identity validated end-to-end and the one

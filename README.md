@@ -465,6 +465,9 @@ Any dual-band OpenWrt device with **16 MB of flash or more** and about 5 MB free
 | Xiaomi Mi Router AX3000T | `xiaomi-ax3000t` | Not here; inherited |
 | BT Home Hub 5 Type A | `bt-homehub-v5a` | Not here; [inherited](#inherited-results-not-verified-here) (adopted on 25.12.6 by a jonasevcik/openUF contributor) |
 | TP-Link Archer A7 v5 / C7 v4 / C7 v5, Deco M5 v1-v3, Deco M4R v4, Dynalink DL-WRX36 | from the OpenWrt sources | Never run on the board |
+| JioRouter AX6000 JIDU6J11 family (Qualcomm, JIDU6J11, 6111, 6411, 6611, 6711, 6811, 6911) | `jiorouter-ax6000-jidu6j11` | Not tested here; ported from yesrab/openUF, whose author checked the layout on a JIDU6J11 snapshot. Controller provisioning unverified |
+| Linksys WRT3200ACM | `linksys-wrt3200acm` | Not tested here; ported from yesrab/openUF, from the OpenWrt sources, never run on the board |
+| OpenWrt One | `openwrt-one` | Not tested here; ported from yesrab/openUF, from the OpenWrt sources, never run on the board. Presents as a U6 Mesh Pro, not adopted by any controller yet |
 | TP-Link WR1043ND v2 | `tl-wr1043ndv2` | Single band; profile only |
 
 Anything else runs on a generic dual-band or single-band profile, or on one the installer
