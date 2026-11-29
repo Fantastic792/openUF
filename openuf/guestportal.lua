@@ -313,6 +313,9 @@ function M.parse(sys_raw)
 			-- Spliced into a Location header: one token, http(s) only.
 			if v:match("^https?://[%w%.%-:%[%]]+[%S]*$") and not v:find("[%c\"<>\\]") then
 				spec.url = v
+			else
+				-- without a URL the portal is off and guests pass unchecked (audit F-10)
+				io.stderr:write("guestportal: portal URL refused, guest portal off: " .. v:sub(1, 120) .. "\n")
 			end
 		elseif k and k:match("^ebtables%.%d+%.cmd$") and M.is_guest_rule(v) then
 			if not classify(v, spec) then spec.unknown[#spec.unknown + 1] = v end

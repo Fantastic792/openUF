@@ -170,6 +170,8 @@ return {
 				assert_true(d.config.debug_overrides, "research overrides flagged")
 				assert_eq(d.state.adopted, true, "state read")
 				assert_nil(d.state.authkey, "the secret never leaves")
+				assert_nil(d.state.mac, "nor any field the pages do not read")
+				assert_eq(d.state.inform_url, "http://c:8080/inform", "the inform URL is shown")
 				assert_eq(d.state.l2guard.vaps, 2, "l2guard summarised")
 				assert_eq(d.health.last_ok, 1790000000, "health numbers are numbers")
 				assert_true(type(d.now) == "number", "the device clock rides along for ages")

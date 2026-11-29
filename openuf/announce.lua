@@ -614,7 +614,7 @@ if not OPENUF_TEST_MODE then
 		local ufhw = {}
 		ufhw.uap = dofile("ufmodel/" .. dev.openuf.uap.ufmodel .. ".lua")
 
-		local iface = dev.conf.net.lan_cpueth or "eth1"
+		local iface = dev.conf.net.lan_cpueth or "br-lan" -- audit F-8
 		-- nil when unreadable: nothing is announced until _refresh finds them.
 		local mac   = M.get_mac(iface)
 		local ip    = M.get_ip(iface)

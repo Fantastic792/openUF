@@ -1887,6 +1887,11 @@ function M.build_json(st, cfg, ufhw)
 		{idx = 1, ifname = (cfg and cfg.net and cfg.net.wan_cpueth) or "eth0", uplink = true},
 		{idx = 2, ifname = (cfg and cfg.net and cfg.net.lan_cpueth) or "eth1"},
 	}
+	-- A profile with no ports list and no WAN netdev is one socket: report
+	-- its LAN netdev as the uplink, not a made-up eth0 (audit F-19).
+	if cfg and cfg.net and not cfg.net.ports and not cfg.net.wan_cpueth and cfg.net.lan_cpueth then
+		ports = {{idx = 1, ifname = cfg.net.lan_cpueth, uplink = true}}
+	end
 	local iface_by_name = {}
 	for _, iface in ipairs(ifaces) do iface_by_name[iface.name] = iface end
 
@@ -6077,7 +6082,7 @@ function M._populate_net_info(st, cfg)
 	local announce = M._load_announce()
 	if not announce then return end
 
-	local iface = cfg and cfg.net and cfg.net.lan_cpueth or "eth1"
+	local iface = cfg and cfg.net and cfg.net.lan_cpueth or "br-lan" -- audit F-8
 	local mac_tbl = announce.get_mac(iface)
 	if mac_tbl then
 		-- Format as "xx:xx:xx:xx:xx:xx"
@@ -6126,7 +6131,7 @@ end
 function M._refresh_net_info(st, cfg)
 	local announce = M._load_announce()
 	if not announce then return end
-	local iface = cfg and cfg.net and cfg.net.lan_cpueth or "eth1"
+	local iface = cfg and cfg.net and cfg.net.lan_cpueth or "br-lan" -- audit F-8
 	local ip_tbl = announce.get_ip(iface)
 	if not ip_tbl then return end
 	local ip = string.format("%d.%d.%d.%d", ip_tbl[1], ip_tbl[2], ip_tbl[3], ip_tbl[4])

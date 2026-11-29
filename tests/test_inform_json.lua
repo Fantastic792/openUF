@@ -200,7 +200,7 @@ local function build(opts)
 		locating   = opts and opts.locating,
 	}
 	for k, v in pairs(opts and opts.st or {}) do st[k] = v end
-	local json_str = inform.build_json(st, nil, ufhw)
+	local json_str = inform.build_json(st, opts and opts.cfg, ufhw)
 	return cjson.decode(json_str), st, json_str
 end
 
@@ -3479,6 +3479,16 @@ return {
 
 			inform._time = orig_time
 			inform._sta_stats_cache = {}
+		end
+	},
+
+	{
+		name = "inform json: a profile with no ports and no WAN netdev reports its one socket",
+		fn = function()
+			local d = build({cfg = {net = {lan_cpueth = "eth1"}}})
+			assert_eq(#d.port_table, 1, "one socket")
+			assert_eq(d.port_table[1].port_idx, 1, "port 1")
+			assert_true(d.port_table[1].is_uplink, "and it is the uplink")
 		end
 	},
 
