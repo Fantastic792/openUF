@@ -328,7 +328,7 @@ than a few hours. The upstream projects' results for some of these are
 
 ## Known issues
 
-**Changed for the next release** (on main, not released yet):
+**New in 1.0.9** ([release notes](docs/release-notes/1.0.9.md)):
 
 Confirmed:
 
