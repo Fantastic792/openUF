@@ -143,6 +143,10 @@ openUF runs beside OpenWrt's own services and drives them; it does not replace t
 
 ## Install
 
+New to OpenWrt or SSH? The [install and update guide](INSTALL-GUIDE.md) goes step by step
+from a factory reset to an adopted access point, from the web page or over SSH, and covers
+updating later.
+
 One command on the device, over SSH:
 
 ```sh
@@ -209,7 +213,11 @@ one (the feed's index is), so apk refuses them with `UNTRUSTED signature`. Use t
    and reboot*. The conversion keeps a backup in `/etc/openuf/convert-backup.tgz`.
 7. Adopt the device in the UniFi controller. Later releases arrive in LuCI's **Updates** tab.
 
-Upgrade with `openuf-update` on the device, or by installing the next release's packages.
+Upgrading: a feed install takes `apk update && apk upgrade` (or LuCI's **Updates** tab). A
+`setup.sh` install has no feed and its packages are pinned to the downloaded files, so add
+the feed as above once and run `apk add openuf luci-app-openuf` before the first
+`apk upgrade` ([guide](INSTALL-GUIDE.md#update-over-ssh)). `openuf-update` is for the
+files install (`install.sh`) only.
 Install the packages or the files, never both. The [usage guide](USAGE.md) covers every
 option, the device page, upgrading, uninstalling and troubleshooting.
 
