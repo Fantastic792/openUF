@@ -230,7 +230,7 @@ def _radios(ctl, row):
 
 
 def _radios_back(ctl, r, radios):
-    now = {d["_id"]: d.get("radio_table") for d in ctl.devices()}
+    now = {d["_id"]: d.get("radio_table") for d in ctl.devices() if "_id" in d}  # a pending AP has no _id
     moved = [i for i, rt in radios.items() if i in now and now[i] != rt]
     for i in moved:
         ctl.put(f"rest/device/{i}", {"radio_table": radios[i]})

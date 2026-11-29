@@ -118,7 +118,7 @@ class Ctl:
         self.obj.update(body)
         if is_flip or self.sticky:
             self.obj.update(self.side)
-        for d in getattr(self, "devs", []) if getattr(self, "rewrite", True) else []:
+        for d in [d for d in getattr(self, "devs", []) if "radio_table" in d] if getattr(self, "rewrite", True) else []:
             d["radio_table"] = [dict(x, channel=6 if is_flip else "auto") for x in d["radio_table"]]
         self.r.react(self.obj, is_flip)
 
@@ -314,6 +314,15 @@ class TableTest(unittest.TestCase):
                          {"_id": "d2", "radio_table": [{"radio": "ng", "channel": 6}]}]
         res = table.one(self.env(), row())
         self.assertEqual([d["radio_table"][0]["channel"] for d in self.ctl.devs], [11, 6])
+        self.assertIn("Device.radio_table", res["also_changed"])
+
+    def test_a_pending_device_without_an_id_does_not_stop_the_put_back(self):
+        # stat/device lists an AP waiting for adoption with no _id and no radio_table (vm4, lab 2026-11-29):
+        # the radio put-back crashed on it with KeyError '_id' and stopped the whole release run
+        self.ctl.devs = [{"_id": "d1", "radio_table": [{"radio": "ng", "channel": 11}]},
+                         {"state": 2, "adopted": False}]
+        res = table.one(self.env(), row())
+        self.assertEqual(self.ctl.devs[0]["radio_table"][0]["channel"], 11)
         self.assertIn("Device.radio_table", res["also_changed"])
 
     def test_a_radio_table_rewritten_late_is_put_back_too(self):
