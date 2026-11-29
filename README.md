@@ -329,6 +329,21 @@ than a few hours. The upstream projects' results for some of these are
 
 **Changed for the next release** (on main, not released yet):
 
+Confirmed:
+
+- **[Install and update guide](INSTALL-GUIDE.md)** for people new to OpenWrt and SSH, from a
+  factory reset to an adopted AP and on to the next update. Every step done on two JIDU6401s
+  (one from LuCI, one over SSH), including 1.0.7 → 1.0.8 updates.
+- **The installer could sit for many minutes on "Downloading openUF"** on a network where
+  github.com does not answer: each file waited 30 s before taking the api.github.com way.
+  After the first miss, `setup.sh` and `openuf-update` now fetch every other file straight
+  from api.github.com. The stall was seen on a JIDU6401; the fix is proven by the packaging
+  test.
+
+Experimental, needs testing on the device:
+
+- **Send a board profile to GitHub** from LuCI (*Share this profile*); a bot checks it and
+  opens the pull request. Not yet run end to end.
 - **The TP-Link Archer C5 v1 and the BT Home Hub 5 Type A now show as a UAP-IW-HD** (WiFi 5,
   like their radios) instead of a U6 In-Wall (WiFi 6). Proven in the VM lab, not yet on
   these boards. A unit adopted before keeps the old model in the controller and is offered a
@@ -336,10 +351,6 @@ than a few hours. The upstream projects' results for some of these are
 - **The TP-Link TL-WDR3500 v1 now shows as a UAP-Pro** (WiFi 4 on both bands, like its radios)
   instead of a U6 In-Wall. Same note: proven in the VM lab only; forget and adopt it again after
   upgrading.
-- **The installer could sit for many minutes on "Downloading openUF"** on a network where
-  github.com does not answer: each file waited 30 s before taking the api.github.com way.
-  After the first miss, `setup.sh` and `openuf-update` now fetch every other file straight
-  from api.github.com. Packaging test only; seen on a JIDU6401 install, not yet re-run there.
 
 **Fixed in 1.0.8** ([release notes](docs/release-notes/1.0.8.md)):
 
@@ -467,7 +478,7 @@ send the result in the [field-report format](field-reports/README.md), as a pull
 with one TOML file or through the **Field report** issue form. A failure is as useful as a
 pass. `python3 tools/field_report.py check <file>` validates it before you send it.
 
-**Your router has no profile?** On the router, LuCI > openUF > Settings: choose *Custom
+**Your router has no profile?** (Experimental: not yet run end to end.) On the router, LuCI > openUF > Settings: choose *Custom
 profile* (filled in from what the board reports), check the sockets, radios and LED, save,
 then *Share this profile* > **Send to openUF on GitHub**. That opens the **Board profile**
 issue form already filled in; press Submit. A bot checks the file (exported by openUF, no
