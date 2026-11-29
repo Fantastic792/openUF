@@ -143,6 +143,13 @@ openUF runs beside OpenWrt's own services and drives them; it does not replace t
 
 ## Install
 
+> **Use the official OpenWrt firmware** for your router, from
+> [firmware-selector.openwrt.org](https://firmware-selector.openwrt.org/), for the best
+> compatibility. openUF is built and tested on the official OpenWrt 25.12 images. A snapshot,
+> custom or vendor build may lack kernel modules openUF uses, because the official package
+> source only fits the official kernel: openUF then installs with some features off, or
+> not at all.
+
 New to OpenWrt or SSH? The [install and update guide](INSTALL-GUIDE.md) goes step by step
 from a factory reset to an adopted access point, from the web page or over SSH, and covers
 updating later.
