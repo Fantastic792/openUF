@@ -577,8 +577,8 @@ yesrab has since taken some of these (yesrab `main` at `21505cc`, 2026-11-22): t
 fix, the STUN, Locate and discovery fixes and a set of security fixes came from this fork, and the
 guest portal and walled garden from jonasevcik/openUF. yesrab also has things this fork does not
 have yet: an `openuf ota` update command, U6 Pro counters with opt-in IGMP snooping and RTS, a
-pure-Lua AES fallback (no `lua-openssl` needed), device login, encrypted remote logging, and
-board profiles for the JIDU6J11, Linksys WRT3200ACM and OpenWrt One.
+pure-Lua AES fallback (no `lua-openssl` needed), device login and encrypted remote logging. Its
+JIDU6J11, Linksys WRT3200ACM and OpenWrt One board profiles are ported here (not tested here).
 
 | Area | Before | Now |
 |---|---|---|
