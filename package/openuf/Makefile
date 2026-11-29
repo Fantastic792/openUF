@@ -43,8 +43,8 @@ define Package/openuf
   # kmod-leds-gpio only on a board whose gpio LEDs the kernel cannot drive.
   # postinst-pkg names either one when this device needs it.
   DEPENDS:=+lua +luabitop +lua-cjson +luasocket +lua-openssl +libuci-lua +iw \
-	+lldpd +ip-bridge +hostapd-utils +usteer +nftables +kmod-nft-bridge \
-	+tc-tiny +kmod-ifb +kmod-sched-act-police
+	+lldpd +ip-bridge +hostapd-utils +usteer +nftables \
+	+tc-tiny +kmod-ifb
   PKGARCH:=all
 endef
 

@@ -340,6 +340,11 @@ Confirmed:
   After the first miss, `setup.sh` and `openuf-update` now fetch every other file straight
   from api.github.com. The stall was seen on a JIDU6401; the fix is proven by the packaging
   test.
+- **`apk add luci-app-openuf` refused to install** ("kmod-nft-bridge (no such package)") on a
+  router whose package source has no such kernel module. `kmod-nft-bridge` and
+  `kmod-sched-act-police` are now optional: openUF installs, and only the multicast and
+  broadcast blocker and the fallback upload speed limit stay off until they are added
+  (`openuf deps --check` names them). Proven by the packaging test, not on that router.
 - **A `setup.sh` install never updated with `apk upgrade`**: it installed the release's
   files, which apk pins, and added no feed. On OpenWrt 25.12 `setup.sh` now adds the signed
   feed (key built in) and names the packages, so `apk upgrade` and LuCI's Updates tab bring
