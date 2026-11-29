@@ -687,6 +687,33 @@ function M.export_modelmap(dev, opts)
 	return table.concat(lines, "\n") .. "\n", name .. ".lua"
 end
 
+-- The shipped profile that already claims `board`, or nil.
+function M.claimed_by(board)
+	if not board then return nil end
+	for _, name in ipairs(M._list_dir(M._modelmap_dir)) do
+		local dev = load_preset(M._modelmap_dir, name)
+		for _, b in ipairs(dev and dev.openwrt_boards or {}) do
+			if b == board then return name end
+		end
+	end
+	return nil
+end
+
+-- The project's "Board profile" issue form with the board and the file filled
+-- in. The user only presses Submit (signed in as themself); the repo's
+-- board-profile workflow checks the file and opens the pull request. No token
+-- ever lives on the device.
+M.REPO = "Fantastic792/openUF"
+local function urlenc(s)
+	return (s:gsub("[^%w%-%._~]", function(ch) return string.format("%%%02X", ch:byte()) end))
+end
+function M.share_url(text, board)
+	board = board or "vendor,model"
+	return "https://github.com/" .. M.REPO .. "/issues/new?template=board-profile.yml"
+		.. "&title=" .. urlenc("Board profile: " .. board)
+		.. "&board=" .. urlenc(board) .. "&profile=" .. urlenc(text)
+end
+
 -- `openuf probe export`: the custom profile of /etc/config/openuf as a
 -- modelmap file. Refused, with the reason, when the file holds no valid
 -- custom profile -- the same checks the daemon applies.
@@ -707,7 +734,12 @@ function M.export()
 		ufmodel = c:get(uciconf.CONFIG or "openuf", "custom", "ufmodel"),
 		identity_platform = loaded.uap and loaded.uap.platform,
 	})
-	return {text = text, filename = filename}
+	local board = loaded.dev.openwrt_boards and loaded.dev.openwrt_boards[1]
+	local out = {text = text, filename = filename, exists = M.claimed_by(board)}
+	-- A board that already ships a profile gets no share link: the bot would
+	-- refuse it anyway, and a second map for one board makes setup.sh's pick arbitrary.
+	if not out.exists then out.share_url = M.share_url(text, board) end
+	return out
 end
 
 if not OPENUF_TEST_MODE and arg and arg[0] and arg[0]:match("probe%.lua$") then

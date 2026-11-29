@@ -272,7 +272,10 @@ LuCI, for OpenWrt 24.10 and later:
   knows the device by. Choosing "custom" reveals the custom profile form, filled in from
   what the board reports about itself (sockets, radios, LEDs and what OpenWrt already
   drives), the socket table and the custom identity form. Once saved, *Export the saved
-  custom profile as a file* produces a modelmap file to contribute. While the device is
+  custom profile as a file* produces a modelmap file to contribute, and *Send to openUF on
+  GitHub* opens the project's Board profile issue form with it filled in (a bot checks it and
+  opens the pull request). Neither button is offered for a board a shipped profile already
+  has. While the device is
   still a router, *Convert to an access point and reboot* runs `openuf-convert` behind a
   confirmation; *Turn back into a router* on the Overview page runs `--revert`.
 - *Unhandled*: the unhandled ledger (`unhandled_file`, below) as a table, newest first:
@@ -839,7 +842,9 @@ way. The full section reference is the header of `uciconf.lua`.
 (the profile, identity and options in use, the state with the authkey left out, the
 refusal reason if there is one), the shipped presets, what the board reports about itself
 (the seed for a custom profile: sockets, switch geometry, radios, LEDs and which of them
-OpenWrt already drives), and the saved custom profile as a modelmap file. The LuCI app
+OpenWrt already drives), and the saved custom profile as a modelmap file (`text`,
+`filename`, plus `exists` when a shipped profile already has the board, else `share_url`:
+the filled-in Board profile issue form). The LuCI app
 reads nothing else, so what it shows is what the daemon would run.
 
 ### Paths and options (`openuf/conf.lua`)

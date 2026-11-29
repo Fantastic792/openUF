@@ -445,6 +445,15 @@ send the result in the [field-report format](field-reports/README.md), as a pull
 with one TOML file or through the **Field report** issue form. A failure is as useful as a
 pass. `python3 tools/field_report.py check <file>` validates it before you send it.
 
+**Your router has no profile?** On the router, LuCI > openUF > Settings: choose *Custom
+profile* (filled in from what the board reports), check the sockets, radios and LED, save,
+then *Share this profile* > **Send to openUF on GitHub**. That opens the **Board profile**
+issue form already filled in; press Submit. A bot checks the file (exported by openUF, no
+addresses, passes openUF's profile checks and the full test suite, and no shipped profile has
+the board) and opens the pull request, or says on the issue what is wrong. A board that
+already has a profile gets no share button and nothing is sent. Without LuCI,
+`openuf probe export` prints the file and its `share_url`.
+
 **Report a problem** with the board and OpenWrt version, the controller version, and the
 output of `openuf status` and `logread -e openuf` on the device. Say what the controller
 showed. Leave out passwords, WiFi keys and public addresses.

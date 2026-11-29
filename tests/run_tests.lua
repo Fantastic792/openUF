@@ -307,6 +307,7 @@ local test_files = {
 	"tests/test_meshvlan.lua",
 	"tests/test_uciconf.lua",
 	"tests/test_probe.lua",
+	"tests/test_board_profile.lua",
 	"tests/test_plugins.lua",
 	"tests/test_rrb_unifi_compat.lua",
 }

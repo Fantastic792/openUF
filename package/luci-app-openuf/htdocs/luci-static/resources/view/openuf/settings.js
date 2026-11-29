@@ -520,10 +520,16 @@ return view.extend({
 							return;
 						}
 						ui.showModal(_('Profile file %s').format(r.filename), [
+							r.exists
+								? E('p', {}, _('openUF already ships a profile for this board (%s), so there is nothing to send in. Choose it as the hardware profile instead.').format(r.exists))
+								: E('p', {}, _('"Send to openUF on GitHub" opens a filled-in issue form; sign in to GitHub and press Submit. The project checks the file and opens a pull request for it by itself.')),
 							E('textarea', { 'style': 'width:100%; height:50vh; font-family:monospace; font-size:12px', 'readonly': 'readonly' }, [ r.text ]),
 							E('div', { 'class': 'right' }, [
 								E('button', { 'class': 'btn', 'click': ui.hideModal }, _('Close')), ' ',
-								downloadLink(r.text, r.filename)
+								downloadLink(r.text, r.filename),
+								r.share_url ? ' ' : '',
+								r.share_url ? E('a', { 'class': 'btn cbi-button cbi-button-positive', 'href': r.share_url,
+									'target': '_blank', 'rel': 'noopener noreferrer' }, _('Send to openUF on GitHub')) : ''
 							])
 						]);
 					});

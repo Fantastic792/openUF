@@ -1,0 +1,42 @@
+name: Board profile
+description: Send in a hardware profile for a router openUF has none for. A bot checks it and opens the pull request.
+title: "Board profile: <board name>"
+labels: ["board-profile"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The easy way: on the router, LuCI > openUF > Settings, choose **Custom profile**, check
+        the ports, radios and LED, save, then **Share this profile** > **Send to openUF on GitHub**.
+        That fills in this form. Without LuCI: `openuf probe export` prints the file and a `share_url`.
+
+        A bot checks the file (it must be the file openUF exported, for a board no shipped profile
+        has, with no IP or MAC addresses in it), runs the tests with it, and opens a pull request.
+        If something is wrong it says so here; edit the issue to try again.
+  - type: input
+    id: board
+    attributes:
+      label: Board name
+      description: "`cat /tmp/sysinfo/board_name` on the router, for example vendor,model"
+    validations:
+      required: true
+  - type: textarea
+    id: profile
+    attributes:
+      label: Profile file
+      description: The whole file openUF exported, unchanged.
+      render: lua
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: What you checked
+      description: Which sockets, radios and the LED you tried on the real router. Optional.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: The file contains no passwords, WiFi keys, tokens, IP or MAC addresses.
+          required: true
