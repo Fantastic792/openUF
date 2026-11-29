@@ -325,7 +325,12 @@ def run(conf, t, ctl, rows, push_wait=PUSH_WAIT, apply_wait=APPLY_WAIT):
     if os.path.exists(jp):  # a run died mid-row: its setting goes back before anything else
         with open(jp) as f:
             j = json.load(f)
-        ctl.put(j["path"], j["old"])
+        try:
+            ctl.put(j["path"], j["old"])
+        except unifi.Refused as e:
+            if "api.err.IdInvalid" not in str(e):
+                raise
+            # the object is gone (a fixture the clean-up deleted): nothing left to put back
         os.remove(jp)
     fixtures.clean(ctl, conf)  # a dead run's ties and fixtures go too
     env = {"conf": conf, "t": t, "ctl": ctl, "wlan": conf["row_wlan"], "push_wait": push_wait,

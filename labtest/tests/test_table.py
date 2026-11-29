@@ -399,6 +399,18 @@ class TableTest(unittest.TestCase):
         self.assertEqual(self.ctl.puts[0], ("rest/wlanconf/w1", {"hide_ssid": True}))
         self.assertFalse(os.path.exists(self.journal()))
 
+    def test_pending_row_on_a_deleted_object_is_dropped(self):
+        with open(self.journal(), "w") as fh:
+            json.dump({"path": "rest/hotspot2conf/gone", "old": {"name": "x"}}, fh)
+        put = self.ctl.put
+        def gone(path, body):
+            if path == "rest/hotspot2conf/gone":
+                raise unifi.Refused("controller refused " + path + ": api.err.IdInvalid")
+            return put(path, body)
+        self.ctl.put = gone
+        self.run_table([])
+        self.assertFalse(os.path.exists(self.journal()))
+
     def test_failed_put_back_stops_the_run(self):
         self.ctl.refuse_putback = True
         out, _, _ = self.run_table([row(), row(key="l2_isolation")])
