@@ -439,7 +439,7 @@ local function uci_radios()
 end
 
 local function discover_radios(board)
-	local radios, by_path = {}, {}
+	local radios = {}
 	local phys = {}
 	for phy in pairs(board.wlan or {}) do phys[#phys + 1] = phy end
 	table.sort(phys)
@@ -456,12 +456,12 @@ local function discover_radios(board)
 			for _, u in ipairs(uradios) do
 				if u.path == w.path then r.uci = u.name; r.disabled = u.disabled end
 			end
-			if band ~= "2G" then
-				local dump = M._run_cmd("iw phy " .. phy .. " info")
+			-- phy is a key of /etc/board.json and goes into a shell (audit F-12)
+			if band ~= "2G" and tostring(phy):match("^[%w_%.%-]+$") then
+				local dump = M._run_cmd("iw phy " .. phy .. " info") or ""
 				r.dfs = dump:find("radar detection", 1, true) ~= nil or dump:find("DFS", 1, true) ~= nil
 			end
 			radios[#radios + 1] = r
-			by_path[w.path] = r
 		end
 	end
 	table.sort(radios, function(a, b) return a.phy < b.phy end)
@@ -590,6 +590,10 @@ end
 local function lua_str(s) return string.format("%q", tostring(s)) end
 -- Integers print as integers whatever Lua (5.3+ would print a float 1.0).
 local function int(n) return string.format("%d", n) end
+local LUA_KEYWORDS = {}
+for w in ("and break do else elseif end false for function goto if in local nil not or repeat return then true until while"):gmatch("%S+") do
+	LUA_KEYWORDS[w] = true
+end
 
 function M.export_modelmap(dev, opts)
 	opts = opts or {}
@@ -637,7 +641,11 @@ function M.export_modelmap(dev, opts)
 		local labels = {}
 		for l in pairs(v.ports or {}) do labels[#labels + 1] = l end
 		table.sort(labels)
-		for _, l in ipairs(labels) do add("\t\t" .. l .. "\t= " .. int(v.ports[l]) .. ",") end
+		-- a label is the user's UCI text: a bare key only when it is a name (audit F-14)
+		for _, l in ipairs(labels) do
+			local k = (l:match("^[%a_][%w_]*$") and not LUA_KEYWORDS[l]) and l or ("[" .. lua_str(l) .. "]")
+			add("\t\t" .. k .. "\t= " .. int(v.ports[l]) .. ",")
+		end
 		add("\t}")
 		add("}")
 	end

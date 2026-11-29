@@ -353,6 +353,23 @@ return {
 		end
 	},
 	{
+		name = "probe: export_modelmap() quotes a switch label that is not a Lua name",
+		fn = function()
+			local dev = dofile("openuf/modelmap/archer-c5-v1.lua")
+			assert_not_nil(dev.conf.vlan, "fixture has a switch map")
+			dev.conf.vlan.ports["lan 1"] = 4
+			dev.conf.vlan.ports["end"] = 5
+			dev.conf.vlan.ports['x"]=os.exit()--'] = 6
+			local text = probe.export_modelmap(dev)
+			local chunk = (loadstring or load)(text)
+			assert_not_nil(chunk, "still valid Lua")
+			local back = chunk()
+			assert_eq(back.conf.vlan.ports["lan 1"], 4, "label with a space survives")
+			assert_eq(back.conf.vlan.ports["end"], 5, "keyword label survives")
+			assert_eq(back.conf.vlan.ports['x"]=os.exit()--'], 6, "code in a label stays text")
+		end
+	},
+	{
 		name = "probe: export_modelmap() never names the 'custom' identity, which no shipped file can load",
 		fn = function()
 			local uciconf = dofile("openuf/uciconf.lua")

@@ -193,6 +193,8 @@ end
 -- aad: optional binary string for AAD verification (must match what was used to encrypt)
 -- Raises an error if authentication tag verification fails
 function M.aes_gcm_decrypt(key_hex, iv, ciphertext, tag, aad)
+	-- OpenSSL checks a shorter tag on only its own length (audit F-9)
+	if type(tag) ~= "string" or #tag ~= 16 then error("aes_gcm_decrypt: tag is not 16 bytes") end
 	local key = M.hex_to_bin(key_hex)
 	if _ossl_ok then
 		local C   = _ossl.cipher

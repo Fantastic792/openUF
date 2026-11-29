@@ -241,6 +241,7 @@ end
 local function cmd_11k_scan()
 	local t0 = now()
 	local due = scan_due_times(t0)
+	os.remove(scan_request_file) -- drop a planted symlink before root writes (audit F-17)
 	local f = io.open(scan_request_file, "w")
 	if not f then
 		io.stderr:write("syswrapper: cannot write " .. scan_request_file .. "\n")
@@ -271,6 +272,7 @@ end
 local dfs_request_file = "/tmp/openuf-dfs-reset-request"
 
 local function cmd_dfs_reset()
+	os.remove(dfs_request_file) -- drop a planted symlink before root writes (audit F-17)
 	local f = io.open(dfs_request_file, "w")
 	if not f then
 		io.stderr:write("syswrapper: cannot write " .. dfs_request_file .. "\n")
@@ -296,7 +298,7 @@ local function main(args)
 			usage(); os.exit(1)
 		end
 	elseif cmd == "reset-inform" then
-		cmd_reset_inform()
+		if not cmd_reset_inform() then os.exit(1) end
 	elseif cmd == "11k-scan" then
 		if not cmd_11k_scan() then os.exit(1) end
 	elseif cmd == "dfs-reset" then

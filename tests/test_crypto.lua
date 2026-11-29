@@ -188,6 +188,14 @@ return {
 		end
 	},
 	{
+		name = "crypto: GCM decrypt refuses a tag that is not 16 bytes",
+		fn = function()
+			local ok, err = pcall(crypto.aes_gcm_decrypt, crypto.DEFAULT_KEY, string.rep("\0", 16), "", "12345678", "")
+			assert_false(ok, "short tag refused")
+			assert_contains(tostring(err), "not 16 bytes", "says why")
+		end
+	},
+	{
 		name = "crypto: GCM decrypt fails on tampered AAD or tag",
 		fn = function()
 			if not crypto.gcm_available() then
