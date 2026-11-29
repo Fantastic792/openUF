@@ -33,8 +33,9 @@ fi
 echo "### install"
 # The headless install lives in /opt/openuf, the released package in
 # /usr/lib/openuf; "never both" (.claude/rules/install-prefixes.md).
+# setup.sh links /opt/openuf to the package for rrb-unifi: that link is not a copy.
 for d in /opt/openuf /usr/lib/openuf; do
-	[ -f "$d/inform.lua" ] && echo "prefix=$d"
+	[ -f "$d/inform.lua" ] && [ ! -L "$d" ] && echo "prefix=$d"
 done
 for d in /opt/openuf /usr/lib/openuf; do
 	[ -r "$d/BUILD" ] && echo "build=$(cat "$d/BUILD")"
