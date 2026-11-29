@@ -108,7 +108,8 @@ dev.conf.vlan = {
 dev.openuf = {}
 
 dev.openuf.uap = {
-	ufmodel		= "u6iw",
+	ufmodel		= "u7p",	-- UAP-Pro: dual-band WiFi 4 like this board (was u6iw until 2026-11-29;
+				-- a unit adopted before must be forgotten and adopted again)
 	hwassign	= {"radio0", "radio1"},	-- radio0 = 2.4 GHz, radio1 = 5 GHz
 }
 

@@ -325,6 +325,9 @@ than a few hours. The upstream projects' results for some of these are
   like their radios) instead of a U6 In-Wall (WiFi 6). Proven in the VM lab, not yet on
   these boards. A unit adopted before keeps the old model in the controller and is offered a
   firmware update: after upgrading, forget it in the controller and adopt it again.
+- **The TP-Link TL-WDR3500 v1 now shows as a UAP-Pro** (WiFi 4 on both bands, like its radios)
+  instead of a U6 In-Wall. Same note: proven in the VM lab only; forget and adopt it again after
+  upgrading.
 
 **Fixed in 1.0.8** ([release notes](docs/release-notes/1.0.8.md)):
 

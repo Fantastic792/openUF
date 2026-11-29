@@ -125,6 +125,20 @@ return {
 		end
 	},
 	{
+		name = "ufmodel: u7p is the UAP-Pro with the catalog's bare firmware version",
+		fn = function()
+			-- The dual-band WiFi 4 identity, for the TL-WDR3500. Same sourcing
+			-- rules as uhdiw: model code and version from Ubiquiti's catalog.
+			local uap = dofile(UFMODEL_DIR .. "/u7p.lua")
+			assert_eq(uap.model, "U7P", "model is Ubiquiti's code for the UAP-Pro")
+			assert_eq(uap.platform, "U7P", "platform matches model, as u6iw's does")
+			assert_eq(uap.fw.ver, "4.3.28.11361", "the catalog's release entry, bare")
+			assert_eq(uap.fw.pre, "U7P.", "discovery prefix is the model code plus a dot")
+			assert_true(uap.fw.buildtime:match("^%d%d%d%d%d%d%.%d%d%d%d$") ~= nil,
+				"fw.buildtime is YYMMDD.HHMM, got " .. tostring(uap.fw.buildtime))
+		end
+	},
+	{
 		name = "ufmodel: every identity has every field the validated u6iw identity has",
 		fn = function()
 			-- u6iw is the identity validated end-to-end and the one

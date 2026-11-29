@@ -11,10 +11,11 @@ identity sets the model, the radio slots and the port list the controller expect
 
 | Identity (`ufmodel`) | Shown as | Used by | Proof |
 |---|---|---|---|
-| `u6iw` (default) | U6 In-Wall (U6IW), WiFi 6, 5 ports | 6 board maps | hardware |
+| `u6iw` (default) | U6 In-Wall (U6IW), WiFi 6, 5 ports | 5 board maps | hardware |
 | `u7hd` | UAP-AC-HD (U7HD), WiFi 5 | 3 board maps | none |
 | `uapg1-lr` | UAP-LR (BZ2LR), WiFi 4, single band | 2 board maps | none |
 | `uhdiw` | UAP-IW-HD (UHDIW), WiFi 5, 5 ports | 3 board maps | lab (fresh adoption, five-port fake board) |
+| `u7p` | UAP-Pro (U7P), WiFi 4 on both bands, 2 ports | 1 board map | lab (fresh adoption) |
 | `uapg1`, `uapg2-ac-lr` | UAP (BZ2), UAP-AC-LR (U7LR) | no board map yet | none |
 
 ### Best identity per board
@@ -35,7 +36,7 @@ the first such board.
 | `archer-c5-v1` | WiFi 4 / WiFi 5, 5 | `uhdiw` | UAP-IW-HD | match (was `u6iw`: forget and adopt again after the upgrade) |
 | `bt-homehub-v5a` | WiFi 4 / WiFi 5, 4 | `uhdiw` | UAP-IW-HD | match (was `u6iw`: as above) |
 | `deco-m4r-v1`, `deco-m4r-v4`, `deco-m5` | WiFi 4 / WiFi 5, 2 | `u7hd` | UAP-AC-HD (WiFi 5 Wave 2 like these boards, 2 sockets) | match; `u7hd` adopted and meshed on a real Deco M4R |
-| `tl-wdr3500-v1` | WiFi 4 / WiFi 4 (2x2 each), 5 at 100 Mbit/s | `u6iw` | UAP-Pro (U7P, WiFi 4 dual band, 2 sockets) | no `ufmodel` for it; shown as WiFi 6 |
+| `tl-wdr3500-v1` | WiFi 4 / WiFi 4 (2x2 each), 5 at 100 Mbit/s | `u7p` | UAP-Pro | match (was `u6iw`: forget and adopt again after the upgrade) |
 | `generic-singleband-ap`, `tl-wr1043ndv2` | WiFi 4 2.4 GHz only | `uapg1-lr` | UAP-LR | match |
 
 ## UniFi AP families
