@@ -913,6 +913,87 @@ OpenWrt `package/kernel/linux/modules/bluetooth.mk`, `packages/utils/bluez/Makef
 
 ---
 
+## Firmware inventory — five UniFi AP families (Track F1, 2026-11-29)
+
+Read-only listing of the stock images unpacked in WSL `/root/fw-unpacked/<folder>/` (nothing
+run from them). Paths are inside each image's root filesystem. Facts marked *inferred* were not
+read in a binary. Later Track F questions start from these paths.
+
+Shared by all five:
+- Start-up is a plugin scheme, `usr/etc/rc.d/rc` (plugins: system, syslog, ledbar, radio, wireless,
+  mesh, wevent, wpasupplicant, mcsd, snmpd, redirector, unifi, ...); `/etc/inittab` only runs rcS.
+  mcad is named in no init script; the `unifi` plugin starting it is *inferred*.
+- The board is told by `/proc/ubnthal/system.info` (`systemid=`) and `/proc/ubnthal/board`;
+  `libubnt.so` exports `device_identify_by_sysid` and holds the model-name table. Each image ships
+  `usr/etc/default-<sysid>.cfg` only for the boards it supports.
+- Config keys `syslog.status/level/remote.status/remote.ip/remote.port` live in
+  `usr/etc/default*.cfg`; the `syslog` rc plugin applies them (default: local, remote off).
+- Locate: `usr/etc/led_locate.sh` sets `/proc/ubnthal/status/IsLocated`, runs
+  `syswrapper.sh reload`, waits, and clears it; `set-locate` / `unset-locate` in syswrapper.
+
+### u6 (BZ.ipq50xx 6.8.2: U6 In-Wall, U6 Enterprise family)
+| Part | Path | What it is |
+|---|---|---|
+| mcad | `usr/bin/mcad` | 283 KB, ELF32 ARM EABI5, musl; libubnt.so.1, libssl 1.1, jansson, ubus, libevent, libpcap, curl. BusyBox 1.25.1 |
+| syswrapper | `usr/etc/syswrapper.sh` (`bin/` link) | 3483 lines, about 125 subcommands: set-inform, set-adopt, apply-config, reload, soft-restart, set-locate, kick-sta, block-sta, authorize-guest, scan / scan-rrm / airtime-scan / spectrum-scan, set-meshv3-payload, set-element-payload, ssh-adopt, upgrade, fwupdate, dfs-reset, ble-*, redirector-* |
+| init | `etc/init.d/`, `usr/etc/rc.d/rc` | init.d: boot, led, mcsd, snmpd, ssid_steering, thermal, ble* (blebr, bleconn, bluetopia), qca-nss-*, uanywhere-launcher, ubnt_plugins. No hostapd or mcad init file; wpa_supplicant from `usr/etc/platdep_funcs.sh` |
+| hostapd | `usr/sbin/wpad` (hostapd, wpa_supplicant links) | 2.10-devel: HE (11ax), mesh, OWE, SAE, FT; no 11be |
+| boards | `usr/etc/default-<sysid>.cfg` | sysids a650-a656, a675, dca8, dcb4, dcb5, e302, e502-e592 series, ec20 |
+| LED | `etc/init.d/led`, `/proc/ubnt_ledbar/{color,brightness}`, `/proc/gpio/led_*` | LED bar via proc nodes |
+| syslog | BusyBox `syslogd`, `logread` | keys above |
+| other | `usr/bin`, `usr/sbin` | stahtd, wevent, mca-monitor, mcsd, ubnt-netmon, redirector, element-adopt-monitor, mesh-monitor, BLE daemons |
+
+### u7pro (BZ.ipq53xx 8.8.14: U7 Pro, Pro Max, Pro Wall, E7)
+| Part | Path | What it is |
+|---|---|---|
+| mcad | `usr/bin/mcad` | 451 KB, ELF32 ARM PIE, musl; libubnt.so.2, libssl/libcrypto 3, newer ubus/ubox. BusyBox 1.37.0 |
+| syswrapper | `usr/bin/syswrapper.sh` (a real file) | 3283 lines. Drops set-channel, set-custom-sysled, set-selfrun, fwupdate, netconsole, lcm-sync, scan-rrm, mca-send-inform. Adds hostapd-init / -reload / -reload-vaps / -check / -deinit, post-hostapd-up-event, acs-trigger, kick-sta-on-btmreq, set-afc-state, probe-led-down / -restore, wireless-vlan-restore, has_stp_on_uplink_bridge |
+| init | `etc/init.d/` (procd services) | qca-hostapd (hostapd with a global control socket), qca-wpa-supplicant, rstp, ssid_steering, thermal, udapi-server, udapi-bridge, ubnt_plugins, ubnt_cfgsave |
+| hostapd | `usr/sbin/hostapd`, `wpa_supplicant` -> `qca-hapd-supp` | 2.11-devel: 11ax, 11be with MLD keys (`mld_id`, `mld_link_ids`, `ap_mld_addr`), OWE (incl. transition), SAE, 802.11w, FT |
+| boards | `usr/etc/default-<sysid>.cfg`, `rfscan{0,1,2}_<sysid>.cfg` | sysids a654, a681-a6bf range, ea07; model table names U7-Pro, U7-Pro-Max, U7-Pro-Wall, U7-Pro-XG, U7-Outdoor, U7-IW, U7-LR, U7-Lite, U7-Mesh, E7-Campus, E7-Audience |
+| LED | `/proc/ubnt_ledbar/pwmled` (`usr/etc/platdep_funcs.sh`) | LED bar; no `etc/init.d/led` |
+| syslog | procd `logd`, `logread` | keys above |
+| other | `usr/bin`, `usr/sbin` | stahtd, wevent, ubnt-airview, ubnt-fanctrl, ssidsteering, afc (6 GHz AFC), radius-da-dispatcher, uplink-monitor, downlink-monitor |
+
+### u7outdoor (BZ2.ipq53xx 8.8.14: U7 Outdoor)
+| Part | Path | What it is |
+|---|---|---|
+| mcad, syswrapper, hostapd, boards, syslog | as u7pro | mcad 447 KB; syswrapper's subcommand set identical to u7pro |
+| init | `etc/init.d/` | u7pro's plus BLE (blebr2, bleconn), Thread border router (cpcd, cpc-hci, otbr, otbr-mdns, tbrbr), uanywhere-launcher |
+| LED | `usr/bin/ledring-ctrl` | LED ring (only image with it); interface not read |
+
+### u6lr (BZ.MT7622 6.7.57: U6 LR, MediaTek)
+| Part | Path | What it is |
+|---|---|---|
+| mcad | `usr/bin/mcad` | 296 KB, ELF64 aarch64, musl; as u6 plus libsnappy. BusyBox 1.25.1 |
+| syswrapper | `usr/etc/syswrapper.sh` (`bin/` link) | 3521 lines; u6's set plus kick-sta-on-btmreq |
+| init | `etc/init.d/` | boot, led, gpio_switch, snmpd, sysntpd, ble*, ubnt_plugins; extra `usr/etc/rc.d/rc.plugins` |
+| hostapd | `usr/sbin/wpad` | v2.8 (oldest of the five): HE, mesh, OWE, SAE, 802.11w |
+| boards | `usr/etc/default-<sysid>.cfg`, `etc/board.d/`, `default_mt7622*.cfg` | sysids a610-a614, a620, a634, a640, dca8, e302, e502-e592 series, ec20 |
+| LED | `etc/init.d/led`, `/proc/ubnt_ledbar/{color,brightness,sysled_sync}`, `etc/board.d/01_leds` | LED bar |
+| syslog | `logd`, `logread` (*inferred*: no syslogd link, but `platdep_funcs.sh` still stops a syslogd) | keys above |
+| other | `usr/bin` | stahtd, wevent, ubnt-rf-env, ubnt-btmw-rpc, mesh-monitor, redirector, element-adopt-monitor |
+
+### uapacpro (BZ.qca956x 6.8.2: UAP-AC-Pro family, WiFi 5)
+| Part | Path | What it is |
+|---|---|---|
+| mcad | `usr/bin/mcad` | 230 KB, ELF32 MIPS32r2 big-endian, musl soft-float; libs as u6. BusyBox 1.25.1 |
+| syswrapper | `usr/etc/syswrapper.sh` (`bin/` link) | 3483 lines, subcommand set identical to u6 |
+| init | `etc/init.d/` | boot, led, gpio_switch, snmpd, ssid_steering, sysntpd, ubnt_plugins |
+| hostapd | `usr/sbin/wpad` | 2.10-devel: HE strings present, mesh, OWE, SAE, 802.11w |
+| boards | `usr/etc/default-<sysid>.cfg`, `etc/board.d/`, `default_qca956x.cfg` | sysids dca8, e302, e502-e592 series, ec20 |
+| LED | `etc/init.d/led`, `/proc/ubnt_ledbar/*`, `/proc/gpio/led_*` | LED bar |
+| syslog | `logd`, `logread` (*inferred*, as u6lr) | keys above |
+| other | `usr/bin` | stahtd, wevent, ubnt-netmon, ubntrfclient, mesh-monitor, redirector, radartool, athstats |
+
+### What matters for openUF
+- One syswrapper.sh per generation: u6, u6lr and uapacpro share one subcommand set; u7 (pro and
+  outdoor) is another. Track F questions read u6 6.8.2 first, u7pro when the item is WiFi 7.
+- Only the u7 hostapd (2.11, `qca-hapd-supp`) has 11be / MLD; WiFi 7 parity (row 31) starts there.
+- Locate on every family is a flag plus a full `reload`, not a LED-only call (F3 reads the rest).
+- Remote syslog is three config keys on every family (F6 reads the wire format).
+- The board is picked by sysid, not model name: every image carries the whole model table.
+
 ## Backlog — other unimplemented surfaces
 
 Ordered by (value ÷ effort). Rows 8–11 were added on 2026-09-15 from the reference-material
