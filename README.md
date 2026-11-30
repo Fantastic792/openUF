@@ -207,6 +207,14 @@ release's notes and asks before installing (`openuf install-update`: openUF's ow
 only, in the background, logged to `/tmp/openuf-update.log`). Going back to stable keeps an installed
 beta until a newer stable release comes out.
 
+**On 1.0.9 beta 6 or older and want betas?** Those versions have no channel switch yet, so
+move the router to the beta feed once over SSH, then upgrade:
+
+```sh
+sed -i 's|/openUF/apk/packages.adb|/openUF/apk-beta/packages.adb|' /etc/apk/repositories.d/*.list
+apk update && apk upgrade
+```
+
 ### Install from LuCI, no SSH (OpenWrt 25.12)
 
 The same signed feed, from the web interface of a router fresh from a reset. The release

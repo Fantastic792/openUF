@@ -259,6 +259,13 @@ Quickest: **Install update…** on the Overview (sign in when asked) shows what 
 then asks before installing. Settings and adoption are kept; the page reconnects when the
 new version answers. Or through LuCI:
 
+**Betas on 1.0.9 beta 6 or older.** From beta 7 on, betas are only in the beta feed, and
+these older versions have no Release channel switch. Switch once in LuCI: **System →
+Software → Configure apk**, in the box that holds the openUF line change `/openUF/apk/` to
+`/openUF/apk-beta/`, **Save**, then follow the steps below. Over SSH:
+`sed -i 's|/openUF/apk/packages.adb|/openUF/apk-beta/packages.adb|' /etc/apk/repositories.d/*.list && apk update && apk upgrade`.
+After that the device page switches channels for you.
+
 1. Open the router's address → **Local Settings** → **Open LuCI** → log in.
 2. **System → Software** → **Update lists...** → **Dismiss**.
 3. Open the **Updates** tab and type `openuf` in the filter.
