@@ -14,6 +14,8 @@
 #                               basic wpad for a full one (hook/openuf-deps.sh)
 #   openuf bootstrap-account    create the ubnt/ubnt adoption login
 #                               (hook/openuf-bootstrap.sh)
+#   openuf support [--stdout]   one scrubbed text file to send with a bug
+#                               report (hook/openuf-support.sh)
 #
 # The set-*/reset-*/11k-scan verbs are syswrapper.sh's, the hook the
 # controller itself drives over SSH; this wrapper only saves typing its name.
@@ -27,7 +29,7 @@ for d in /usr/lib/openuf /opt/openuf; do
 done
 
 usage() {
-	sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 case "$1" in
@@ -72,6 +74,11 @@ case "$1" in
 		[ -n "$DIR" ] || { echo "openuf: not installed" >&2; exit 1; }
 		shift
 		exec sh "$DIR/hook/openuf-bootstrap.sh" --dir "$DIR" "$@"
+		;;
+	support)
+		[ -n "$DIR" ] || { echo "openuf: not installed" >&2; exit 1; }
+		shift
+		exec sh "$DIR/hook/openuf-support.sh" "$@"
 		;;
 	start|stop|restart|reload|enable|disable|running)
 		exec /etc/init.d/openuf "$1"

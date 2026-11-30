@@ -2,6 +2,7 @@
 'require view';
 'require fs';
 'require poll';
+'require ui';
 
 // Every prefix openUF's modules log under, since the daemon logs as the
 // module that spoke, not as one name. Filtered here, not by logread -e: on
@@ -38,8 +39,27 @@ return view.extend({
 		return E('div', {}, [
 			E('h2', {}, _('openUF log')),
 			E('p', { 'class': 'cbi-section-descr' }, _('Everything openUF wrote to the system log, newest at the bottom. Refreshes every five seconds.')),
+			E('p', {}, [
+				E('button', { 'class': 'cbi-button cbi-button-action', 'click': ui.createHandlerFn(this, 'handleSupport') }, _('Download support log')),
+				' ', _('One text file with everything needed to look into a problem. Addresses, MACs, names and keys in it are replaced by tokens like IP-3. Send it with a few words on what happened.')
+			]),
 			ta
 		]);
+	},
+
+	// `openuf support --stdout` scrubs on the router; the browser only saves it.
+	handleSupport: function() {
+		return fs.exec_direct('/usr/bin/openuf', [ 'support', '--stdout' ]).then(function(text) {
+			const a = E('a', {
+				'href': URL.createObjectURL(new Blob([ text ], { type: 'text/plain' })),
+				'download': 'openuf-support-' + new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '') + '.txt'
+			});
+			document.body.appendChild(a);
+			a.click();
+			a.remove();
+		}).catch(function(e) {
+			ui.addNotification(null, E('p', _('Could not make the support log: %s').format(e.message)), 'error');
+		});
 	},
 
 	handleSaveApply: null,

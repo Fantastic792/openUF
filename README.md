@@ -516,6 +516,14 @@ tested belongs in a [field report](field-reports/README.md).
 
 Issues and pull requests are welcome at [github.com/Fantastic792/openUF](https://github.com/Fantastic792/openUF).
 
+**Reporting a problem.** Make a support log and send it with a few words on what happened:
+LuCI > openUF > Log > **Download support log**, or over SSH `openuf support` (it prints the
+file's path in `/tmp`). It is one text file with everything needed to look into the problem
+(versions, openUF's state and log, the system log, network, WiFi, DNS and firewall setup,
+services, packages). Every IP and MAC address, SSID, hostname, key and password in it is
+replaced on the router by a token like `IP-3` or `MAC-7` (the same address is the same token
+throughout) before the file is written. Read it before you send it if you like; it is plain text.
+
 **Send a field report.** The most useful contribution: test a feature on your hardware and
 send the result in the [field-report format](field-reports/README.md), as a pull request
 with one TOML file or through the **Field report** issue form. A failure is as useful as a
