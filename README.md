@@ -362,6 +362,13 @@ Confirmed:
   AP setup only happens at the reboot, so in between phones and PCs got no address and the
   controller could not adopt the AP (only one port showed). Now the router keeps working as
   before until you reboot it, and openUF starts on that boot. Proven on a JioRouter AX6000.
+- **After `apk upgrade` an AP lost its controller** ("connect failed: host or service not
+  provided"): OpenWrt builds older than 2026-10-28 start every upgraded package's service,
+  even one the AP setup switched off. dnsmasq came back, took over the AP's DNS, and the
+  name `unifi` (the default controller address) no longer resolved. openUF now checks once
+  a minute on an AP and stops such a service again (dnsmasq, odhcpd, firewall), and points
+  DNS back at the network's own server. Seen on a JIDU6J01; the fix is proven in the VM
+  lab. Until you have it, a reboot fixes it.
 - **APs plugged into the same switch showed each other as their parent** ("U6 IW Port 5")
   in the controller. Many home switches and ISP routers pass the APs' neighbour messages
   (LLDP) from one AP to the next. Each openUF AP now marks the messages it sends upstream,

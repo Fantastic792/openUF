@@ -977,6 +977,9 @@ M._FEATURES = {
 		forget_by = {none = "its pin is a wireless option ucihelper.forget puts back to auto"}},
 	rrbguard = {tick = function() pcall(M._rrbguard_tick) end,
 		forget_by = {none = "watches hostapd's own socket; no controller setting"}},
+	-- An AP's disabled router services kept stopped (hostwatch._apguard_resync).
+	apguard = {tick = function() pcall(M._apguard_resync) end,
+		forget_by = {none = "keeps setup.sh's AP conversion; no controller setting"}},
 	-- The address this inform reports, read now rather than at startup (see
 	-- _refresh_net_info: a DHCP lease that arrived after the daemon did).
 	net_info = {tick = function(st, cfg) pcall(M._refresh_net_info, st, cfg) end,
@@ -1080,7 +1083,7 @@ M._FEATURES = {
 M._FEATURE_ORDER = {
 	tick = {"stun", "neighbours", "scan_job", "rrm", "dfs_reset", "vap_watch", "l2guard",
 		"bcfilt", "backhaul", "uplinkmon", "meshvlan", "guest", "guest_wg", "das", "hairpin",
-		"usteer", "block", "sched", "rrbguard", "acsguard", "net_info"},
+		"usteer", "block", "sched", "rrbguard", "acsguard", "apguard", "net_info"},
 	tick_late = {"shaper"},
 	forget = {"meshvlan", "switchvlan", "usteer", "ucihelper", "l2guard", "guest", "cron",
 		"snmp", "airtime", "led", "block", "shaper"},

@@ -191,6 +191,42 @@ function M._hairpin_resync()
 	return M._l2guard.reconcile_hairpin()
 end
 
+-- Once a minute, on an AP (no network.wan): a router service setup.sh disabled
+-- but that runs anyway is stopped, and the resolver goes back to the uplink's
+-- DNS. OpenWrt before a0318a510 (2026-10-28) starts every upgraded package's
+-- service, disabled or not: an `apk upgrade` brought dnsmasq back, it pointed
+-- /tmp/resolv.conf at itself, and `unifi` stopped resolving (JIDU6J01,
+-- 2026-11-30). One shell spawn a minute; it prints what it fixed.
+M.APGUARD_INTERVAL = 60
+M._apguard_next = 0
+function M._apguard_cmd(root)
+	local r = root or ""
+	return "f() { [ -n \"$(uci -q get network.wan)\" ] && return 0\n"
+		.. "for s in dnsmasq odhcpd; do i=" .. r .. "/etc/init.d/$s\n"
+		.. "[ -x \"$i\" ] && ! \"$i\" enabled && \"$i\" running && \"$i\" stop >/dev/null 2>&1 && echo $s; done\n"
+		.. "i=" .. r .. "/etc/init.d/firewall\n"
+		.. "[ -x \"$i\" ] && ! \"$i\" enabled && nft list table inet fw4 >/dev/null 2>&1"
+		.. " && \"$i\" stop >/dev/null 2>&1 && echo firewall\n"
+		.. "d=" .. r .. "/etc/init.d/dnsmasq a=" .. r .. "/tmp/resolv.conf.d/resolv.conf.auto\n"
+		-- dnsmasq still exiting: the next minute relinks
+		.. "if [ -e \"$a\" ] && ! { [ -x \"$d\" ] && \"$d\" enabled; } && ! pgrep -x dnsmasq >/dev/null"
+		.. " && [ \"$(readlink " .. r .. "/tmp/resolv.conf)\" != \"$a\" ]; then\n"
+		.. "ln -sf \"$a\" " .. r .. "/tmp/resolv.conf && echo resolv; fi; }; f"
+end
+function M._apguard_resync()
+	local now = M._time()
+	if M._not_due(M._apguard_next, now, M.APGUARD_INTERVAL) then return nil end
+	M._apguard_next = now + M.APGUARD_INTERVAL
+	local fixed = {}
+	for w in (M._run_cmd(M._apguard_cmd()) or ""):gmatch("%a+") do fixed[#fixed + 1] = w end
+	if #fixed > 0 then
+		io.stderr:write("openuf: AP mode: fixed " .. table.concat(fixed, ", ")
+			.. " (a disabled router service was running again, likely started by a package upgrade)\n")
+		M._inform_ip_cache = {}
+	end
+	return fixed
+end
+
 -- Once a minute: keep usteer's AP-to-AP broadcasts off the VAPs
 -- (usteer.reconcile_filter) while openUF runs the daemon, rebuilding only when
 -- that or the VAP list changed. An empty live list while wanted is "wireless

@@ -6222,6 +6222,69 @@ return {
 		end
 	},
 	{
+		name = "inform: _apguard_resync runs once a minute and forgets a failed inform lookup after a resolver fix",
+		fn = function()
+			local orig = {run = inform._run_cmd, time = inform._time}
+			local cmds, out = {}, "dnsmasq\nresolv\n"
+			inform._run_cmd = function(c) cmds[#cmds + 1] = c; return out end
+			local now = 7000
+			inform._time = function() return now end
+			inform._apguard_next = 0
+			inform._inform_ip_cache = {unifi = {ip = nil, until_ = now + 60}}
+			local first = inform._apguard_resync()
+			now = now + 10
+			local too_soon = inform._apguard_resync()
+			now = now + 60; out = ""
+			local quiet_run = inform._apguard_resync()
+			inform._run_cmd, inform._time = orig.run, orig.time
+			inform._apguard_next = 0
+			assert_eq(table.concat(first, " "), "dnsmasq resolv", "what was fixed")
+			assert_eq(inform._inform_ip_cache.unifi, nil, "the failed lookup is forgotten")
+			assert_eq(too_soon, nil, "rate-limited")
+			assert_eq(#cmds, 2, "checked again after a minute")
+			assert_eq(#quiet_run, 0, "nothing to fix")
+		end
+	},
+	{
+		name = "inform: APGUARD_CMD stops a disabled-but-running dnsmasq and points the resolver at the uplink's DNS",
+		fn = function()
+			local R = os.tmpname(); os.remove(R)
+			-- init scripts: dnsmasq disabled + running, odhcpd enabled, firewall disabled
+			local function init(name, enabled, running)
+				local f = assert(io.open(R .. "/etc/init.d/" .. name, "w"))
+				f:write("#!/bin/sh\ncase $1 in enabled) exit " .. (enabled and 0 or 1)
+					.. ";; running) exit " .. (running and 0 or 1)
+					.. ";; stop) echo " .. name .. " >> " .. R .. "/stopped;; esac\n")
+				f:close()
+			end
+			os.execute("mkdir -p " .. R .. "/etc/init.d " .. R .. "/tmp/resolv.conf.d " .. R .. "/bin")
+			init("dnsmasq", false, true); init("odhcpd", true, true); init("firewall", false, false)
+			-- uci: no network.wan; pgrep: dnsmasq gone; nft: no fw4 table
+			for name, body in pairs({uci = "exit 1", pgrep = "exit 1", nft = "exit 1"}) do
+				local f = assert(io.open(R .. "/bin/" .. name, "w")); f:write("#!/bin/sh\n" .. body .. "\n"); f:close()
+			end
+			os.execute("chmod +x " .. R .. "/etc/init.d/* " .. R .. "/bin/*")
+			os.execute("echo 'nameserver 127.0.0.1' > " .. R .. "/tmp/resolv.conf; touch "
+				.. R .. "/tmp/resolv.conf.d/resolv.conf.auto")
+			local function run(cmd)
+				local h = io.popen("PATH=" .. R .. "/bin:$PATH; " .. cmd)
+				local s = h:read("*a"); h:close(); return s
+			end
+			local out = run(inform._apguard_cmd(R))
+			local link = run("readlink " .. R .. "/tmp/resolv.conf")
+			local stopped = run("cat " .. R .. "/stopped")
+			-- a router: network.wan present, nothing touched
+			os.execute("printf '#!/bin/sh\\necho interface\\n' > " .. R .. "/bin/uci")
+			os.execute("rm -f " .. R .. "/tmp/resolv.conf " .. R .. "/stopped; echo x > " .. R .. "/tmp/resolv.conf")
+			local router = run(inform._apguard_cmd(R))
+			os.execute("rm -rf " .. R)
+			assert_eq(out, "dnsmasq\nresolv\n", "dnsmasq stopped, resolver relinked")
+			assert_eq(stopped, "dnsmasq\n", "enabled odhcpd left alone")
+			assert_eq(link, R .. "/tmp/resolv.conf.d/resolv.conf.auto\n", "resolver link")
+			assert_eq(router, "", "a router with a WAN is left alone")
+		end
+	},
+	{
 		name = "inform: _usteer_filter_resync rebuilds once a minute only when wanted-ness or the VAPs change",
 		fn = function()
 			local orig = {u = inform._usteer, time = inform._time, live = inform._l2guard_live_ifnames}
