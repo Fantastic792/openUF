@@ -171,9 +171,11 @@ jobs:
             case "$VERSION" in *_alpha*|*_beta*|*_rc*) pre=--prerelease ;; esac
             # A tag that does not exist yet is created at this run's commit.
             # Plain-language notes from docs/release-notes/<X.Y.Z>.md (a beta uses its
-            # release's file); GitHub's commit list only when there is none.
+            # release's file, or its own <X.Y.Z_betaN>.md when one exists); GitHub's
+            # commit list only when there is none.
             notes=--generate-notes
             f="docs/release-notes/${VERSION%%_*}.md"
+            [ -f "docs/release-notes/$VERSION.md" ] && f="docs/release-notes/$VERSION.md"
             [ -f "$f" ] && notes="--notes-file $f"
             gh release create "$TAG" --target "$GITHUB_SHA" --title "openUF $TAG" $notes $pre
           fi
