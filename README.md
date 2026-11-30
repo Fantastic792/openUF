@@ -364,6 +364,12 @@ than a few hours. The upstream projects' results for some of these are
   it is only used when openUF has no saved address, and it always has one. The device page
   keeps saying "Controller: Not set, looking for a host named unifi". Same workaround:
   `openuf set-inform http://<controller-ip>:8080/inform` over SSH.
+- **"Open UniFi Network" stays on `https://unifi/` with a UniFi OS controller.** A
+  self-hosted UniFi Network sends the AP its own link (address, port, site) and the button
+  uses it; UniFi OS 6.0.19 with Network 11.0.104 sent none after a force provision (1.0.9
+  beta7, JIDU6J01). The button then builds `https://<controller address>/`, which is the
+  right port on UniFi OS, but the address is the name `unifi` until the AP is pointed at
+  the controller by address: `openuf set-inform http://<controller-ip>:8080/inform`.
 - **After Forget on the AP, UniFi Network still shows it as adopted**, then as offline with
   "replace device" after the AP restarts, until it is removed there too. That is how UniFi
   treats any reset AP; the fix will make the order clearer on the page (remove it in UniFi
