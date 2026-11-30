@@ -92,8 +92,9 @@
 		if (s < 15) return 'just now';
 		return duration(s) + ' ago';
 	}
-	function controllerUrl(c) {
-		if (!c || !c.host || c.host === 'unifi') return null;
+	// "unifi" before adoption may name nothing; adopted through it, it resolves here.
+	function controllerUrl(c, adopted) {
+		if (!c || !c.host || (c.host === 'unifi' && !adopted)) return null;
 		return 'https://' + c.host + '/';
 	}
 
@@ -185,7 +186,7 @@
 		}
 
 		const ctl = p.controller;
-		const url = controllerUrl(ctl);
+		const url = controllerUrl(ctl, p.adopted);
 		const presented = p.presented && (p.presented.title || p.presented.model);
 
 		if (!p.running) {
