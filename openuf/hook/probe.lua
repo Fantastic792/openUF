@@ -162,7 +162,7 @@ local function read_state(path)
 	if not raw then return nil end
 	-- Only what the pages read: the public status page shows this to anyone
 	-- on the LAN, and a field added to state.json later may be a secret (audit F-15).
-	local st = {adopted = raw.adopted, inform_url = raw.inform_url}
+	local st = {adopted = raw.adopted, inform_url = raw.inform_url, mgmt_url = raw.mgmt_url}
 	if type(raw.l2guard) == "table" then
 		st.l2guard = {bpdu = raw.l2guard.bpdu, tagdrop = raw.l2guard.tagdrop,
 			vaps = type(raw.l2guard.ifnames) == "table" and #raw.l2guard.ifnames or 0}

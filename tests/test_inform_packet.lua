@@ -7926,6 +7926,19 @@ return {
 		end
 	},
 	{
+		name = "inform: mgmt_cfg mgmt_url (the web UI link) is kept for the device page, http(s) only",
+		fn = function()
+			local st = sample_state()
+			local url = "https://192.0.2.4:8443/manage/site/default"
+			inform.handle_response('{"_type":"setparam","mgmt_cfg":"cfgversion=2\nmgmt_url=' .. url .. '\ninform_url=http://192.0.2.4:8080/inform\n"}', st)
+			assert_eq(st.mgmt_url, url, "recorded")
+			assert_eq(st.inform_url, "http://192.0.2.4:8080/inform", "inform_url is not the UI link")
+			assert_eq(state.FIELDS.mgmt_url, "string", "survives a restart")
+			inform.handle_response('{"_type":"setparam","mgmt_cfg":"cfgversion=3\nmgmt_url=javascript:alert(1)\n"}', st)
+			assert_eq(st.mgmt_url, url, "a non-http link is not taken")
+		end
+	},
+	{
 		name = "inform: the STUN client runs only while managed and a server is named",
 		fn = function()
 			local sent, opened, closed = {}, 0, 0

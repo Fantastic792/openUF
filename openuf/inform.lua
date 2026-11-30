@@ -4791,7 +4791,7 @@ local RECOGNIZED_SYSTEM_CFG = {
 
 local RECOGNIZED_MGMT_CFG = {
 	"^inform_url$", "^use_aes_gcm$", "^cfgversion$", "^led_enabled$", "^authkey$",
-	"^capability$", "^stun_url$", "^selfrun_guest_mode$",
+	"^capability$", "^stun_url$", "^selfrun_guest_mode$", "^mgmt_url$",
 }
 
 -- Exported for tools/cfg-coverage.lua, which cross-checks these CLAIMS against
@@ -5063,6 +5063,12 @@ function M.handle_response(json_str, st, cfg)
 						-- The controller's STUN server (stun.lua); the wake-up
 						-- channel for commands and config changes.
 						if v ~= "" then stun_url = v end
+					elseif k == "mgmt_url" then
+						-- The controller's own web UI link (https://host:8443/manage/site/default
+						-- on a self-hosted one): the device page's "Open UniFi Network"
+						-- button, so it never guesses 443 vs 8443. Shown on a page, so
+						-- http(s) only.
+						if v:match("^https?://[^%s\"'<>]+$") then st.mgmt_url = v end
 					elseif k == "use_aes_gcm" then
 						st.use_gcm = (v == "true")
 					elseif k == "selfrun_guest_mode" then

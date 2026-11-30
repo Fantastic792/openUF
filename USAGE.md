@@ -962,7 +962,7 @@ minutes; both through a temp file and rename like `state.json`. The ledger is re
 not adoption state: a factory reset and `syswrapper.sh reset-inform` leave it alone.
 
 Most of what it lists is dropped **deliberately** (`switch.dot1x.status`, `qos.ebt.*`,
-`mgmt_url`, `bridge.*` — each explained in PROTOCOL-VALIDATION.md). Its value is the entry
+`bridge.*` — each explained in PROTOCOL-VALIDATION.md). Its value is the entry
 that was not there yesterday.
 
 `debug_dump_file` — opt-in, off by default. When set to a path (e.g.

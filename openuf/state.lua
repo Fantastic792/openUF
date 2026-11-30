@@ -80,6 +80,8 @@ local TYPED = {
 	-- plugins.fingerprint() of the plugins the last push was built with.
 	plugins_fp                = "string",
 	inform_url                = "string",
+	-- The controller's web UI link (mgmt_cfg mgmt_url), for the device page.
+	mgmt_url                  = "string",
 	use_gcm                   = "boolean",
 	upgrade_requested_version = "string",
 	upgrade_requested_url     = "string",

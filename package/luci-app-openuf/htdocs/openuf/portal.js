@@ -92,9 +92,13 @@
 		if (s < 15) return 'just now';
 		return duration(s) + ' ago';
 	}
-	// "unifi" before adoption may name nothing; adopted through it, it resolves here.
-	function controllerUrl(c, adopted) {
-		if (!c || !c.host || (c.host === 'unifi' && !adopted)) return null;
+	// The controller's own link (mgmt_url) first: it has the right port (8443 on a
+	// self-hosted one) and site. Else a guess: https on 443. "unifi" before
+	// adoption may name nothing; adopted through it, it resolves here.
+	function controllerUrl(p) {
+		if (p.manage_url && /^https?:\/\/[^\s"'<>]+$/.test(p.manage_url)) return p.manage_url;
+		const c = p.controller;
+		if (!c || !c.host || (c.host === 'unifi' && !p.adopted)) return null;
 		return 'https://' + c.host + '/';
 	}
 
@@ -186,7 +190,7 @@
 		}
 
 		const ctl = p.controller;
-		const url = controllerUrl(ctl, p.adopted);
+		const url = controllerUrl(p);
 		const presented = p.presented && (p.presented.title || p.presented.model);
 
 		if (!p.running) {
