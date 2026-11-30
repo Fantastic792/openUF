@@ -161,7 +161,7 @@
 	});
 
 	// ── Overview ─────────────────────────────────────────────────────────
-	let pub = null;
+	let pub = null, wantUpdate = false;
 
 	function fact(k, v, opts) {
 		opts = opts || {};
@@ -220,6 +220,14 @@
 			if (url) actions.append(h('a', { class: 'btn primary', href: url, target: '_blank', rel: 'noopener', html: 'Open UniFi Network ' + ICON.external }));
 			actions.append(h('button', { class: 'btn', onclick: () => selectTab('settings', true) }, 'Set controller address'));
 		}
+
+		// Installing needs a session: not signed in, sign in first and come back here.
+		if (p.update && p.channel) actions.append(h('button', { class: 'btn', onclick: () => {
+			if (sid) return offerUpdate(p.update);
+			wantUpdate = true;
+			selectTab('settings', true);
+			toast('Sign in to install the update.');
+		} }, 'Install update ' + p.update + '…'));
 
 		const contact = p.last_contact ? ago(p.now, p.last_contact) : null;
 		fill($('#facts'), 
@@ -285,6 +293,7 @@
 					else sessionStorage.removeItem(SID_KEY + '.nopw');
 					renderSession();
 					renderSettings();
+					if (wantUpdate && pub && pub.update) { wantUpdate = false; selectTab('overview', true); offerUpdate(pub.update); }
 				} catch (ex) {
 					// Only ubus 6 (permission denied) is a wrong password. Anything
 					// else -- uhttpd dying on /ubus under a mismatched uhttpd-mod-ubus
@@ -465,7 +474,7 @@
 		const until = Date.now() + 5 * 60 * 1000;
 		const t = setInterval(async () => {
 			await refreshPublic();
-			if (pub && pub.version === ver) { clearInterval(t); toast('Updated to openUF ' + ver + '.'); renderSettings(); }
+			if (pub && pub.version === ver) { clearInterval(t); toast('Updated to openUF ' + ver + '.'); }
 			else if (Date.now() > until) { clearInterval(t); toast('Still not on ' + ver + ' after 5 minutes: see /tmp/openuf-update.log on the device.'); }
 		}, 5000);
 	}
@@ -538,8 +547,6 @@
 				ch.value === 'beta' ? 'Now offered betas too.' : 'Now offered stable releases only.'));
 			groups.push(h('div', { class: 'group card' },
 				h('div', { class: 'group-title' }, 'Updates'),
-				pub.update ? row('Update available', 'openUF ' + pub.update + '. Shows what changed first, then asks before installing. Adoption and settings are kept.',
-					h('button', { class: 'btn primary', onclick: () => offerUpdate(pub.update) }, 'Install update…'), { inline: true }) : null,
 				row('Release channel', 'Going back to stable keeps an installed beta until a newer stable release comes out.', ch, { inline: true }),
 				row('Check for updates', 'Asks the package feed now instead of waiting for the daily check.',
 					h('button', { class: 'btn', onclick: async (ev) => {
