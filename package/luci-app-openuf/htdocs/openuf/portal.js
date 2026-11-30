@@ -211,6 +211,10 @@
 				'. To change networks, radios or settings, manage it from UniFi Network.'
 			);
 			if (url) actions.append(h('a', { class: 'btn primary', href: url, target: '_blank', rel: 'noopener', html: 'Open UniFi Network ' + ICON.external }));
+			// UniFi OS sends the same :8443 link a self-hosted controller does, but serves its UI
+			// (and a domain's valid certificate) on 443; nothing in the push tells them apart.
+			const os = url && /^https:\/\/([^\/]+):8443\//.exec(url);
+			if (os) actions.append(h('a', { class: 'btn', href: 'https://' + os[1] + '/', target: '_blank', rel: 'noopener', html: 'UniFi OS (port 443) ' + ICON.external }));
 		} else {
 			app.classList.add('state-pending');
 			pill.className = 'status-pill warn';
