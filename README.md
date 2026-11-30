@@ -198,6 +198,13 @@ apk update && apk add openuf luci-app-openuf
 Later releases: `apk update && apk upgrade`. If `apk update` says `WARNING: updating and
 opening ...openuf...: UNTRUSTED signature`, the key is not in `/etc/apk/keys/`.
 
+**Stable or beta.** The feed comes in two channels: stable (final releases, the default)
+and beta (betas too). Switch on the device page (**Local Settings → Updates → Release
+channel**) or with `openuf channel beta` / `openuf channel stable`. The device page shows
+"update available" under Uptime once a newer openUF is offered; it checks once a day, or now
+with **Check for updates** (`openuf check-update`). Going back to stable keeps an installed
+beta until a newer stable release comes out.
+
 ### Install from LuCI, no SSH (OpenWrt 25.12)
 
 The same signed feed, from the web interface of a router fresh from a reset. The release

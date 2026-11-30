@@ -102,6 +102,31 @@ function first_line(path) {
 // before any login: the facts this AP already broadcasts in its UniFi
 // discovery packets (model, MAC, address, firmware) plus where it is managed
 // from, which is the point of the page. No SSIDs, no keys, no configuration.
+// The newer openUF the router's package lists offer, and the channel it follows
+// (`openuf channel`). The lists are refreshed in the background at most once a
+// day (stamp in /tmp: a reboot counts as a new day), so a release shows up
+// within a day without anyone pressing "Update lists". No apk (opkg, or a
+// tarball install): both null.
+let upd_cache = null, upd_at = 0;
+function update_info() {
+	if (upd_cache && (time() - upd_at) < 60)
+		return upd_cache;
+	upd_at = time();
+	const fd = popen('command -v apk >/dev/null || exit 0; ' +
+		'[ -n "$(find /tmp/openuf-apk-update -mtime -1 2>/dev/null)" ] || ' +
+		'{ touch /tmp/openuf-apk-update; (apk update >/dev/null 2>&1 &); }; ' +
+		'apk list -u openuf 2>/dev/null; /usr/bin/openuf channel 2>/dev/null', 'r');
+	const out = fd ? fd.read('all') : '';
+	if (fd) fd.close();
+	upd_cache = { update: null, channel: null };
+	for (let l in split(out ?? '', '\n')) {
+		const m = match(l, /^openuf-([0-9][^[:space:]]*)-r[0-9]+[[:space:]]/);
+		if (m) upd_cache.update = m[1];
+		else if (l == 'stable' || l == 'beta') upd_cache.channel = l;
+	}
+	return upd_cache;
+}
+
 // Cached for a few seconds: this is callable without a session, and every
 // fresh answer costs a `openuf probe status` run.
 let public_cache = null, public_at = 0;
@@ -115,6 +140,7 @@ function public_status() {
 	const up = first_line('/proc/uptime');
 	const url = st.inform_url ?? s.config?.inform_url;
 	const ctl = inform_host(url);
+	const upd = update_info();
 
 	public_cache = {
 		hostname: sys.hostname ?? null,
@@ -126,6 +152,8 @@ function public_status() {
 		adopted: (st.adopted == true || h.adopted == 'true'),
 		controller: ctl ? { host: ctl.host, port: ctl.port } : null,
 		// The controller's own link to its web UI, right port and site included.
+		update: upd.update,
+		channel: upd.channel,
 		manage_url: (type(st.mgmt_url) == 'string' && match(st.mgmt_url, /^https?:\/\/[^[:space:]"'<>]+$/)) ? st.mgmt_url : null,
 		last_contact: h.last_ok ?? null,
 		last_failure: h.last_fail ?? null,

@@ -86,6 +86,15 @@
 				],
 				"/usr/bin/openuf 11k-scan": [
 					"exec"
+				],
+				"/usr/bin/openuf channel stable": [
+					"exec"
+				],
+				"/usr/bin/openuf channel beta": [
+					"exec"
+				],
+				"/usr/bin/openuf check-update": [
+					"exec"
 				]
 			},
 			"uci": [

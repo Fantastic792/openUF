@@ -16,6 +16,9 @@
 #                               (hook/openuf-bootstrap.sh)
 #   openuf support [--stdout]   one scrubbed text file to send with a bug
 #                               report (hook/openuf-support.sh)
+#   openuf channel [stable|beta]
+#                               which releases apk offers (hook/openuf-channel.sh)
+#   openuf check-update         refresh the package lists, say if a newer openUF is offered
 #
 # The set-*/reset-*/11k-scan verbs are syswrapper.sh's, the hook the
 # controller itself drives over SSH; this wrapper only saves typing its name.
@@ -29,7 +32,7 @@ for d in /usr/lib/openuf /opt/openuf; do
 done
 
 usage() {
-	sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 case "$1" in
@@ -79,6 +82,14 @@ case "$1" in
 		[ -n "$DIR" ] || { echo "openuf: not installed" >&2; exit 1; }
 		shift
 		exec sh "$DIR/hook/openuf-support.sh" "$@"
+		;;
+	channel)
+		[ -n "$DIR" ] || { echo "openuf: not installed" >&2; exit 1; }
+		exec sh "$DIR/hook/openuf-channel.sh" "$2"
+		;;
+	check-update)
+		[ -n "$DIR" ] || { echo "openuf: not installed" >&2; exit 1; }
+		exec sh "$DIR/hook/openuf-channel.sh" check
 		;;
 	start|stop|restart|reload|enable|disable|running)
 		exec /etc/init.d/openuf "$1"

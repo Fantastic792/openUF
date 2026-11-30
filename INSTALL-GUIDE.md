@@ -251,6 +251,10 @@ stay connected.
 
 ### Update from the web page
 
+The device page tells you when there is one: "update available" under **Uptime** (checked
+once a day; **Local Settings → Updates → Check now** checks at once). Under **Release
+channel** you choose stable releases only (the default) or betas too.
+
 1. Open the router's address → **Local Settings** → **Open LuCI** → log in.
 2. **System → Software** → **Update lists...** → **Dismiss**.
 3. Open the **Updates** tab and type `openuf` in the filter.

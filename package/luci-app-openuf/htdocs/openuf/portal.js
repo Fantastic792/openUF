@@ -231,7 +231,7 @@
 				? fact('Controller', ctl.host + (ctl.port && ctl.port !== 8080 ? ':' + ctl.port : ''), { mono: true, sub: ctl.host === 'unifi' ? 'Found by the name “unifi” on your network' : null })
 				: fact('Controller', 'Not set', { sub: 'Looking for a host named “unifi”' }),
 			fact('Last contact', contact || (p.adopted ? 'Not yet' : '—'), { sub: p.last_failure && p.last_failure > (p.last_contact || 0) ? 'Last attempt failed ' + ago(p.now, p.last_failure) : null }),
-			fact('Uptime', p.uptime != null ? duration(p.uptime) : '—', { sub: p.version ? 'openUF ' + p.version : null })
+			fact('Uptime', p.uptime != null ? duration(p.uptime) : '—', { sub: p.version ? 'openUF ' + p.version + (p.update ? ' · update available: ' + p.update : '') : null })
 		);
 		$('#updated').textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 	}
@@ -488,6 +488,33 @@
 			row('Only broadcast UniFi networks', 'Turn off wireless networks set up on this device by hand, so only the controller\'s networks are on the air.', toggle('use_only_unifi_wlan', '1', ro), { inline: true }),
 			row('Announce on the local network', 'Let UniFi Network discover this access point without typing its address.', toggle('l2_announce', '1', ro), { inline: true })
 		));
+
+		// Only where openUF came from its package feed (`openuf channel` answers).
+		if (pub && pub.channel) {
+			const ch = h('select', { class: 'select' },
+				h('option', { value: 'stable' }, 'Stable releases'),
+				h('option', { value: 'beta' }, 'Betas and stable releases'));
+			ch.value = pub.channel;
+			ch.addEventListener('change', () => exec('/usr/bin/openuf', ['channel', ch.value],
+				ch.value === 'beta' ? 'Now offered betas too.' : 'Now offered stable releases only.'));
+			groups.push(h('div', { class: 'group card' },
+				h('div', { class: 'group-title' }, 'Updates'),
+				row('Release channel', (pub.update ? 'Update available: openUF ' + pub.update + '. Install it in LuCI: System → Software → Updates. ' : '')
+					+ 'Going back to stable keeps an installed beta until a newer stable release comes out.', ch, { inline: true }),
+				row('Check for updates', 'Asks the package feed now instead of waiting for the daily check.',
+					h('button', { class: 'btn', onclick: async (ev) => {
+						ev.target.disabled = true;
+						try {
+							const r = await ubus(sid, 'file', 'exec', { command: '/usr/bin/openuf', params: ['check-update'] });
+							toast(String((r && r.stdout) || 'No answer').trim());
+							setTimeout(refreshPublic, 1000);
+						} catch (e) {
+							if (e.code === -32002) return signOut('Your session expired. Sign in again.');
+							toast('Failed: ' + e.message);
+						} finally { ev.target.disabled = false; }
+					} }, 'Check now'), { inline: true })
+			));
+		}
 
 		groups.push(h('div', { class: 'group card' },
 			h('div', { class: 'group-title' }, 'This page'),

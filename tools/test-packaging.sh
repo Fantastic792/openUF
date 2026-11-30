@@ -72,6 +72,23 @@ hasnt() { ! grep -q "$1" "$2"; }
 # files itself; a define named "postinst-pkg" is silently dropped (1.0.4 on the
 # 6401: no restart on upgrade).
 check "openuf-deps enables wpad after the swap" has "init.d/wpad enable" openuf/hook/openuf-deps.sh
+
+# openuf channel: flips only openUF's feed line, both ways, and says where it is.
+CH=$(mktemp -d); mkdir -p "$CH/repositories.d"
+echo "https://downloads.openwrt.org/x/packages.adb" > "$CH/repositories.d/distfeeds.list"
+echo "https://fantastic792.github.io/openUF/apk/packages.adb" > "$CH/repositories.d/openuf.list"
+ch() { OPENUF_APK_ETC="$CH" sh openuf/hook/openuf-channel.sh "$@"; }
+check "channel: a fresh install is on stable" test "$(ch)" = stable
+check "channel: beta switches the feed" test "$(ch beta)" = beta
+check "channel: beta feed line" has "/openUF/apk-beta/packages.adb" "$CH/repositories.d/openuf.list"
+check "channel: reads back beta" test "$(ch)" = beta
+check "channel: other feeds untouched" has "downloads.openwrt.org/x/packages.adb" "$CH/repositories.d/distfeeds.list"
+check "channel: back to stable" test "$(ch stable)" = stable
+check "channel: stable feed line" has "/openUF/apk/packages.adb" "$CH/repositories.d/openuf.list"
+check "channel: a bad word is refused" sh -c '! OPENUF_APK_ETC="$1" sh openuf/hook/openuf-channel.sh nightly 2>/dev/null' _ "$CH"
+rm -f "$CH/repositories.d/openuf.list"
+check "channel: no openUF feed is an error" sh -c '! OPENUF_APK_ETC="$1" sh openuf/hook/openuf-channel.sh 2>/dev/null' _ "$CH"
+rm -rf "$CH"
 check "setup.sh enables wpad after the swap" has "init.d/wpad enable" setup.sh
 check "no define named postinst-pkg or prerm-pkg" 	sh -c '! grep -nE "^define Package/[^/]+/(postinst|prerm)-pkg" package/*/Makefile'
 

@@ -368,9 +368,15 @@ jobs:
             git worktree add -q --detach pages
             (cd pages && git checkout -q --orphan gh-pages && git rm -rqf .)
           fi
-          rm -rf pages/apk
-          mkdir pages/apk
-          cp feed/*.apk feed/packages.adb pages/apk/
+          # Two channels: apk-beta/ gets every release, apk/ (stable, what
+          # setup.sh installs) only final ones. `openuf channel` switches a router.
+          dirs="apk apk-beta"
+          case "$TAG" in *_alpha*|*_beta*|*_rc*) dirs=apk-beta ;; esac
+          for d in $dirs; do
+            rm -rf "pages/$d"
+            mkdir "pages/$d"
+            cp feed/*.apk feed/packages.adb "pages/$d/"
+          done
           touch pages/.nojekyll
           cd pages
           git add -A
@@ -378,4 +384,6 @@ jobs:
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -q -m "apk feed: $TAG"
           git push -q origin gh-pages
-          echo "Feed: https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/apk/packages.adb" >> "$GITHUB_STEP_SUMMARY"
+          for d in $dirs; do
+            echo "Feed: https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/$d/packages.adb" >> "$GITHUB_STEP_SUMMARY"
+          done
