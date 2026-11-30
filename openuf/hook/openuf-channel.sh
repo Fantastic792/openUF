@@ -26,6 +26,22 @@ case "$1" in
 		if [ -n "$v" ]; then echo "Update available: openUF $v"; else echo "openUF is up to date"; fi
 		exit 0
 		;;
+	install)
+		# `openuf install-update`: openUF's own installed packages only, never the
+		# whole system. Detached, logged to /tmp/openuf-update.log: upgrading
+		# luci-app-openuf restarts the web server, which would cut off the page's
+		# call and with it a foreground apk halfway through.
+		pk=""
+		for p in openuf luci-app-openuf luci-theme-halo; do
+			apk list -I "$p" 2>/dev/null | grep -q "^$p-[0-9]" && pk="$pk $p"
+		done
+		[ -n "$pk" ] || { echo "No openUF package is installed from the feed."; exit 1; }
+		ss=""; command -v setsid >/dev/null 2>&1 && ss=setsid
+		$ss sh -c 'apk add --upgrade "$@" > /tmp/openuf-update.log 2>&1; echo "exit $?" >> /tmp/openuf-update.log' _ $pk \
+			</dev/null >/dev/null 2>&1 &
+		echo "Installing:$pk"
+		exit 0
+		;;
 	stable) sed -i 's|/openUF/apk-beta/packages\.adb|/openUF/apk/packages.adb|' $files || exit 1 ;;
 	beta)   sed -i 's|/openUF/apk/packages\.adb|/openUF/apk-beta/packages.adb|' $files || exit 1 ;;
 	*) echo "usage: openuf channel [stable|beta]" >&2; exit 2 ;;

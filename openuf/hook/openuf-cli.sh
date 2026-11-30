@@ -19,6 +19,7 @@
 #   openuf channel [stable|beta]
 #                               which releases apk offers (hook/openuf-channel.sh)
 #   openuf check-update         refresh the package lists, say if a newer openUF is offered
+#   openuf install-update       upgrade openUF's own packages in the background
 #
 # The set-*/reset-*/11k-scan verbs are syswrapper.sh's, the hook the
 # controller itself drives over SSH; this wrapper only saves typing its name.
@@ -32,7 +33,7 @@ for d in /usr/lib/openuf /opt/openuf; do
 done
 
 usage() {
-	sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 case "$1" in
@@ -90,6 +91,10 @@ case "$1" in
 	check-update)
 		[ -n "$DIR" ] || { echo "openuf: not installed" >&2; exit 1; }
 		exec sh "$DIR/hook/openuf-channel.sh" check
+		;;
+	install-update)
+		[ -n "$DIR" ] || { echo "openuf: not installed" >&2; exit 1; }
+		exec sh "$DIR/hook/openuf-channel.sh" install
 		;;
 	start|stop|restart|reload|enable|disable|running)
 		exec /etc/init.d/openuf "$1"

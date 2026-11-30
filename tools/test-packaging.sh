@@ -84,6 +84,20 @@ check "channel: beta feed line" has "/openUF/apk-beta/packages.adb" "$CH/reposit
 check "channel: reads back beta" test "$(ch)" = beta
 check "channel: other feeds untouched" has "downloads.openwrt.org/x/packages.adb" "$CH/repositories.d/distfeeds.list"
 check "channel: back to stable" test "$(ch stable)" = stable
+# install-update: only openUF's own installed packages, never the whole system.
+FB=$(mktemp -d)
+printf '#!/bin/sh
+case "$1 $2" in "list -I") [ "$3" = openuf ] && echo "openuf-1.0.0-r1 x86_64 {openuf} (GPL-2.0) [installed]" ;; "add --upgrade") echo "$*" > "%s/args" ;; esac
+exit 0
+' "$FB" > "$FB/apk"; chmod +x "$FB/apk"
+check "install-update: names only installed openUF packages" test "$(PATH="$FB:$PATH" ch install)" = "Installing: openuf"
+sleep 1
+check "install-update: upgrades just those" test "$(cat "$FB/args" 2>/dev/null)" = "add --upgrade openuf"
+printf '#!/bin/sh
+exit 0
+' > "$FB/apk"
+check "install-update: nothing installed is an error" sh -c '! PATH="$1:$PATH" OPENUF_APK_ETC="$2" sh openuf/hook/openuf-channel.sh install >/dev/null' _ "$FB" "$CH"
+rm -rf "$FB"
 check "channel: stable feed line" has "/openUF/apk/packages.adb" "$CH/repositories.d/openuf.list"
 check "channel: a bad word is refused" sh -c '! OPENUF_APK_ETC="$1" sh openuf/hook/openuf-channel.sh nightly 2>/dev/null' _ "$CH"
 rm -f "$CH/repositories.d/openuf.list"

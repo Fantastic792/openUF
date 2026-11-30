@@ -431,6 +431,45 @@
 		}
 	}
 
+	// Install flow: that release's notes from GitHub (read in this browser, shown
+	// as plain text), a confirm, then `openuf install-update`, which runs apk in
+	// the background; the page waits for the new version to answer.
+	const RELEASES = 'https://github.com/Fantastic792/openUF/releases/tag/v';
+	async function offerUpdate(ver) {
+		if (!/^[0-9][0-9A-Za-z._]*$/.test(ver)) return toast('Odd version: ' + ver);
+		let notes;
+		try {
+			const r = await fetch('https://api.github.com/repos/Fantastic792/openUF/releases/tags/v' + ver);
+			if (!r.ok) throw new Error(r.status);
+			notes = h('pre', { style: 'white-space:pre-wrap; max-height:50vh; overflow:auto; font-size:12px' });
+			notes.textContent = (await r.json()).body || 'No notes for this release.';
+		} catch (e) {
+			notes = h('p', {}, 'Could not load the release notes here. ',
+				h('a', { href: RELEASES + ver, target: '_blank', rel: 'noopener' }, 'Read them on GitHub'), '.');
+		}
+		dialog({
+			icon: ICON.info,
+			title: 'Install openUF ' + ver + '?',
+			body: [notes, 'Installing takes a minute or two. WiFi stays up; this page reconnects when it is done.'],
+			actions: [{ label: 'Cancel' }, { label: 'Install', class: 'primary', run: () => installUpdate(ver) }]
+		});
+	}
+	async function installUpdate(ver) {
+		try {
+			await ubus(sid, 'file', 'exec', { command: '/usr/bin/openuf', params: ['install-update'] });
+		} catch (e) {
+			if (e.code === -32002) return signOut('Your session expired. Sign in again.');
+			return toast('Failed: ' + e.message);
+		}
+		toast('Installing openUF ' + ver + '…');
+		const until = Date.now() + 5 * 60 * 1000;
+		const t = setInterval(async () => {
+			await refreshPublic();
+			if (pub && pub.version === ver) { clearInterval(t); toast('Updated to openUF ' + ver + '.'); renderSettings(); }
+			else if (Date.now() > until) { clearInterval(t); toast('Still not on ' + ver + ' after 5 minutes: see /tmp/openuf-update.log on the device.'); }
+		}, 5000);
+	}
+
 	async function exec(cmd, params, done) {
 		try {
 			await ubus(sid, 'file', 'exec', { command: cmd, params: params || [] });
@@ -499,8 +538,9 @@
 				ch.value === 'beta' ? 'Now offered betas too.' : 'Now offered stable releases only.'));
 			groups.push(h('div', { class: 'group card' },
 				h('div', { class: 'group-title' }, 'Updates'),
-				row('Release channel', (pub.update ? 'Update available: openUF ' + pub.update + '. Install it in LuCI: System → Software → Updates. ' : '')
-					+ 'Going back to stable keeps an installed beta until a newer stable release comes out.', ch, { inline: true }),
+				pub.update ? row('Update available', 'openUF ' + pub.update + '. Shows what changed first, then asks before installing. Adoption and settings are kept.',
+					h('button', { class: 'btn primary', onclick: () => offerUpdate(pub.update) }, 'Install update…'), { inline: true }) : null,
+				row('Release channel', 'Going back to stable keeps an installed beta until a newer stable release comes out.', ch, { inline: true }),
 				row('Check for updates', 'Asks the package feed now instead of waiting for the daily check.',
 					h('button', { class: 'btn', onclick: async (ev) => {
 						ev.target.disabled = true;

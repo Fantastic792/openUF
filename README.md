@@ -202,7 +202,9 @@ opening ...openuf...: UNTRUSTED signature`, the key is not in `/etc/apk/keys/`.
 and beta (betas too). Switch on the device page (**Local Settings → Updates → Release
 channel**) or with `openuf channel beta` / `openuf channel stable`. The device page shows
 "update available" under Uptime once a newer openUF is offered; it checks once a day, or now
-with **Check for updates** (`openuf check-update`). Going back to stable keeps an installed
+with **Check for updates** (`openuf check-update`). **Install update…** there shows that
+release's notes and asks before installing (`openuf install-update`: openUF's own packages
+only, in the background, logged to `/tmp/openuf-update.log`). Going back to stable keeps an installed
 beta until a newer stable release comes out.
 
 ### Install from LuCI, no SSH (OpenWrt 25.12)

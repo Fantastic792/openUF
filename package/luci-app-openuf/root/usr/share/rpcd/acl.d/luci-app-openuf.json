@@ -95,6 +95,9 @@
 				],
 				"/usr/bin/openuf check-update": [
 					"exec"
+				],
+				"/usr/bin/openuf install-update": [
+					"exec"
 				]
 			},
 			"uci": [

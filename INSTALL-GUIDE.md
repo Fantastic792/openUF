@@ -255,6 +255,10 @@ The device page tells you when there is one: "update available" under **Uptime**
 once a day; **Local Settings → Updates → Check now** checks at once). Under **Release
 channel** you choose stable releases only (the default) or betas too.
 
+Quickest: **Local Settings → Updates → Install update…** shows what changed in that release,
+then asks before installing. Settings and adoption are kept; the page reconnects when the
+new version answers. Or through LuCI:
+
 1. Open the router's address → **Local Settings** → **Open LuCI** → log in.
 2. **System → Software** → **Update lists...** → **Dismiss**.
 3. Open the **Updates** tab and type `openuf` in the filter.
