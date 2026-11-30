@@ -126,7 +126,7 @@ function public_status() {
 		adopted: (st.adopted == true || h.adopted == 'true'),
 		controller: ctl ? { host: ctl.host, port: ctl.port } : null,
 		// The controller's own link to its web UI, right port and site included.
-		manage_url: (type(st.mgmt_url) == 'string' && match(st.mgmt_url, /^https?:\/\/[^\s"'<>]+$/)) ? st.mgmt_url : null,
+		manage_url: (type(st.mgmt_url) == 'string' && match(st.mgmt_url, /^https?:\/\/[^[:space:]"'<>]+$/)) ? st.mgmt_url : null,
 		last_contact: h.last_ok ?? null,
 		last_failure: h.last_fail ?? null,
 		now: s.now ?? time(),
