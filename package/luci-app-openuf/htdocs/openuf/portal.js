@@ -221,8 +221,9 @@
 			fact('Device', p.model || p.board || 'Unknown', { sub: presented ? 'Presented as ' + presented : null }),
 			fact('MAC address', p.mac ? p.mac.toUpperCase() : 'Unknown', { mono: true }),
 			fact('IP address', location.hostname, { mono: true }),
-			(ctl && ctl.host !== 'unifi')
-				? fact('Controller', ctl.host + (ctl.port && ctl.port !== 8080 ? ':' + ctl.port : ''), { mono: true })
+			// Adopted through the default name "unifi" is a set controller, not a missing one.
+			(ctl && (ctl.host !== 'unifi' || p.adopted))
+				? fact('Controller', ctl.host + (ctl.port && ctl.port !== 8080 ? ':' + ctl.port : ''), { mono: true, sub: ctl.host === 'unifi' ? 'Found by the name “unifi” on your network' : null })
 				: fact('Controller', 'Not set', { sub: 'Looking for a host named “unifi”' }),
 			fact('Last contact', contact || (p.adopted ? 'Not yet' : '—'), { sub: p.last_failure && p.last_failure > (p.last_contact || 0) ? 'Last attempt failed ' + ago(p.now, p.last_failure) : null }),
 			fact('Uptime', p.uptime != null ? duration(p.uptime) : '—', { sub: p.version ? 'openUF ' + p.version : null })
