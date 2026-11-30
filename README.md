@@ -352,6 +352,23 @@ than a few hours. The upstream projects' results for some of these are
 
 ## Known issues
 
+**Open, fix coming** (reported on 1.0.9 betas, reproduced in the VM lab):
+
+- **Forget controller drops the controller's address.** After *Forget controller* (or
+  `openuf reset-inform`) the AP goes back to `http://unifi:8080/inform`, not the address it
+  was using or the one set under Local Settings. Where the name `unifi` does not resolve,
+  the AP never shows up for adoption again; where it does, it can take a while (a JIDU6J01
+  user saw it come back eventually). Until the fix: remove the AP in UniFi Network first,
+  then on the AP run `openuf set-inform http://<controller-ip>:8080/inform`.
+- **The Controller address under Local Settings is ignored** once the AP has started once:
+  it is only used when openUF has no saved address, and it always has one. The device page
+  keeps saying "Controller: Not set, looking for a host named unifi". Same workaround:
+  `openuf set-inform http://<controller-ip>:8080/inform` over SSH.
+- **After Forget on the AP, UniFi Network still shows it as adopted**, then as offline with
+  "replace device" after the AP restarts, until it is removed there too. That is how UniFi
+  treats any reset AP; the fix will make the order clearer on the page (remove it in UniFi
+  Network first, then Forget on the AP).
+
 **New in 1.0.9** ([release notes](docs/release-notes/1.0.9.md)):
 
 Confirmed:
