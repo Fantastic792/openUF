@@ -114,8 +114,11 @@ jobs:
                 out=$(sh tools/release-version.sh)
                 case "$out" in
                   tag=*) tag=${out#tag=} ;;
-                  *) echo "${out#skip=}: nothing to release" | tee -a "$GITHUB_STEP_SUMMARY"
+                  # A warning, so a main push that was meant to release does not hide as a green run.
+                  skip=*) echo "::warning::${out#skip=}: nothing to release (push the beta/rc tag first, then rerun)"
+                     echo "${out#skip=}: nothing to release" >> "$GITHUB_STEP_SUMMARY"
                      echo "tag=" >> "$GITHUB_OUTPUT"; exit 0 ;;
+                  *) echo "unexpected output from tools/release-version.sh: '$out'" >&2; exit 1 ;;
                 esac
               else
                 tag="$GITHUB_REF_NAME"

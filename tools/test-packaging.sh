@@ -566,6 +566,7 @@ check "release.yml: verify's suite run requires GCM, so a missing backend fails 
 check "release.yml: an _alpha/_beta/_rc tag is created as a prerelease, not Latest" eval "awk '/^  verify:/,/^  packages:/' $_rel | grep -qF '*_alpha*|*_beta*|*_rc*) pre=--prerelease' && awk '/^  verify:/,/^  packages:/' $_rel | grep -q 'gh release create .*\$pre'"
 check "release.yml: a push to main releases (branch trigger)" eval "awk '/^  push:/,/^  release:/' $_rel | grep -qF 'branches: [\"main\"]'"
 check "release.yml: a main push asks tools/release-version.sh what to release" eval "awk '/^  version:/,/^  verify:/' $_rel | grep -qF 'sh tools/release-version.sh'"
+check "release.yml: a main push with nothing to release says so as a warning, and odd picker output fails" eval "awk '/^  version:/,/^  verify:/' $_rel | grep -qF 'skip=*) echo \"::warning::' && awk '/^  version:/,/^  verify:/' $_rel | grep -qF 'unexpected output from tools/release-version.sh'"
 check "release.yml: verify (and so every later job) skips when there is nothing to release" eval "awk '/^  verify:/,/^  packages:/' $_rel | grep -qF \"if: needs.version.outputs.tag != ''\""
 check "release version picker: branch flow, 12 cases" sh tools/test-release-version.sh
 check "test.yml runs on beta pushes too" grep -qF 'branches: ["main", "beta"]' .github/workflows/test.yml
