@@ -225,6 +225,20 @@ because that turns a missing feature into a silently broken one.
 
 ---
 
+## Branches and releases
+
+- `main` holds released code only. It moves by fast-forward onto a tested beta/rc commit
+  (`git push origin beta:main`), never by a merge commit or a GitHub PR (both make a new,
+  untagged commit). That push makes the release: the Release workflow reads the
+  `vX.Y.Z_betaN`/`_rcN` tag on main's head and publishes `vX.Y.Z` (`tools/release-version.sh`).
+- `beta` is where work lands. Each fix or feature is its own branch off `beta` (`fix/<name>`,
+  `feat/<name>`), merged back once the tests pass. Betas and release candidates are tags on
+  `beta` (`v1.0.9_beta8`, `v1.0.9_rc1`; underscore, apk refuses `-beta`).
+- Hotfix: `hotfix/<name>` off `main`, tag `vX.Y.Z_rc1`, fast-forward `main` onto it, then merge
+  `main` back into `beta`.
+- Pull requests target `beta`.
+- Superpowers specs and plans go in `.claude/superpowers/` (not `docs/`).
+
 ## More rules
 
 Claude Code loads these automatically when a matching file is touched. Other agents

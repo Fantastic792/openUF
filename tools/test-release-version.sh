@@ -22,12 +22,12 @@ c base; git tag v1.0.8
 git checkout -qb beta
 want "skip=no beta/rc tag" "0 beta head without a tag"
 git checkout -qb fix/a; c fixA; git checkout -q beta; git merge -q --no-ff fix/a -m "merge fix/a"
-c fixB; git tag v1.0.9_beta8
+c fixB; git tag -a -m beta8 v1.0.9_beta8   # annotated, as the push scripts make them
 git checkout -q main
 want "skip=no beta/rc tag" "1 main untouched"
 git merge -q --ff-only beta
 want "tag=v1.0.9" "2 fast-forward main onto beta8"
-git tag v1.0.9
+git tag -a -m final v1.0.9
 want "skip=v1.0.9 already released" "3 rerun after the release"
 git checkout -q beta; c fixC; git checkout -q main; git merge -q --ff-only beta
 want "skip=no beta/rc tag" "4 untested commit on main"
