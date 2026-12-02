@@ -7,18 +7,25 @@
  "OpenWrt 25.12.6 · LuCI 26.288" says what a person wants to know, the git
  describe noise ("(HEAD detached at ...) branch") does not.
 -#}
+{% import { readfile } from 'fs'; -%}
 
 		{% if (!blank_page): %}
 		{%
 			const dist_ver = match(version.distversion ?? '', /^[0-9A-Za-z][0-9A-Za-z.+-]*/);
 			const luci_name = match(version.luciname ?? "", /^[A-Za-z][A-Za-z0-9]*/);
 			const luci_ver = match(version.luciversion ?? "", /[0-9]+\.[0-9]+/);
+			const openuf_raw = readfile('/usr/lib/openuf/VERSION') ?? readfile('/opt/openuf/VERSION') ?? readfile('/usr/lib/openuf/BUILD') ?? readfile('/opt/openuf/BUILD') ?? '';
+			const openuf_ver = match(trim(openuf_raw), /^[0-9A-Za-z][0-9A-Za-z._-]*/);
 		-%}
 				</div>
 				<footer class="halo-footer">
 					<a href="{{ entityencode(version.disturl ?? '#', true) }}" target="_blank" rel="noreferrer">{{ version.distname }}{{ dist_ver ? ` ${dist_ver[0]}` : '' }}</a>
 					<span class="halo-footer-sep" aria-hidden="true">·</span>
 					<a href="https://github.com/openwrt/luci" target="_blank" rel="noreferrer">{{ luci_name ? luci_name[0] : version.luciname }}{{ luci_ver ? ` ${luci_ver[0]}` : '' }}</a>
+					{% if (openuf_ver): %}
+					<span class="halo-footer-sep" aria-hidden="true">·</span>
+					<a href="https://github.com/Fantastic792/openUF" target="_blank" rel="noreferrer">openUF {{ openuf_ver[0] }}</a>
+					{% endif %}
 					{% if (lua_active): %}
 					<span class="halo-footer-sep" aria-hidden="true">·</span>
 					<span>{{ _('Lua compatibility mode active') }}</span>
