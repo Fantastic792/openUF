@@ -435,6 +435,9 @@ Experimental, needs testing on the device:
 - **The TP-Link TL-WDR3500 v1 now shows as a UAP-Pro** (WiFi 4 on both bands, like its radios)
   instead of a U6 In-Wall. Same note: proven in the VM lab only; forget and adopt it again after
   upgrading.
+- **The Halo theme shows openUF's version** at the bottom of every LuCI page, and **wide tables
+  scroll inside their own box** instead of running past the page on a laptop or tablet
+  (contributed by KD Puvvadi). Checked in the VM lab only.
 
 **Fixed in 1.0.8** ([release notes](docs/release-notes/1.0.8.md)):
 
@@ -493,6 +496,8 @@ Experimental, needs testing on the device:
   new roaming neighbour. In the lab the controller accepted the cleared version and sent
   nothing, so those changes wait for the next change made in the controller; any edit
   there applies them.
+- **On a phone, System > Software in the Halo theme moves about 22 pixels sideways.** Seen in
+  the lab before and after the table fix above; the cause is not found yet.
 - The file-by-file audit is about a third of the way through the core files. Findings are
   fixed or listed here before a release.
 
