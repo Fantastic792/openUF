@@ -3,9 +3,9 @@
 # and attach everything to the GitHub release.
 #
 # How a release starts:
-#   The normal way: fast-forward main onto a tested beta/rc commit
-#   (git push origin beta:main). That commit carries its vX.Y.Z_betaN or
-#   vX.Y.Z_rcN tag, and the push releases it as vX.Y.Z
+#   The normal way: merge a tested beta/rc commit into main with a merge
+#   commit (git merge --no-ff beta, never squash). That commit carries its
+#   vX.Y.Z_betaN or vX.Y.Z_rcN tag, and the push releases it as vX.Y.Z
 #   (tools/release-version.sh). A push to main without such a tag, or one
 #   already released, skips every job. Betas: push a vX.Y.Z_betaN tag on beta.
 #   By hand: Actions -> Release -> "Run workflow": pick the branch, then whether this
@@ -110,7 +110,7 @@ jobs:
             release) tag="$RELEASE_TAG" ;;
             *)
               if [ "$GITHUB_REF_TYPE" = branch ]; then
-                # A push to main: release the tested beta/rc commit it now points at.
+                # A push to main: release the tested beta/rc commit it merged (or points at).
                 out=$(sh tools/release-version.sh)
                 case "$out" in
                   tag=*) tag=${out#tag=} ;;
