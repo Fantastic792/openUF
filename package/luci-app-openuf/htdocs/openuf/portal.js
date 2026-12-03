@@ -545,13 +545,14 @@
 		if (pub && pub.channel) {
 			const ch = h('select', { class: 'select' },
 				h('option', { value: 'stable' }, 'Stable releases'),
-				h('option', { value: 'beta' }, 'Betas and stable releases'));
+				h('option', { value: 'beta' }, 'Betas and stable releases'),
+				h('option', { value: 'alpha' }, 'Alpha test builds, betas and stable releases'));
 			ch.value = pub.channel;
 			ch.addEventListener('change', () => exec('/usr/bin/openuf', ['channel', ch.value],
-				ch.value === 'beta' ? 'Now offered betas too.' : 'Now offered stable releases only.'));
+				{ stable: 'Now offered stable releases only.', beta: 'Now offered betas too.', alpha: 'Now offered alpha test builds too.' }[ch.value]));
 			groups.push(h('div', { class: 'group card' },
 				h('div', { class: 'group-title' }, 'Updates'),
-				row('Release channel', 'Going back to stable keeps an installed beta until a newer stable release comes out.', ch, { inline: true }),
+				row('Release channel', 'Alpha builds test new features and may break things. Going back keeps the installed build until a newer one comes out on that channel.', ch, { inline: true }),
 				row('Check for updates', 'Asks the package feed now instead of waiting for the daily check.',
 					h('button', { class: 'btn', onclick: async (ev) => {
 						ev.target.disabled = true;

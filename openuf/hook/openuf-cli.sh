@@ -16,7 +16,7 @@
 #                               (hook/openuf-bootstrap.sh)
 #   openuf support [--stdout]   one scrubbed text file to send with a bug
 #                               report (hook/openuf-support.sh)
-#   openuf channel [stable|beta]
+#   openuf channel [stable|beta|alpha]
 #                               which releases apk offers (hook/openuf-channel.sh)
 #   openuf check-update         refresh the package lists, say if a newer openUF is offered
 #   openuf install-update       upgrade openUF's own packages in the background

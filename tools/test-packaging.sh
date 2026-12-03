@@ -84,6 +84,15 @@ check "channel: beta feed line" has "/openUF/apk-beta/packages.adb" "$CH/reposit
 check "channel: reads back beta" test "$(ch)" = beta
 check "channel: other feeds untouched" has "downloads.openwrt.org/x/packages.adb" "$CH/repositories.d/distfeeds.list"
 check "channel: back to stable" test "$(ch stable)" = stable
+check "channel: alpha switches the feed" test "$(ch alpha)" = alpha
+check "channel: alpha feed line" has "/openUF/apk-alpha/packages.adb" "$CH/repositories.d/openuf.list"
+check "channel: reads back alpha" test "$(ch)" = alpha
+check "channel: alpha to beta" test "$(ch beta)" = beta
+check "channel: beta line after alpha" has "/openUF/apk-beta/packages.adb" "$CH/repositories.d/openuf.list"
+check "channel: alpha to stable" sh -c 'OPENUF_APK_ETC="$1" sh openuf/hook/openuf-channel.sh alpha >/dev/null && test "$(OPENUF_APK_ETC="$1" sh openuf/hook/openuf-channel.sh stable)" = stable' _ "$CH"
+check "channel: ACL allows alpha" has '"/usr/bin/openuf channel alpha"' package/luci-app-openuf/root/usr/share/rpcd/acl.d/luci-app-openuf.json
+check "channel: page offers alpha" has "value: 'alpha'" package/luci-app-openuf/htdocs/openuf/portal.js
+check "channel: backend reads alpha" has "l == 'alpha'" package/luci-app-openuf/root/usr/share/rpcd/ucode/luci.openuf
 # install-update: only openUF's own installed packages, never the whole system.
 FB=$(mktemp -d)
 printf '#!/bin/sh
