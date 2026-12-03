@@ -103,6 +103,16 @@ check "channel: a bad word is refused" sh -c '! OPENUF_APK_ETC="$1" sh openuf/ho
 rm -f "$CH/repositories.d/openuf.list"
 check "channel: no openUF feed is an error" sh -c '! OPENUF_APK_ETC="$1" sh openuf/hook/openuf-channel.sh 2>/dev/null' _ "$CH"
 rm -rf "$CH"
+
+# Which gh-pages feeds a release tag fills (the Release workflow's feed job).
+# The alpha test comes first: 1.0.9_beta8_alpha1 contains "_beta" too.
+fd() { sh tools/feed-dirs.sh "$1"; }
+check "feeds: final goes to all three"       test "$(fd v1.0.9)" = "apk apk-beta apk-alpha"
+check "feeds: beta goes to beta and alpha"   test "$(fd v1.0.9_beta8)" = "apk-beta apk-alpha"
+check "feeds: rc goes to beta and alpha"     test "$(fd v1.0.9_rc1)" = "apk-beta apk-alpha"
+check "feeds: alpha goes to alpha only"      test "$(fd v1.0.9_beta8_alpha1)" = "apk-alpha"
+check "feeds: next-version alpha only alpha" test "$(fd v1.0.10_alpha1)" = "apk-alpha"
+check "feeds: workflow uses the script"      has "tools/feed-dirs.sh" .github/workflows/release.yml
 check "setup.sh enables wpad after the swap" has "init.d/wpad enable" setup.sh
 check "no define named postinst-pkg or prerm-pkg" 	sh -c '! grep -nE "^define Package/[^/]+/(postinst|prerm)-pkg" package/*/Makefile'
 
@@ -568,7 +578,7 @@ check "release.yml: a push to main releases (branch trigger)" eval "awk '/^  pus
 check "release.yml: a main push asks tools/release-version.sh what to release" eval "awk '/^  version:/,/^  verify:/' $_rel | grep -qF 'sh tools/release-version.sh'"
 check "release.yml: a main push with nothing to release says so as a warning, and odd picker output fails" eval "awk '/^  version:/,/^  verify:/' $_rel | grep -qF 'skip=*) echo \"::warning::' && awk '/^  version:/,/^  verify:/' $_rel | grep -qF 'unexpected output from tools/release-version.sh'"
 check "release.yml: verify (and so every later job) skips when there is nothing to release" eval "awk '/^  verify:/,/^  packages:/' $_rel | grep -qF \"if: needs.version.outputs.tag != ''\""
-check "release version picker: branch flow, 12 cases" sh tools/test-release-version.sh
+check "release version picker: branch flow, 13 cases" sh tools/test-release-version.sh
 check "test.yml runs on beta pushes too" grep -qF 'branches: ["main", "beta"]' .github/workflows/test.yml
 check "board-profile PRs go to beta, from beta" eval "grep -qF 'gh pr create --base beta' .github/workflows/board-profile.yml && [ \"\$(grep -c 'ref: beta' .github/workflows/board-profile.yml)\" = 2 ]"
 

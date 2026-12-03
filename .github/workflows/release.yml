@@ -390,10 +390,9 @@ jobs:
             git worktree add -q --detach pages
             (cd pages && git checkout -q --orphan gh-pages && git rm -rqf .)
           fi
-          # Two channels: apk-beta/ gets every release, apk/ (stable, what
-          # setup.sh installs) only final ones. `openuf channel` switches a router.
-          dirs="apk apk-beta"
-          case "$TAG" in *_alpha*|*_beta*|*_rc*) dirs=apk-beta ;; esac
+          # Three channels (stable apk/, apk-beta/, apk-alpha/); which ones this
+          # tag fills is tools/feed-dirs.sh. `openuf channel` switches a router.
+          dirs=$(sh tools/feed-dirs.sh "$TAG")
           for d in $dirs; do
             rm -rf "pages/$d"
             mkdir "pages/$d"
