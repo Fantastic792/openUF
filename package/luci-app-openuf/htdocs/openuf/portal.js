@@ -171,8 +171,35 @@
 			opts.sub ? h('div', { class: 's' }, opts.sub) : null);
 	}
 
+	// The router's own status LED as it looks (getPublic `led`): `on` = the colour parts lit in
+	// the on-phase, `base` = the ones lit steadily (e.g. OpenWrt's red "running" under openUF's
+	// green). Parts mix like light; a part with no colour in its name draws blue, as a UniFi AP's.
+	const LED_COLOR = { white: '#ffffff', red: '#ff3b30', green: '#30d158', blue: '#2f80ff', amber: '#ffb000', yellow: '#ffd60a',
+		orange: '#ff9f0a', violet: '#bf5af2', purple: '#bf5af2', pink: '#ff6fae', cyan: '#40c8e0', lime: '#a4e22e' };
+	const LED_STATE = { on: 'on', off: 'off', blink: 'blinking', activity: 'flickering with activity' };
+	const mixLed = names => '#' + [1, 3, 5].map(i => Math.max(0, ...names.map(n => parseInt((LED_COLOR[n] || LED_COLOR.blue).substr(i, 2), 16))).toString(16).padStart(2, '0')).join('');
+	const ledNames = names => names.map(n => n ? n[0].toUpperCase() + n.slice(1) : '').filter(Boolean).join(' + ');
+	function renderLed(led) {
+		const art = $('#device-art');
+		const state = led && LED_STATE[led.state] ? led.state : 'off';
+		const on = (led && led.on) || [], base = state == 'off' ? [] : (led.base || []);
+		art.dataset.led = state;
+		art.dataset.base = base.length ? 'on' : 'off';
+		art.style.setProperty('--led', mixLed(on.length ? on : ['blue']));
+		art.style.setProperty('--led-base', mixLed(base));
+		const changing = on.filter(c => base.indexOf(c) < 0);
+		// no caption on screen; the drawing's label (screen readers, hover) says it in words
+		const label = !led ? 'No status LED'
+			: state == 'off' ? 'LED off'
+			: state == 'on' ? ((ledNames(on) + ' LED on').trim())
+			: ((ledNames(changing) + ' LED ' + LED_STATE[state]).trim() + (base.length ? ', ' + ledNames(base).toLowerCase() + ' steady' : ''));
+		art.title = label;
+		art.setAttribute('aria-label', label);
+	}
+
 	function renderOverview() {
 		const p = pub;
+		renderLed(p && p.led);
 		const app = $('#app');
 		const name = (p && (p.hostname || p.model)) || 'Access Point';
 		$('#brand-name').textContent = name;

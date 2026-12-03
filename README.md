@@ -438,6 +438,10 @@ Experimental, needs testing on the device:
 - **The Halo theme shows openUF's version** at the bottom of every LuCI page, and **wide tables
   scroll inside their own box** instead of running past the page on a laptop or tablet
   (contributed by KD Puvvadi). Checked in the VM lab only.
+- **The device page shows a U6 In-Wall with the router's real status LED** as it looks: every
+  colour part of the LED, mixed (a JioRouter's green over OpenWrt's red shows amber), and
+  whether it is on, off, blinking (Locate) or flickering with traffic, in light and dark mode.
+  Drawing by KD Puvvadi. Checked against the real LED on one JioRouter.
 
 **Fixed in 1.0.8** ([release notes](docs/release-notes/1.0.8.md)):
 
