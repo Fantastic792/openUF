@@ -1,7 +1,9 @@
 #!/bin/sh
 # What a push to main releases (the Release workflow's version job).
-# main only moves by fast-forward onto a tested commit, which carries its
-# beta/rc tag (vX.Y.Z_betaN, vX.Y.Z_rcN): that commit is released as vX.Y.Z.
+# main moves by a merge commit (git merge --no-ff, or a GitHub PR merged with
+# "Create a merge commit"; never squash) of a tested commit that carries its
+# beta/rc tag (vX.Y.Z_betaN, vX.Y.Z_rcN): released as vX.Y.Z. The tag is looked
+# for on main's head, then on the merged-in commit (HEAD^2).
 # Prints one line and exits 0:
 #   tag=vX.Y.Z      release it
 #   skip=<reason>   nothing to release (no beta/rc tag on HEAD, or already released)
@@ -9,8 +11,10 @@
 # Tested by tools/test-release-version.sh.
 set -eu
 semver='[0-9]+\.[0-9]+\.[0-9]+'
-pre=$(git tag --points-at HEAD | sed 's/^v//' | grep -E "^${semver}_(beta|rc)[0-9]+\$" || true)
-[ -n "$pre" ] || { echo "skip=no beta/rc tag on main's head"; exit 0; }
+pretags() { git tag --points-at "$1" | sed 's/^v//' | grep -E "^${semver}_(beta|rc)[0-9]+\$" || true; }
+pre=$(pretags HEAD)
+if [ -z "$pre" ] && git rev-parse -q --verify HEAD^2 >/dev/null; then pre=$(pretags HEAD^2); fi
+[ -n "$pre" ] || { echo "skip=no beta/rc tag on main's head or the commit it merged"; exit 0; }
 base=$(printf '%s\n' "$pre" | sed 's/_.*//' | sort -u)
 [ "$(printf '%s\n' "$base" | wc -l)" -eq 1 ] || {
 	echo "two versions tagged on one commit: $(echo $base)" >&2; exit 1; }
