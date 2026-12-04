@@ -13,7 +13,9 @@
 
 <p align="center">
   <a href="https://github.com/Fantastic792/openUF/actions/workflows/test.yml"><img src="https://github.com/Fantastic792/openUF/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
-  <a href="https://github.com/Fantastic792/openUF/releases"><img src="https://img.shields.io/github/v/release/Fantastic792/openUF?include_prereleases&label=release" alt="Release"></a>
+  <a href="https://github.com/Fantastic792/openUF/releases/latest"><img src="https://img.shields.io/github/v/release/Fantastic792/openUF?label=stable&color=brightgreen" alt="Stable release"></a>
+  <a href="https://github.com/Fantastic792/openUF/releases"><img src="https://img.shields.io/github/v/release/Fantastic792/openUF?include_prereleases&filter=%21%2Aalpha%2A&label=beta&color=orange" alt="Beta channel"></a>
+  <a href="https://github.com/Fantastic792/openUF/releases"><img src="https://img.shields.io/github/v/release/Fantastic792/openUF?include_prereleases&label=alpha&color=red" alt="Alpha channel"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg" alt="License: GPL-3.0-or-later"></a>
   <a href="https://www.lua.org/"><img src="https://img.shields.io/badge/Lua-5.1-blue.svg" alt="Lua 5.1"></a>
 </p>
@@ -200,7 +202,8 @@ opening ...openuf...: UNTRUSTED signature`, the key is not in `/etc/apk/keys/`.
 
 **Stable, beta or alpha.** The feed comes in three channels: stable (final releases, the
 default), beta (betas too) and alpha (feature test builds as well: for testers, and they may
-break things). Switch on the device page (**Local Settings → Updates → Release channel**) or
+break things). The badges at the top of this page show the newest build on each
+channel; every release updates them. Switch on the device page (**Local Settings → Updates → Release channel**) or
 with `openuf channel stable`, `openuf channel beta` or `openuf channel alpha`. The device page shows
 "update available" under Uptime once a newer openUF is offered; it checks once a day, or now
 with **Check for updates** (`openuf check-update`). **Install update…** on the Overview shows that
