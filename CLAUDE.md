@@ -240,6 +240,44 @@ because that turns a missing feature into a silently broken one.
   `main` back into `beta`.
 - Pull requests target `beta`.
 - Superpowers specs and plans go in `.claude/superpowers/` (not `docs/`).
+- Alphas (feature test builds, feed `apk-alpha/`): tags `vX.Y.Z_betaN_alphaM` or `vX.Y.Z_alphaM` on a
+  `feat/`/`fix/` branch, never on `beta` or `main`. Rules below.
+
+### Rules for alpha builds (owner, 2026-12-04)
+
+**Naming**
+1. During a beta series an alpha is `vX.Y.Z_beta<next>_alpha<M>` (now: `v1.0.9_beta8_alpha1`).
+   After a final it is the next version's `vX.Y.Z_alpha<M>` (`v1.0.10_alpha1`). `M` starts at 1
+   and is never reused.
+2. A tag is never moved or deleted. A broken alpha is fixed with the next number (`alpha2`).
+
+**Where it comes from**
+3. Only from a `feat/` or `fix/` branch with the current `beta` merged in first, so alpha testers
+   never lose fixes that beta has.
+4. One alpha at a time. A new alpha only after the last alpha's feature is merged into `beta` or
+   dropped by the owner. Otherwise the new build silently removes that feature from testers.
+5. An alpha must not change the config or state format in a way the next beta cannot read:
+   testers move from the alpha to the next beta automatically.
+
+**Before tagging**
+6. Gate green and secret scan clean on the exact commit being tagged.
+7. Installed and checked at least once on vm1 or a router (selfcheck 0 FAIL). The full release
+   suite is not needed; that stays a beta and final requirement.
+8. Its own `docs/release-notes/<version>.md`: what the feature is, how to switch to alpha and back,
+   "may break", and what was checked, in the usual words (proven in the VM lab / on one router /
+   not verified).
+
+**Pushing and lifetime**
+9. Pushed only on the owner's word that day, branch and tag together (`--atomic`), never `--force`.
+10. An alpha never goes to `main` (`tools/release-version.sh` accepts only beta/rc tags). It ends
+    either merged into `beta` (the next beta replaces it on testers' routers by itself) or dropped
+    (the next beta replaces it the same way).
+
+**Users and routers**
+11. The alpha channel is opt-in. Stable stays the default, and the docs never send ordinary users to it.
+12. Installing an alpha on routers A-D needs the owner's word that day, like any router work.
+13. Going back: `openuf channel beta` keeps the alpha installed until the next beta comes out (apk
+    does not downgrade by itself). For an immediate rollback, install the previous beta by name.
 
 ## More rules
 

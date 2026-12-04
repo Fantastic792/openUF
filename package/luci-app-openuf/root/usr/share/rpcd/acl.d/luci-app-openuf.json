@@ -93,6 +93,9 @@
 				"/usr/bin/openuf channel beta": [
 					"exec"
 				],
+				"/usr/bin/openuf channel alpha": [
+					"exec"
+				],
 				"/usr/bin/openuf check-update": [
 					"exec"
 				],

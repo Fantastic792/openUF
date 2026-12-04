@@ -44,6 +44,8 @@ want "tag=v1.0.14" "9 tag on the merge commit itself"
 git checkout -q -b hotfix/z v1.0.10_rc1; echo hot > h; git add h; git commit -qm hot; git tag v1.0.15_rc1
 git checkout -q main; git merge -q --no-ff hotfix/z -m "Release v1.0.15"
 want "tag=v1.0.15" "10 hotfix rc merged into main"
+git checkout -q beta; c alpha; git tag v1.0.16_beta1_alpha1; git checkout -q main; git merge -q --no-ff beta -m m12
+want "skip=no beta/rc tag" "12 an alpha tag never releases a final"
 git checkout -q beta
 if git merge -q main -m "main back into beta" >/dev/null 2>&1; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL 11 main back into beta"; fi
 echo "release-version: $pass pass, $fail fail"
