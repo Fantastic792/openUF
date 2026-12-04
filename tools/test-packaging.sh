@@ -485,10 +485,11 @@ check "MTIME without it is the commit time, stable" eval '[ "$(unset SOURCE_DATE
 # here on "digits and dots". apk takes _alpha/_beta/_rc + a number, not -beta1.
 _re=$(grep '^VER_RE=' tools/release-archive.sh)
 check "release-archive.sh has its version pattern" test -n "$_re"
-for _v in 0.14.0 0.14.0_beta1 0.14.0_rc2 0.14.0_alpha1; do
+# An alpha during a beta series is X.Y.Z_betaN_alphaM (v1.0.9_beta8_alpha1 died here).
+for _v in 0.14.0 0.14.0_beta1 0.14.0_rc2 0.14.0_alpha1 0.14.0_beta8_alpha1 0.14.0_rc1_alpha2; do
 	check "release-archive.sh takes version $_v" eval 'eval "$_re"; printf "%s\n" "$_v" | grep -Eq "$VER_RE"'
 done
-for _v in 0.14.0-beta1 v0.14.0 0.14.0_beta 0.14.0_pre1 0.14..0; do
+for _v in 0.14.0-beta1 v0.14.0 0.14.0_beta 0.14.0_pre1 0.14..0 0.14.0_alpha1_beta2 0.14.0_beta8_alpha 0.14.0_beta8_rc1; do
 	check "release-archive.sh refuses version $_v before building" eval '_o=$(sh tools/release-archive.sh "$_v" 2>&1); [ $? = 2 ] && case "$_o" in *"version must be"*) true ;; *) false ;; esac'
 done
 
