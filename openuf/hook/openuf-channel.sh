@@ -1,21 +1,25 @@
 #!/bin/sh
-# openuf channel [stable|beta] -- which openUF package feed this router follows.
+# openuf channel [stable|beta|alpha] -- which openUF package feed this router follows.
 #
-#   stable  final releases only     (.../openUF/apk/packages.adb), the default
-#   beta    betas and final releases (.../openUF/apk-beta/packages.adb)
+#   stable  final releases only               (.../openUF/apk/packages.adb), the default
+#   beta    betas and final releases          (.../openUF/apk-beta/packages.adb)
+#   alpha   feature test builds, betas, finals (.../openUF/apk-alpha/packages.adb)
 #
 # No argument prints the current one. Only openUF's feed line changes, and the
 # package lists are refreshed in the background, so the next `apk upgrade` or
-# LuCI's Updates tab offers that channel's newest openUF. Going back to stable
-# keeps an installed beta until a newer stable release comes out.
+# LuCI's Updates tab offers that channel's newest openUF. Going back keeps an
+# installed build until a newer one comes out on the chosen channel (apk does
+# not downgrade by itself).
 ETC=${OPENUF_APK_ETC:-/etc/apk}
 # Word-split on purpose below: these paths have no spaces.
-files=$(grep -lsE '/openUF/apk(-beta)?/packages\.adb' "$ETC/repositories" "$ETC"/repositories.d/*.list)
+files=$(grep -lsE '/openUF/apk(-beta|-alpha)?/packages\.adb' "$ETC/repositories" "$ETC"/repositories.d/*.list)
 [ -n "$files" ] || { echo "openuf: this router has no openUF package feed (installed from files)" >&2; exit 1; }
 
 case "$1" in
 	"")
-		if grep -qs '/openUF/apk-beta/' $files; then echo beta; else echo stable; fi
+		if grep -qs '/openUF/apk-alpha/' $files; then echo alpha
+		elif grep -qs '/openUF/apk-beta/' $files; then echo beta
+		else echo stable; fi
 		exit 0
 		;;
 	check)
@@ -42,9 +46,11 @@ case "$1" in
 		echo "Installing:$pk"
 		exit 0
 		;;
-	stable) sed -i 's|/openUF/apk-beta/packages\.adb|/openUF/apk/packages.adb|' $files || exit 1 ;;
-	beta)   sed -i 's|/openUF/apk/packages\.adb|/openUF/apk-beta/packages.adb|' $files || exit 1 ;;
-	*) echo "usage: openuf channel [stable|beta]" >&2; exit 2 ;;
+	stable|beta|alpha)
+		dir=apk; [ "$1" = stable ] || dir=apk-$1
+		sed -i -E "s#/openUF/apk(-beta|-alpha)?/packages\.adb#/openUF/$dir/packages.adb#" $files || exit 1
+		;;
+	*) echo "usage: openuf channel [stable|beta|alpha]" >&2; exit 2 ;;
 esac
 echo "$1"
 [ -n "$OPENUF_APK_ETC" ] && exit 0   # tests: no package manager to poke

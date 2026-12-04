@@ -122,7 +122,7 @@ function update_info() {
 	for (let l in split(out ?? '', '\n')) {
 		const m = match(l, /^openuf-([0-9][^[:space:]]*)-r[0-9]+[[:space:]]/);
 		if (m) upd_cache.update = m[1];
-		else if (l == 'stable' || l == 'beta') upd_cache.channel = l;
+		else if (l == 'stable' || l == 'beta' || l == 'alpha') upd_cache.channel = l;
 	}
 	return upd_cache;
 }

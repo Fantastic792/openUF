@@ -198,20 +198,31 @@ apk update && apk add openuf luci-app-openuf
 Later releases: `apk update && apk upgrade`. If `apk update` says `WARNING: updating and
 opening ...openuf...: UNTRUSTED signature`, the key is not in `/etc/apk/keys/`.
 
-**Stable or beta.** The feed comes in two channels: stable (final releases, the default)
-and beta (betas too). Switch on the device page (**Local Settings → Updates → Release
-channel**) or with `openuf channel beta` / `openuf channel stable`. The device page shows
+**Stable, beta or alpha.** The feed comes in three channels: stable (final releases, the
+default), beta (betas too) and alpha (feature test builds as well: for testers, and they may
+break things). Switch on the device page (**Local Settings → Updates → Release channel**) or
+with `openuf channel stable`, `openuf channel beta` or `openuf channel alpha`. The device page shows
 "update available" under Uptime once a newer openUF is offered; it checks once a day, or now
 with **Check for updates** (`openuf check-update`). **Install update…** on the Overview shows that
 release's notes and asks before installing (`openuf install-update`: openUF's own packages
-only, in the background, logged to `/tmp/openuf-update.log`). Going back to stable keeps an installed
-beta until a newer stable release comes out.
+only, in the background, logged to `/tmp/openuf-update.log`). Going back to a quieter channel keeps the
+installed build until a newer one comes out there (apk does not downgrade by itself). To go back
+at once, install the earlier version by name:
+`apk add openuf=<version> luci-app-openuf=<version>`.
 
 **On 1.0.9 beta 6 or older and want betas?** Those versions have no channel switch yet, so
 move the router to the beta feed once over SSH, then upgrade:
 
 ```sh
 sed -i 's|/openUF/apk/packages.adb|/openUF/apk-beta/packages.adb|' /etc/apk/repositories.d/*.list
+apk update && apk upgrade
+```
+
+**Testing an alpha on 1.0.9 beta 7 or older?** Those versions have no alpha choice yet, so
+move the router to the alpha feed once over SSH, then upgrade. The alpha brings the choice with it:
+
+```sh
+sed -i -E 's#/openUF/apk(-beta)?/packages.adb#/openUF/apk-alpha/packages.adb#' /etc/apk/repositories.d/*.list
 apk update && apk upgrade
 ```
 
