@@ -60,8 +60,8 @@ what came from each.
 ## See it
 
 The device's own page, before and after the controller adopts it. The picture's LED follows the
-router's real status LED: on a JioRouter openUF's green sits over OpenWrt's red "running" light,
-so it shows amber, as on the device. (Addresses in these screenshots are examples.)
+router's real status LED, which on a JioRouter AX6000 shows UniFi's colours: white while it
+waits for adoption, blue once adopted. (Addresses in these screenshots are examples.)
 
 | Waiting to be adopted | Managed by UniFi Network |
 |:---:|:---:|
@@ -93,6 +93,9 @@ here (some have upstream's own results, [see below](#inherited-results-not-verif
 - ✅ The device page shows a U6 In-Wall with the router's real status LED: its lit colours
   mixed, steady, blinking for Locate or flickering with traffic (checked on one JioRouter;
   drawing by KD Puvvadi)
+- 🧪 UniFi's status colours on a JioRouter AX6000's LED: white until adopted, blue when
+  adopted, blue blinking off every 5 s when the controller cannot be reached, rapid blue
+  blinking for Locate (alpha; not verified on the router yet)
 - 🧪 Release channels (stable, beta, alpha) and "update available" on the device page;
   ⚪ *Install update…* from the page (needs a newer release to test)
 
@@ -461,9 +464,14 @@ Experimental, needs testing on the device:
   scroll inside their own box** instead of running past the page on a laptop or tablet
   (contributed by KD Puvvadi). Checked in the VM lab only.
 - **The device page shows a U6 In-Wall with the router's real status LED** as it looks: every
-  colour part of the LED, mixed (a JioRouter's green over OpenWrt's red shows amber), and
+  colour part of the LED, mixed (a JioRouter's red, green and blue together show white), and
   whether it is on, off, blinking (Locate) or flickering with traffic, in light and dark mode.
   Drawing by KD Puvvadi. Checked against the real LED on one JioRouter.
+- **UniFi's status colours on the JioRouter AX6000's LED** (alpha 3): white until adopted,
+  blue when adopted, blue blinking off every 5 s when the controller cannot be reached, rapid
+  blue blinking for Locate, off with the controller's LED switch. openUF takes the LED's red
+  over from OpenWrt's "running" light once it runs; boot and failsafe still show red. Proven
+  in the unit tests only, not verified on the router.
 
 **Fixed in 1.0.8** ([release notes](docs/release-notes/1.0.8.md)):
 

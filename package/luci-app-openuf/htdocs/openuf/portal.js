@@ -179,10 +179,13 @@
 	const LED_STATE = { on: 'on', off: 'off', blink: 'blinking', activity: 'flickering with activity' };
 	const mixLed = names => '#' + [1, 3, 5].map(i => Math.max(0, ...names.map(n => parseInt((LED_COLOR[n] || LED_COLOR.blue).substr(i, 2), 16))).toString(16).padStart(2, '0')).join('');
 	const ledNames = names => names.map(n => n ? n[0].toUpperCase() + n.slice(1) : '').filter(Boolean).join(' + ');
+	// Red, green and blue lit together is how a three-colour LED shows white (UniFi's "ready for adoption").
+	const RGB = ['red', 'green', 'blue'];
+	const asWhite = names => RGB.every(c => names.indexOf(c) >= 0) ? ['white'].concat(names.filter(n => RGB.indexOf(n) < 0)) : names;
 	function renderLed(led) {
 		const art = $('#device-art');
 		const state = led && LED_STATE[led.state] ? led.state : 'off';
-		const on = (led && led.on) || [], base = state == 'off' ? [] : (led.base || []);
+		const on = asWhite((led && led.on) || []), base = state == 'off' ? [] : asWhite(led.base || []);
 		art.dataset.led = state;
 		art.dataset.base = base.length ? 'on' : 'off';
 		art.style.setProperty('--led', mixLed(on.length ? on : ['blue']));

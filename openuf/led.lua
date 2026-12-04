@@ -215,4 +215,67 @@ function M.set_enabled(led, enabled)
 	return true
 end
 
+
+-- UniFi's status look, on a board whose one LED has its colours wired apart
+-- (dev.conf.led_colors: a look's colour -> the LED parts that make it). From
+-- help.ui.com 204910134: steady white = ready for adoption, steady blue =
+-- adopted, blue flashing off every 5 s = lost its network, rapid flashing
+-- blue = Locate, off = the controller's LED off. Not shown: booting and a
+-- firmware upgrade.
+M.LOOKS = {
+	white     = {color = "white"},
+	blue      = {color = "blue"},
+	blue_lost = {color = "blue", on = "4800", off = "200"},
+	locate    = {color = "blue", on = "250", off = "250"},
+	off       = {},
+}
+
+-- The look for this state. `status` is mainloop's M._status: last_ok and
+-- last_fail, the times of the last good and failed inform.
+function M.look(st, status)
+	st, status = st or {}, status or {}
+	if st.locating then return "locate" end
+	if st.led_enabled == false then return "off" end
+	if not st.adopted then return "white" end
+	if (status.last_fail or 0) > (status.last_ok or 0) then return "blue_lost" end
+	return "blue"
+end
+
+-- The look last written. In memory: a restart writes it again.
+M._shown = nil
+
+-- Puts the look on the LED: its colour's parts lit (steady, or the timer
+-- blink), every other part dark. Writes nothing while the look is unchanged,
+-- since rewriting a timer trigger restarts the blink. Takes the parts over
+-- from OpenWrt's own triggers (the JioRouter's red "running" light) until
+-- the next boot.
+function M.show(colors, look)
+	local L = M.LOOKS[look]
+	if type(colors) ~= "table" or not L then return false end
+	local parts, seen = {}, {}
+	for _, list in pairs(colors) do
+		if type(list) ~= "table" then return false end
+		for _, n in ipairs(list) do
+			if not seen[n] then seen[n] = true; parts[#parts + 1] = n end
+		end
+	end
+	if M._shown == look then return true end
+	table.sort(parts)
+	local lit = {}
+	for _, n in ipairs(L.color and colors[L.color] or {}) do lit[n] = true end
+	for _, n in ipairs(parts) do
+		local p = _resolve(n)
+		if p and lit[n] and L.on then
+			M._write_file(p .. "/trigger", "timer")
+			M._write_file(p .. "/delay_on", L.on)
+			M._write_file(p .. "/delay_off", L.off)
+		elseif p then
+			M._write_file(p .. "/trigger", "none")
+			M._write_file(p .. "/brightness", lit[n] and full_brightness(p) or "0")
+		end
+	end
+	M._shown = look
+	return true
+end
+
 return M

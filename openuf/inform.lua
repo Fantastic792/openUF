@@ -5084,8 +5084,9 @@ function M.handle_response(json_str, st, cfg)
 						-- Locate the blink owns the LED (set_enabled would end
 						-- it); unset-locate re-asserts this choice.
 						if not st.locating then
-							M._led.set_enabled(cfg and cfg.led, enabled)
+							M._led.set_enabled(M._plain_led(cfg), enabled)
 						end
+						M._show_led(st, cfg)
 					elseif k == "authkey" then
 						-- Only trusted pre-adoption. Real L3 adoption has no SSH
 						-- step at all (controller logs "skip SSH adoption" for
@@ -5619,7 +5620,7 @@ function M.handle_response(json_str, st, cfg)
 		io.stderr:write("inform: cmd: " .. tostring(cmd) .. "\n")
 
 		if cmd == "set-locate" or cmd == "unset-locate" then
-			local led_path = cfg and cfg.led
+			local led_path = M._plain_led(cfg)
 			if cmd == "set-locate" then
 				-- The trigger the LED was on is persisted, not just held in
 				-- memory: the controller sends set-locate and unset-locate as
@@ -5648,6 +5649,7 @@ function M.handle_response(json_str, st, cfg)
 				end
 			end
 			st.locating = (cmd == "set-locate")
+			M._show_led(st, cfg)
 			M._state.save(st)
 		elseif cmd == "block-sta" or cmd == "unblock-sta" then
 			-- The immediate path. `include_blocks` stays empty even while a

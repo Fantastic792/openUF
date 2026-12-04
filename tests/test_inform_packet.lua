@@ -4567,6 +4567,32 @@ return {
 		end
 	},
 	{
+		name = "inform packet: a board with led_colors shows UniFi's look, not the one-colour blink",
+		fn = function()
+			-- JioRouter AX6000: one LED, red/green/blue wired apart. Locate and
+			-- the LED choice go to led.show at once; the old one-colour calls get no LED.
+			local cfg = {led = "green:status",
+				led_colors = {white = {"red:status", "green:status", "blue:status"}, blue = {"blue:status"}}}
+			local L = inform._led
+			local o1, o2, o3 = L.locate_start, L.set_enabled, L.show
+			local calls = {}
+			L.locate_start = function(p) calls[#calls + 1] = "locate_start " .. tostring(p); return false end
+			L.set_enabled = function(p) calls[#calls + 1] = "set_enabled " .. tostring(p); return false end
+			L.show = function(c, look) calls[#calls + 1] = "show " .. look; return true end
+			local st = sample_state({adopted = true})
+			local ok, err = pcall(inform.handle_response, '{"_type":"cmd","cmd":"set-locate"}', st, cfg)
+			local ok2, err2 = pcall(inform.handle_response, '{"_type":"cmd","cmd":"unset-locate"}', st, cfg)
+			L.locate_start, L.set_enabled, L.show = o1, o2, o3
+			assert_true(ok, tostring(err))
+			assert_true(ok2, tostring(err2))
+			assert_eq(table.concat(calls, ","), "locate_start nil,show locate,show blue")
+			-- A board without led_colors keeps its one LED.
+			assert_eq(inform._plain_led({led = "green:status"}), "green:status")
+			assert_eq(inform._plain_led(cfg), nil)
+			assert_eq(inform._plain_led(nil), nil)
+		end
+	},
+	{
 		name = "inform packet: handle_response cmd unset-locate clears st.locating",
 		fn = function()
 			local st = sample_state({locating = true})

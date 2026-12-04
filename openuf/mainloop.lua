@@ -1030,8 +1030,8 @@ M._FEATURES = {
 			-- Only when the LED is really still blinking: a device that REBOOTED
 			-- mid-Locate comes back with the kernel's own default trigger already
 			-- restored, and "stopping" that would write none over it.
-			if M._led.locate_active(cfg and cfg.led) then
-				M._led.locate_stop(cfg and cfg.led, st.locate_prev_trigger)
+			if M._led.locate_active(M._plain_led(cfg)) then
+				M._led.locate_stop(M._plain_led(cfg), st.locate_prev_trigger)
 			end
 			st.locating = false
 			st.locate_prev_trigger = nil
@@ -1069,25 +1069,45 @@ M._FEATURES = {
 		-- always was.
 		boot = function(st, cfg)
 			if st.led_enabled ~= nil then
-				M._led.set_enabled(cfg and cfg.led, st.led_enabled)
+				M._led.set_enabled(M._plain_led(cfg), st.led_enabled)
 			end
 		end,
 		forget = function(prev, cfg)
 			if prev.led_enabled == false and M._led then
-				pcall(M._led.set_enabled, cfg and cfg.led, true)
+				pcall(M._led.set_enabled, M._plain_led(cfg), true)
 			end
 		end},
+	-- UniFi's status colours on a board that lists its LED's colour parts
+	-- (led.show): from the last heartbeat's result, every heartbeat. Locate and
+	-- the LED choice show at once from handle_response.
+	ledstatus = {boot = function(st, cfg) M._show_led(st, cfg) end,
+		tick = function(st, cfg) M._show_led(st, cfg) end,
+		forget_by = {none = "redraws from st every heartbeat; a reset st shows white"}},
 }
+
+-- The one-colour LED the Locate blink and the LED toggle drive; nil on a
+-- board whose LED shows UniFi's status look instead (dev.conf.led_colors).
+function M._plain_led(cfg)
+	if cfg and not cfg.led_colors then return cfg.led end
+	return nil
+end
+
+-- UniFi's status look on a board that has one; no-op elsewhere.
+function M._show_led(st, cfg)
+	if cfg and cfg.led_colors and M._led then
+		pcall(M._led.show, cfg.led_colors, M._led.look(st, M._status))
+	end
+end
 -- Each phase's own order: the phases do not share one (a Forget moves the mesh
 -- VLAN ports before the l2guard, a tick the other way round).
 M._FEATURE_ORDER = {
 	tick = {"stun", "neighbours", "scan_job", "rrm", "dfs_reset", "vap_watch", "l2guard",
 		"bcfilt", "backhaul", "uplinkmon", "meshvlan", "guest", "guest_wg", "das", "hairpin",
-		"usteer", "block", "sched", "rrbguard", "acsguard", "apguard", "net_info"},
+		"usteer", "block", "sched", "rrbguard", "acsguard", "apguard", "net_info", "ledstatus"},
 	tick_late = {"shaper"},
 	forget = {"meshvlan", "switchvlan", "usteer", "ucihelper", "l2guard", "guest", "cron",
 		"snmp", "airtime", "led", "block", "shaper"},
-	boot = {"block", "bcfilt", "locate", "led", "airtime", "switchvlan", "l2guard",
+	boot = {"block", "bcfilt", "locate", "led", "ledstatus", "airtime", "switchvlan", "l2guard",
 		"meshvlan", "guest"},
 }
 
