@@ -5546,8 +5546,8 @@ function M.handle_response(json_str, st, cfg)
 		-- fall back to (conf.lua's, `http://unifi:8080/inform` out of the box)
 		-- names the controller by host name, and an L3 adoption over it fails:
 		-- the controller answers HTTP 400 ("invalid inform_ip unifi"), seen on
-		-- a UCG Ultra and in the lab, 2026-10-11. A reset-inform still starts
-		-- over from the default; it is the explicit way to point elsewhere.
+		-- a UCG Ultra and in the lab, 2026-10-11. syswrapper's reset-inform
+		-- likewise keeps the configured or in-use address (state.reset(url)).
 		if prev.inform_url and prev.inform_url ~= "" then
 			st.inform_url = prev.inform_url
 			M._state.save(st)
@@ -6491,7 +6491,8 @@ if not OPENUF_TEST_MODE then
 		-- decide whether an https:// controller needed luasec. Applied as the
 		-- default rather than written onto the loaded state, so it takes
 		-- effect exactly where the doc says: only when state.json has no URL
-		-- of its own. An adopted device keeps what the controller assigned.
+		-- of its own. An adopted device keeps what the controller assigned,
+		-- until the configured address changes (state.apply_conf_url).
 		if config and type(config.inform_url) == "string" and config.inform_url ~= "" then
 			state.DEFAULT_INFORM_URL = config.inform_url
 		end

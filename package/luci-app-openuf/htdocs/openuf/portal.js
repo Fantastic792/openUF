@@ -549,7 +549,7 @@
 					onclick: () => dialog({
 						icon: ICON.info,
 						title: 'Forget the controller?',
-						body: ['This access point will drop its adoption and the configuration the controller pushed, and wait to be adopted again.', 'The controller will show it as offline until you forget it there too.'],
+						body: ['Remove it in UniFi Network first (the device, then Forget). Otherwise the controller keeps it as offline and it does not come back for adoption.', 'This access point then drops its adoption and the configuration the controller pushed, keeps the controller address, and shows up there again, ready to adopt.'],
 						actions: [{ label: 'Cancel' }, { label: 'Forget controller', class: 'danger solid', run: () => exec('/usr/bin/openuf', ['reset-inform'], 'Adoption reset.') }]
 					})
 				}, 'Forget controller'))

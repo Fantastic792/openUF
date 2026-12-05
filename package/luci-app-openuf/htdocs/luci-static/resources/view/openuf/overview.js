@@ -256,7 +256,7 @@ function actions(status) {
 	}) }, _('Scan for nearby networks now'));
 	const reset = E('button', { 'class': 'btn cbi-button cbi-button-negative', 'click': function() {
 		ui.showModal(_('Forget the controller?'), [
-			E('p', {}, _('The device forgets its adoption and the controller\'s address, and the controller shows it as disconnected until it is adopted again. The device is not removed from the controller: use "Forget" there as well for a clean start.')),
+			E('p', {}, _('Remove this device in UniFi Network first (the device, then "Forget"). Otherwise the controller keeps it as disconnected and it does not come back for adoption. The device then drops its adoption and the settings the controller pushed, keeps the controller address, and shows up there again, ready to adopt.')),
 			E('div', { 'class': 'right' }, [
 				E('button', { 'class': 'btn', 'click': ui.hideModal }, _('Cancel')), ' ',
 				E('button', { 'class': 'btn cbi-button-negative', 'click': ui.createHandlerFn(this, function() {

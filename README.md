@@ -379,16 +379,6 @@ than a few hours. The upstream projects' results for some of these are
 
 **Open, fix coming** (reported on 1.0.9 betas, reproduced in the VM lab):
 
-- **Forget controller drops the controller's address.** After *Forget controller* (or
-  `openuf reset-inform`) the AP goes back to `http://unifi:8080/inform`, not the address it
-  was using or the one set under Local Settings. Where the name `unifi` does not resolve,
-  the AP never shows up for adoption again; where it does, it can take a while (a JIDU6J01
-  user saw it come back eventually). Until the fix: remove the AP in UniFi Network first,
-  then on the AP run `openuf set-inform http://<controller-ip>:8080/inform`.
-- **The Controller address under Local Settings is ignored** once the AP has started once:
-  it is only used when openUF has no saved address, and it always has one. The device page
-  keeps saying "Controller: Not set, looking for a host named unifi". Same workaround:
-  `openuf set-inform http://<controller-ip>:8080/inform` over SSH.
 - **"Open UniFi Network" opens port 8443 on a UniFi OS controller.** The button uses the
   link the controller sends, and UniFi Network inside UniFi OS 6.0.19 (Network 11.0.104)
   sends `https://<address>:8443/manage/site/default`, while UniFi OS serves its web page on
@@ -399,15 +389,19 @@ than a few hours. The upstream projects' results for some of these are
   Before the controller sends its link, the button builds `https://<controller address>/`,
   which is right on UniFi OS, but shows the name `unifi` until the AP is pointed at the
   controller by address (`openuf set-inform http://<controller-address>:8080/inform`).
-- **After Forget on the AP, UniFi Network still shows it as adopted**, then as offline with
-  "replace device" after the AP restarts, until it is removed there too. That is how UniFi
-  treats any reset AP; the fix will make the order clearer on the page (remove it in UniFi
-  Network first, then Forget on the AP).
 
 **New in 1.0.9** ([release notes](docs/release-notes/1.0.9.md)):
 
 Confirmed:
 
+- **Forget controller kept the AP away from its controller.** It went back to
+  `http://unifi:8080/inform`, so where the name `unifi` does not resolve the AP never came back
+  for adoption. It now keeps the address set under Local Settings, or else the one it was
+  using. The Forget dialog now says to remove the AP in UniFi Network first.
+- **The Controller address under Local Settings did nothing** once the AP had started once.
+  Changing it (Local Settings, LuCI Settings, or `uci set openuf.main.inform_url` and a
+  restart) now points the AP there. An address you set before this release is only noted:
+  save it again to use it.
 - **[Install and update guide](INSTALL-GUIDE.md)** for people new to OpenWrt and SSH, from a
   factory reset to an adopted AP and on to the next update. Every step done on two JIDU6401s
   (one from LuCI, one over SSH), including 1.0.7 → 1.0.8 updates.

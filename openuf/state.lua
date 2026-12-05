@@ -80,6 +80,9 @@ local TYPED = {
 	-- plugins.fingerprint() of the plugins the last push was built with.
 	plugins_fp                = "string",
 	inform_url                = "string",
+	-- The configured controller address (UCI openuf.main.inform_url or
+	-- conf.lua) as last seen at startup; see apply_conf_url.
+	conf_inform_url           = "string",
 	-- The controller's web UI link (mgmt_cfg mgmt_url), for the device page.
 	mgmt_url                  = "string",
 	use_gcm                   = "boolean",
@@ -423,14 +426,32 @@ end
 -- Reset state to defaults and persist immediately. Returns the fresh table
 -- and whether it reached the disk: the in-memory defaults are right either
 -- way, but a caller that reports success needs to know (a refused save is
--- said by save itself, a raise here).
-function M.reset()
+-- said by save itself, a raise here). url, when given, replaces the default
+-- address (syswrapper's reset-inform keeps the user's controller).
+function M.reset(url)
 	local st = defaults()
+	if type(url) == "string" and url:match("^https?://") then st.inform_url = url end
 	local ok, res = pcall(M.save, st)
 	if not ok then
 		io.stderr:write("state: reset not saved: " .. tostring(res) .. "\n")
 	end
 	return st, ok and res == true
+end
+
+-- The configured controller address takes effect when the user CHANGES it
+-- (Local Settings, LuCI Settings, `uci set` + reload): a JIDU6J01 user on
+-- beta7 saved one and nothing happened, because it only ever filled a
+-- state.json with no URL. An unchanged one never overrides what the
+-- controller assigned. The first run with no record only notes it, so an old
+-- UCI value nobody looked at cannot move an adopted AP on upgrade.
+-- Returns true when st changed and needs saving.
+function M.apply_conf_url(st, url)
+	if type(url) ~= "string" or not url:match("^https?://") then return false end
+	local seen = st.conf_inform_url
+	if seen == url then return false end
+	st.conf_inform_url = url
+	if seen ~= nil and st.inform_url ~= url then st.inform_url = url end
+	return true
 end
 
 return M
