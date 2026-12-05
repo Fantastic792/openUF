@@ -250,6 +250,8 @@ one (the feed's index is), so apk refuses them with `UNTRUSTED signature`. Use t
    `https://raw.githubusercontent.com/Fantastic792/openUF/main/keys/openuf-feed.pem` and add it.
 2. **System → Software → Configure apk**: add this line to `customfeeds.list` and save:
    `https://fantastic792.github.io/openUF/apk/packages.adb`
+   Make sure the line does not start with `#`: apk skips a line that does, and openUF never
+   shows up in the package list.
 3. **Update lists...**, then install `luci-app-openuf` (it brings `openuf` and everything
    it needs) and, for the Halo look, `luci-theme-halo`.
 4. If the install warns that the web server and its modules do not match, open the
@@ -292,6 +294,10 @@ meet it.
   below it and refuses it on that radio until it is 3 dB above.
 - **Load balance** has no switch in Network 10.6's UI. It can be set through the
   controller's API on the device's `radio_table` (`loadbalance_enabled`, `maxsta`).
+- **Channel width.** Some boards raise the controller's width to their own minimum (the
+  JioRouter boards turn 40 MHz into 80 MHz). To run exactly the width the controller sends,
+  so Channel AI's plan goes on the air as planned: openUF > Settings > Features > *Use the
+  controller's channel width* (off by default).
 - **Multicast Suppression** (the old multicast and broadcast blocker): *Aggressive* blocks
   group traffic toward clients except ARP, neighbour discovery and DHCP, and except
   senders on its allow-list; *Conservative* only rate-limits it (100 packets/s, openUF's own
