@@ -1279,6 +1279,11 @@ end
 -- cfg, ufhw: passed through to build_json()
 function M.run(cfg, ufhw)
 	local st = state.load()
+	-- A changed controller address in the configuration moves the AP; a
+	-- config save restarts this daemon (init script reload trigger).
+	if state.apply_conf_url(st, cfg and cfg.config and cfg.config.inform_url) then
+		pcall(state.save, st)
+	end
 	-- The ledger of what the controller sent that nothing here acted on
 	-- (unhandled.lua), loaded before the first response so counts and
 	-- first_seen carry across restarts. conf.lua's unhandled_file names the

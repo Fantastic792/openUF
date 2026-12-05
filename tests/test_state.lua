@@ -678,4 +678,35 @@ return {
 			end)
 		end
 	},
+	{
+		name = "state: a changed configured controller address moves the AP; an unchanged or first-seen one does not",
+		fn = function()
+			local st = {inform_url = "http://192.0.2.9:8080/inform"}
+			assert_true(state.apply_conf_url(st, "http://192.0.2.1:8080/inform"), "first run: recorded")
+			assert_eq(st.inform_url, "http://192.0.2.9:8080/inform", "first run never moves an adopted AP")
+			assert_false(state.apply_conf_url(st, "http://192.0.2.1:8080/inform"), "unchanged: nothing")
+			assert_eq(st.inform_url, "http://192.0.2.9:8080/inform", "the controller's address stays")
+			assert_true(state.apply_conf_url(st, "http://192.0.2.2:8080/inform"), "changed: applied")
+			assert_eq(st.inform_url, "http://192.0.2.2:8080/inform", "the new configured address")
+			assert_false(state.apply_conf_url(st, nil), "no configuration: nothing")
+			assert_false(state.apply_conf_url(st, "unifi"), "not a URL: nothing")
+			assert_eq(st.inform_url, "http://192.0.2.2:8080/inform", "unchanged by junk")
+		end
+	},
+	{
+		name = "state: reset(url) keeps the given address, reset() the default",
+		fn = function()
+			local saved = state._state_file
+			state._state_file = "/tmp/openuf_test_state_reset.json"
+			local a = state.reset("http://192.0.2.1:8080/inform")
+			local b = state.reset("not a url")
+			local c = state.reset()
+			os.remove(state._state_file)
+			state._state_file = saved
+			assert_eq(a.inform_url, "http://192.0.2.1:8080/inform", "given URL")
+			assert_eq(b.inform_url, state.DEFAULT_INFORM_URL, "junk falls back to the default")
+			assert_eq(c.inform_url, state.DEFAULT_INFORM_URL, "default")
+			assert_eq(a.authkey, state.DEFAULT_KEY, "still a reset")
+		end
+	},
 }

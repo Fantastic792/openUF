@@ -250,6 +250,28 @@ return {
 		end
 	},
 	{
+		name = "syswrapper: reset-inform goes to the configured address, else the one in use, never back to unifi",
+		fn = function()
+			local function run(conf, inuse)
+				reset_state()
+				sw.cmd_set_adopt(inuse, "deadbeefdeadbeefdeadbeefdeadbeef")
+				sw._set_conf_url(function() return conf end)
+				local ok = sw.cmd_reset_inform()
+				sw._set_conf_url(nil)
+				return ok, state.load()
+			end
+			local ok, st = run("http://192.0.2.1:8080/inform", "http://192.0.2.9:8080/inform")
+			assert_true(ok, "reset ok")
+			assert_false(st.adopted, "still forgets the controller")
+			assert_eq(st.authkey, state.DEFAULT_KEY, "key reset")
+			assert_eq(st.inform_url, "http://192.0.2.1:8080/inform", "configured address wins")
+			_, st = run(state.DEFAULT_INFORM_URL, "http://192.0.2.9:8080/inform")
+			assert_eq(st.inform_url, "http://192.0.2.9:8080/inform", "stock config: the address in use")
+			_, st = run(nil, "http://192.0.2.9:8080/inform")
+			assert_eq(st.inform_url, "http://192.0.2.9:8080/inform", "no config: the address in use")
+		end
+	},
+	{
 		name = "syswrapper: a refused or failed save is reported, never printed as success",
 		fn = function()
 			reset_state()
@@ -290,10 +312,10 @@ return {
 				.. '\tstate_file = "/mnt/data/state.json",\n'
 				.. '}\n')
 			f:close()
-			local got = sw._conf_state_file(dir)
+			local got = sw._conf_opt(dir, "state_file")
 			os.remove(dir .. "conf.lua")
 			assert_eq(got, "/mnt/data/state.json", "the live assignment, not the comment")
-			assert_nil(sw._conf_state_file("/tmp/openuf_test_sw_nowhere/"), "nil without a conf.lua")
+			assert_nil(sw._conf_opt("/tmp/openuf_test_sw_nowhere/", "state_file"), "nil without a conf.lua")
 		end
 	},
 	{
