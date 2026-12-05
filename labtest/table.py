@@ -274,14 +274,22 @@ def _put_back(env, row, r, path, old, pushed, before, cut, radios=None):
     _drop_journal(env["conf"])
 
 
-def _baseline(env):
-    """One force_push there and back: the push every row compares against."""
+def _baseline(env, tries=3):
+    """One force_push there and back: the push every row compares against.
+
+    A target that just rebooted (the safety stage's last plug cut, 2026-11-29 and -30) can miss
+    the first push while the controller still lists it as connected: wait for it and push again.
+    """
     path, w = env["ctl"].locate("WlanConf", env["t"].host, env["wlan"])
     base = (push.pushes(env["t"]) or [NO_PUSH])[-1]
     for _ in range(2):
-        env["ctl"].force_push(w["_id"])
-        p = _new_push(env, base)
-        if p is None:
+        for _ in range(tries):
+            env["ctl"].force_push(w["_id"])
+            p = _new_push(env, base)
+            if p is not None:
+                break
+            plug._connected(env["t"], env["ctl"])
+        else:
             raise RuntimeError("table: no push reached openUF at the start")
         _wait_applied(env, p)
         base = p
