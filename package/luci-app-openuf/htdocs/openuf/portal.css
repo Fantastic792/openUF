@@ -32,10 +32,8 @@
 	--radius-s: 8px;
 	--topbar-bg: rgba(255, 255, 255, 0.78);
 
-	--puck-hi: #ffffff;
-	--puck-lo: #e6e9ee;
-	--puck-edge: rgba(15, 23, 42, 0.10);
-	--puck-track: rgba(15, 23, 42, 0.07);
+	--device-line: #2b3342;
+	--led: #2f80ff;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -61,10 +59,7 @@
 		--shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
 		--shadow-2: 0 2px 4px rgba(0, 0, 0, 0.3), 0 16px 40px rgba(0, 0, 0, 0.45);
 		--topbar-bg: rgba(24, 25, 28, 0.72);
-		--puck-hi: #34373d;
-		--puck-lo: #1e2024;
-		--puck-edge: rgba(255, 255, 255, 0.08);
-		--puck-track: rgba(0, 0, 0, 0.35);
+		--device-line: #d5dce8;
 	}
 }
 
@@ -127,18 +122,28 @@ main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
 
 /* ── hero ───────────────────────────────────────────────────────────────── */
 .hero { display: flex; gap: 32px; align-items: center; padding: 32px; }
-.device-art { flex: none; width: 152px; height: 152px; cursor: default; user-select: none; -webkit-user-select: none; }
+.device { flex: none; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+/* height per screen width (the media queries below); the width follows the drawing's shape */
+.device-art { height: 136px; aspect-ratio: 416 / 756; cursor: default; user-select: none; -webkit-user-select: none; }
+@media (max-width: 1024px) { .device-art { height: 120px; } }
 .device-art svg { width: 100%; height: 100%; overflow: visible; }
-.device-art .puck-hi { stop-color: var(--puck-hi); }
-.device-art .puck-lo { stop-color: var(--puck-lo); }
-.device-art .puck-edge { fill: none; stroke: var(--puck-edge); stroke-width: 1; }
-.device-art .shadow { fill: rgba(0, 0, 0, 0.10); filter: blur(3px); }
-.device-art .led-track { fill: none; stroke: var(--puck-track); stroke-width: 6; }
-.device-art .led-ring { fill: none; stroke: var(--text-3); stroke-width: 3; opacity: .55; transition: stroke .5s ease, opacity .5s ease; }
-.state-ok .device-art .led-ring { stroke: #1a7dff; opacity: 1; filter: url(#glow-blue); }
-.state-pending .device-art .led-ring { stroke: #ffffff; opacity: 1; filter: url(#glow-white); animation: breathe 2.6s ease-in-out infinite; }
-.state-bad .device-art .led-ring { stroke: var(--bad); opacity: 1; }
-@keyframes breathe { 50% { opacity: .35; } }
+.device-art .body { fill: none; stroke: var(--device-line); stroke-linejoin: round; }
+.device-art .logo { fill: var(--device-line); }
+.device-art .led-off { fill: none; stroke: var(--device-line); stroke-opacity: .6; stroke-width: 2.5; }
+.device-art .halo-in { stop-color: var(--led); stop-opacity: .35; }
+.device-art .halo-out { stop-color: var(--led); stop-opacity: 0; }
+.device-art .led-glow { fill: none; stroke: var(--led); stroke-width: 5; }
+/* the edge mixes in the outline colour so a white LED still shows on a white card */
+.device-art .led-bar { fill: var(--led); fill: color-mix(in srgb, var(--led) 65%, #fff); stroke: var(--led); stroke: color-mix(in srgb, var(--led) 75%, var(--device-line)); stroke-width: 2; }
+.device-art .led-base { --led: var(--led-base); opacity: 0; transition: opacity .3s ease; }
+.device-art[data-base="on"] .led-base { opacity: 1; }
+.device-art .led-on { opacity: 0; transition: opacity .3s ease; }
+.device-art:not([data-led="off"]) .led-on { opacity: 1; }
+.device-art[data-led="blink"] .led-on { animation: led-blink .5s step-end infinite; }
+.device-art[data-led="activity"] .led-on { animation: led-flicker 1.9s step-end infinite; }
+@keyframes led-blink { 50% { opacity: 0; } }
+@keyframes led-flicker { 12% { opacity: .2; } 17% { opacity: 1; } 43% { opacity: .3; } 48% { opacity: 1; } 71% { opacity: .15; } 75% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .device-art .led-on { animation: none !important; } }
 
 .hero-text { min-width: 0; }
 .hero h1 { margin: 10px 0 6px; font-size: 26px; line-height: 1.2; font-weight: 650; letter-spacing: -0.02em; }
@@ -303,7 +308,7 @@ main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
 	.hero { flex-direction: column; text-align: center; padding: 28px 20px; gap: 18px; }
 	.hero .lead { margin: 0 auto; }
 	.hero-actions { justify-content: center; }
-	.device-art { width: 120px; height: 120px; }
+	.device-art { height: 124px; }
 	.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.row { flex-direction: column; align-items: stretch; gap: 10px; }
 	.row .control .select, .row .control .input { min-width: 0; width: 100%; }
@@ -311,6 +316,7 @@ main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
 }
 /* A phone gets one grouped list, not six stacked cards. */
 @media (max-width: 560px) {
+	.device-art { height: 96px; }
 	.grid {
 		grid-template-columns: minmax(0, 1fr); gap: 0; overflow: hidden;
 		background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-1);

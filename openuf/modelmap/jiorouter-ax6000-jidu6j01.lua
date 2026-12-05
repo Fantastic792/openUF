@@ -151,14 +151,22 @@ dev.conf.net = {
 -- (unclaimed) and blue (led-upgrade). Green is the one no OpenWrt alias
 -- drives, so openUF can own it without fighting procd over the boot indicator.
 --
--- Because it is one physical LED, expect a BLEND rather than a clean green:
--- procd holds red on while the system is running, so openUF turning green on
--- reads as amber, and Locate blinks between amber and red. Cosmetic, and the
--- alternative -- taking red -- costs the boot/failsafe indicator.
+-- Because it is one physical LED, green alone reads as amber: procd holds red
+-- on while the system runs. So this board shows UniFi's status colours
+-- instead (dev.conf.led_colors below), and openUF takes red over only once it
+-- runs, which keeps the boot/failsafe indicator.
 -- ⚠️ Confirm the exact sysfs name with `ls /sys/class/leds` -- gpio-leds
 -- composes it from color+function, which yields "green:status", but a
 -- board-specific `label` in a future DTS revision would change it.
 dev.conf.led = "green:status"
+-- UniFi's status colours (led.show): white is all three parts lit, blue is
+-- blue alone. openUF takes red over from OpenWrt's "running" light once it
+-- runs; boot and failsafe, before openUF starts, still show red. With this
+-- set, Locate and the LED toggle drive these parts, not green alone.
+dev.conf.led_colors = {
+	white = {"red:status", "green:status", "blue:status"},
+	blue  = {"blue:status"},
+}
 
 -- Radio policy: what the controller's "Auto" -- and its blind defaults -- mean
 -- on THIS board. Keyed by openUF's band keys: ng = 2.4GHz, na = 5/6GHz.

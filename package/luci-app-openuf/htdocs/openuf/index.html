@@ -26,27 +26,42 @@
 		<main>
 			<section class="panel" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
 				<div class="hero card">
-					<div class="device-art" id="device-art" aria-hidden="true">
-						<svg viewBox="0 0 120 120">
-							<defs>
-								<radialGradient id="puck" cx="50%" cy="38%" r="65%">
-									<stop offset="0" class="puck-hi"/>
-									<stop offset="1" class="puck-lo"/>
-								</radialGradient>
-								<filter id="glow-white" x="-50%" y="-50%" width="200%" height="200%">
-									<feDropShadow dx="0" dy="0" stdDeviation="1.2" flood-color="#000" flood-opacity=".28"/>
-									<feDropShadow dx="0" dy="0" stdDeviation="3" flood-color="#fff" flood-opacity=".9"/>
-								</filter>
-								<filter id="glow-blue" x="-50%" y="-50%" width="200%" height="200%">
-									<feDropShadow dx="0" dy="0" stdDeviation="3" flood-color="#1a7dff" flood-opacity=".75"/>
-								</filter>
-							</defs>
-							<ellipse cx="60" cy="104" rx="38" ry="5" class="shadow"/>
-							<circle cx="60" cy="58" r="44" fill="url(#puck)" class="puck"/>
-							<circle cx="60" cy="58" r="44" class="puck-edge"/>
-							<circle cx="60" cy="58" r="15" class="led-track"/>
-							<circle cx="60" cy="58" r="15" class="led-ring" id="led-ring"/>
-						</svg>
+					<div class="device">
+						<div class="device-art" id="device-art" data-led="off" role="img" aria-label="Status LED">
+							<!-- U6 In-Wall drawing by KD Puvvadi; colours come from portal.css (theme + the router's real LED) -->
+							<svg viewBox="92 52 416 756">
+								<defs>
+									<filter id="iw-glow" x="-100%" y="-300%" width="300%" height="700%">
+										<feGaussianBlur stdDeviation="6" result="b1"/>
+										<feGaussianBlur stdDeviation="14" in="SourceGraphic" result="b2"/>
+										<feMerge><feMergeNode in="b2"/><feMergeNode in="b1"/><feMergeNode in="SourceGraphic"/></feMerge>
+									</filter>
+								</defs>
+								<g class="body">
+									<path d="M100 60 H500 V752 Q500 800 452 800 H148 Q100 800 100 752 Z" stroke-width="4"/>
+									<path d="M114 74 H486 V750 Q486 786 450 786 H150 Q114 786 114 750 Z" stroke-opacity=".35" stroke-width="2"/>
+									<line x1="114" y1="148" x2="486" y2="148" stroke-opacity=".5" stroke-width="2"/>
+								</g>
+								<!-- openUF mark (the Halo logo): a disc with its ring cut out, so it reads in both themes -->
+								<mask id="iw-mark"><circle cx="300" cy="436" r="46" fill="#fff"/><circle cx="300" cy="436" r="19" fill="none" stroke="#000" stroke-width="8"/></mask>
+								<circle class="logo" cx="300" cy="436" r="46" mask="url(#iw-mark)"/>
+								<rect class="led-off" x="262" y="231" width="76" height="9" rx="4.5"/>
+								<!-- two lit layers: base = the parts lit steadily, on = everything lit in the on-phase;
+								     each holds its own halo so the gradient takes that layer's --led -->
+								<g class="led-base">
+									<radialGradient id="iw-halo-base"><stop offset="0" class="halo-in"/><stop offset="1" class="halo-out"/></radialGradient>
+									<ellipse cx="300" cy="236" rx="110" ry="80" fill="url(#iw-halo-base)"/>
+									<rect class="led-glow" x="262" y="231" width="76" height="9" rx="4.5" filter="url(#iw-glow)"/>
+									<rect class="led-bar" x="262" y="231" width="76" height="9" rx="4.5"/>
+								</g>
+								<g class="led-on">
+									<radialGradient id="iw-halo"><stop offset="0" class="halo-in"/><stop offset="1" class="halo-out"/></radialGradient>
+									<ellipse cx="300" cy="236" rx="110" ry="80" fill="url(#iw-halo)"/>
+									<rect class="led-glow" x="262" y="231" width="76" height="9" rx="4.5" filter="url(#iw-glow)"/>
+									<rect class="led-bar" x="262" y="231" width="76" height="9" rx="4.5"/>
+								</g>
+							</svg>
+						</div>
 					</div>
 					<div class="hero-text">
 						<div class="status-pill" id="status-pill"><span class="dot"></span><span id="status-label">Checking…</span></div>
