@@ -9193,6 +9193,74 @@ return {
 		end
 	},
 	{
+		-- Router A, 2026-12-06: its controller out of reach, ntpd stuck since
+		-- boot, the clock 5 days off for 15 h and every HTTPS download failing.
+		-- No answer means no controller clock to compare with, so openUF
+		-- restarts ntpd on the same back-off until an answer agrees.
+		name = "inform packet: no controller answer and an unconfirmed clock restarts ntpd, after boot, backing off",
+		fn = function()
+			local orig = {read = inform._read_file, touch = inform._touch,
+				run = inform._run_cmd, stderr = io.stderr, time = inform._time}
+			local up, cmds, said, files = 30, {}, {}, {}
+			inform._read_file = function(p)
+				if p == "/proc/uptime" then return up .. ".42 200.00\n" end
+				return files[p]
+			end
+			inform._touch = function(p) files[p] = "" end
+			inform._run_cmd = function(c) cmds[#cmds + 1] = c; return "" end
+			io.stderr = {write = function(_, s) said[#said + 1] = s end}
+			local now = 1791664111
+			inform._time = function() return now end
+			inform._clock_ok, inform._ntp_kick_at, inform._ntp_kicks = false, nil, 0
+			local ok, err = pcall(function()
+				inform._note_no_answer()
+				assert_eq(#cmds, 0, "ntpd gets NTP_KICK_INTERVAL from boot first")
+				up = inform.NTP_KICK_INTERVAL
+				inform._note_no_answer()
+				assert_eq(#cmds, 1, "then restarted")
+				assert_contains(cmds[1], "sysntpd restart", "through sysntpd")
+				assert_contains(said[#said], "no answer from the controller", "says why")
+				inform._note_no_answer()
+				assert_eq(#cmds, 1, "rate-limited")
+				up = up + inform.NTP_KICK_INTERVAL
+				inform._note_no_answer()
+				assert_eq(#cmds, 2, "again after the interval")
+				up = up + inform.NTP_KICK_INTERVAL
+				inform._note_no_answer()
+				assert_eq(#cmds, 2, "backing off: twice the interval now")
+				-- An answer that agrees confirms the clock: no more restarts.
+				inform._note_server_time({server_time_in_utc = tostring(now * 1000)})
+				up = up + inform.NTP_KICK_MAX
+				inform._note_no_answer()
+				assert_eq(#cmds, 2, "a confirmed clock is left alone")
+			end)
+			inform._read_file, inform._touch, inform._run_cmd, io.stderr, inform._time =
+				orig.read, orig.touch, orig.run, orig.stderr, orig.time
+			inform._clock_ok, inform._ntp_kick_at, inform._ntp_kicks = false, nil, 0
+			if not ok then error(err, 0) end
+		end
+	},
+	{
+		name = "inform: _tick notes an inform with no answer (connect failure and 404) for the clock",
+		fn = function()
+			with_tick_env(function()
+				local orig = inform._note_no_answer
+				local n = 0
+				inform._note_no_answer = function() n = n + 1 end
+				local ok, err = pcall(function()
+					inform._http_post = function() return nil, "connect failed: timeout" end
+					with_stderr(function() inform._tick(sample_state(), nil, nil, fresh_ctx()) end)
+					assert_eq(n, 1, "connect failure noted")
+					inform._http_post = function() return nil, "HTTP 404" end
+					with_stderr(function() inform._tick(sample_state({adopted = false}), nil, nil, fresh_ctx()) end)
+					assert_eq(n, 2, "pending adoption noted too")
+				end)
+				inform._note_no_answer = orig
+				if not ok then error(err, 0) end
+			end)
+		end
+	},
+	{
 		name = "inform packet: handle_response notes the controller's clock",
 		fn = function()
 			local orig = inform._note_server_time

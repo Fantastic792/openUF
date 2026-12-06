@@ -1184,6 +1184,7 @@ function M._tick(st, cfg, ufhw, ctx)
 		if not ok_sv then io.stderr:write("inform: switch VLAN rollback: " .. tostring(err_sv) .. "\n") end
 	end
 	if not body then
+		pcall(M._note_no_answer)
 		if dump_tx then M._debug_append(cfg, "ERR", tostring(err)) end
 		pcall(M._write_status, st, {last_fail = M._time(), last_fail_msg = tostring(err)})
 		-- A controller answers HTTP 404 to every inform from a device it has
