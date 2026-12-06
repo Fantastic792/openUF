@@ -392,6 +392,10 @@ than a few hours. The upstream projects' results for some of these are
 - **"Open UniFi Network" opens port 8443 on a UniFi OS controller**, because that is the link
   UniFi OS sends. 1.0.9 adds a second button, **UniFi OS (port 443)**, beside it whenever the
   link is on 8443. Not yet checked on a router; until then open `https://<controller address>/`.
+- **Services → openUF → Overview shows the wrong LED status.** Its "Status LED" row prints
+  only the name of the LED in the hardware profile (for example `green:status`), not what the
+  LED is doing, so it can say green while the LED is red, blinking or off. The openUF device
+  page reads the LED live and shows its real colour and state: trust that one.
 
 **New in 1.0.9** ([release notes](docs/release-notes/1.0.9.md)):
 
