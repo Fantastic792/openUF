@@ -403,4 +403,82 @@ return {
 			assert_false(led.locate_active(nil), "no LED configured -> false, not a crash")
 		end
 	},
+	{
+		name = "led: look follows UniFi's status table (help.ui.com 204910134)",
+		fn = function()
+			-- steady white = ready for adoption, steady blue = adopted,
+			-- blue flashing off every 5 s = lost connection, rapid blue = Locate.
+			assert_eq(led.look({adopted = false}, {}), "white", "not adopted")
+			assert_eq(led.look({adopted = true}, {last_ok = 20, last_fail = 10}), "blue", "adopted, last inform ok")
+			assert_eq(led.look({adopted = true}, {}), "blue", "adopted, no inform yet")
+			assert_eq(led.look({adopted = true}, {last_ok = 10, last_fail = 20}), "blue_lost", "last inform failed")
+			assert_eq(led.look({adopted = false}, {last_ok = 0, last_fail = 20}), "white",
+				"not adopted: the controller's 404 is not a lost connection")
+			assert_eq(led.look({adopted = true, locating = true}, {}), "locate", "Locate")
+			assert_eq(led.look({adopted = true, led_enabled = false}, {}), "off", "the controller's LED off")
+			assert_eq(led.look({adopted = true, led_enabled = false, locating = true}, {}), "locate",
+				"Locate blinks even with the LED off, as it did before")
+			assert_eq(led.look(nil, nil), "white", "no state yet")
+		end
+	},
+	{
+		name = "led: show lights the look's colour parts and darkens the rest",
+		fn = function()
+			local colors = {white = {"red:status", "green:status", "blue:status"}, blue = {"blue:status"}}
+			local function shown(look)
+				local out
+				led._shown = nil
+				with_capture(function(writes)
+					assert_true(led.show(colors, look), look .. " shown")
+					local t = {}
+					for _, w in ipairs(writes) do
+						t[#t + 1] = w.path:match("([^/]+/[^/]+)$") .. "=" .. w.contents
+					end
+					out = table.concat(t, " ")
+				end, nil, "1")
+				return out
+			end
+			assert_eq(shown("white"), "blue:status/trigger=none blue:status/brightness=1 "
+				.. "green:status/trigger=none green:status/brightness=1 red:status/trigger=none red:status/brightness=1")
+			assert_eq(shown("blue"), "blue:status/trigger=none blue:status/brightness=1 "
+				.. "green:status/trigger=none green:status/brightness=0 red:status/trigger=none red:status/brightness=0")
+			assert_eq(shown("locate"), "blue:status/trigger=timer blue:status/delay_on=250 blue:status/delay_off=250 "
+				.. "green:status/trigger=none green:status/brightness=0 red:status/trigger=none red:status/brightness=0")
+			assert_eq(shown("blue_lost"), "blue:status/trigger=timer blue:status/delay_on=4800 blue:status/delay_off=200 "
+				.. "green:status/trigger=none green:status/brightness=0 red:status/trigger=none red:status/brightness=0")
+			assert_eq(shown("off"), "blue:status/trigger=none blue:status/brightness=0 "
+				.. "green:status/trigger=none green:status/brightness=0 red:status/trigger=none red:status/brightness=0")
+			led._shown = nil
+		end
+	},
+	{
+		name = "led: show writes nothing while the look stays the same",
+		fn = function()
+			-- Every heartbeat asks; rewriting a timer trigger restarts the blink.
+			local colors = {white = {"red:status", "green:status", "blue:status"}, blue = {"blue:status"}}
+			led._shown = nil
+			with_capture(function(writes)
+				led.show(colors, "blue_lost")
+				local n = #writes
+				assert_true(led.show(colors, "blue_lost"), "same look")
+				assert_eq(#writes, n, "no second write")
+				led.show(colors, "blue")
+				assert_true(#writes > n, "a new look is written")
+			end, nil, "1")
+			led._shown = nil
+		end
+	},
+	{
+		name = "led: show refuses a missing or broken colour table and an unknown look",
+		fn = function()
+			led._shown = nil
+			with_capture(function(writes)
+				assert_false(led.show(nil, "blue"), "no table")
+				assert_false(led.show({blue = "blue:status"}, "blue"), "a part list must be a list")
+				assert_false(led.show({blue = {"blue:status"}}, "purple"), "unknown look")
+				assert_eq(#writes, 0, "nothing written")
+			end)
+			led._shown = nil
+		end
+	},
 }

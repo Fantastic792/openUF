@@ -13,7 +13,9 @@
 
 <p align="center">
   <a href="https://github.com/Fantastic792/openUF/actions/workflows/test.yml"><img src="https://github.com/Fantastic792/openUF/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
-  <a href="https://github.com/Fantastic792/openUF/releases"><img src="https://img.shields.io/github/v/release/Fantastic792/openUF?include_prereleases&label=release" alt="Release"></a>
+  <a href="https://github.com/Fantastic792/openUF/releases/latest"><img src="https://img.shields.io/github/v/release/Fantastic792/openUF?label=stable&color=brightgreen" alt="Stable release"></a>
+  <a href="https://github.com/Fantastic792/openUF/releases"><img src="https://img.shields.io/github/v/release/Fantastic792/openUF?include_prereleases&filter=%21%2Aalpha%2A&label=beta&color=orange" alt="Beta channel"></a>
+  <a href="https://github.com/Fantastic792/openUF/releases"><img src="https://img.shields.io/github/v/release/Fantastic792/openUF?include_prereleases&label=alpha&color=red" alt="Alpha channel"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg" alt="License: GPL-3.0-or-later"></a>
   <a href="https://www.lua.org/"><img src="https://img.shields.io/badge/Lua-5.1-blue.svg" alt="Lua 5.1"></a>
 </p>
@@ -30,7 +32,7 @@
 
 ---
 
-**Status: beta.** openUF runs every day on two routers here and passes 1,588 unit tests and
+**Status: beta.** openUF runs every day on two routers here and passes 1,636 unit tests and
 an automated two-AP lab suite. It is still young: read [Known issues](#known-issues) before
 you put it in front of people who depend on the WiFi. Not affiliated with Ubiquiti.
 
@@ -57,7 +59,9 @@ what came from each.
 
 ## See it
 
-The device's own page, before and after the controller adopts it:
+The device's own page, before and after the controller adopts it. The picture's LED follows the
+router's real status LED, which on a JioRouter AX6000 shows UniFi's colours: white while it
+waits for adoption, blue once adopted. (Addresses in these screenshots are examples.)
 
 | Waiting to be adopted | Managed by UniFi Network |
 |:---:|:---:|
@@ -69,9 +73,9 @@ In UniFi Network it shows up as a U6 In-Wall and adopts with one click:
 
 The few settings that stay on the device, behind the root password:
 
-| Controller and hardware profile | Wireless, this page, service |
+| Controller, hardware profile, wireless | Updates, this page, service |
 |:---:|:---:|
-| ![Local Settings: inform URL, adoption state, hardware profile and the identity presented](screenshots/device-page-local-settings-top.png) | ![Local Settings: wireless options, the page switch, restarts](screenshots/device-page-local-settings-bottom.png) |
+| ![Local Settings: inform URL, adoption state, hardware profile, the identity presented and the wireless options](screenshots/device-page-local-settings-top.png) | ![Local Settings: release channel and update check, the page switch, restarts](screenshots/device-page-local-settings-bottom.png) |
 
 ## Features
 
@@ -86,6 +90,14 @@ here (some have upstream's own results, [see below](#inherited-results-not-verif
 - ✅ A device page instead of LuCI's login, with LuCI one step away (*Open LuCI* in Local
   Settings), a dashboard, the Halo
   theme, and a Setup page that turns a new router into an AP
+- ✅ The device page shows a U6 In-Wall with the router's real status LED: its lit colours
+  mixed, steady, blinking for Locate or flickering with traffic (checked on one JioRouter;
+  drawing by KD Puvvadi)
+- 🧪 UniFi's status colours on a JioRouter AX6000's LED: white until adopted, blue when
+  adopted, blue blinking off every 5 s when the controller cannot be reached, rapid blue
+  blinking for Locate (alpha; not verified on the router yet)
+- 🧪 Release channels (stable, beta, alpha) and "update available" on the device page;
+  ⚪ *Install update…* from the page (needs a newer release to test)
 
 **WiFi from the controller**
 - ✅ WPA2, WPA3 (SAE) and Enhanced Open (OWE); private pre-shared keys, each on its own VLAN
@@ -198,20 +210,33 @@ apk update && apk add openuf luci-app-openuf
 Later releases: `apk update && apk upgrade`. If `apk update` says `WARNING: updating and
 opening ...openuf...: UNTRUSTED signature`, the key is not in `/etc/apk/keys/`.
 
-**Stable or beta.** The feed comes in two channels: stable (final releases, the default)
-and beta (betas too). Switch on the device page (**Local Settings → Updates → Release
-channel**) or with `openuf channel beta` / `openuf channel stable`. The device page shows
+**Stable, beta or alpha.** The feed comes in three channels: stable (final releases, the
+default), beta (betas too) and alpha (feature test builds as well: for testers, and they may
+break things). The badges at the top of this page show the newest build on each
+channel; every release updates them. Switch on the device page (**Local Settings → Updates → Release channel**) or
+with `openuf channel stable`, `openuf channel beta` or `openuf channel alpha`. The device page shows
 "update available" under Uptime once a newer openUF is offered; it checks once a day, or now
 with **Check for updates** (`openuf check-update`). **Install update…** on the Overview shows that
 release's notes and asks before installing (`openuf install-update`: openUF's own packages
-only, in the background, logged to `/tmp/openuf-update.log`). Going back to stable keeps an installed
-beta until a newer stable release comes out.
+only, in the background, logged to `/tmp/openuf-update.log`). Going back to a quieter channel keeps the
+installed build until a newer one comes out there (apk does not downgrade by itself). To go back
+at once, switch the channel, run `apk update`, then install the build that feed has now by name:
+`apk search openuf` shows it (each feed keeps only its newest build), for example
+`apk add openuf=1.0.9_beta7-r1 luci-app-openuf=1.0.9_beta7-r1`.
 
 **On 1.0.9 beta 6 or older and want betas?** Those versions have no channel switch yet, so
 move the router to the beta feed once over SSH, then upgrade:
 
 ```sh
 sed -i 's|/openUF/apk/packages.adb|/openUF/apk-beta/packages.adb|' /etc/apk/repositories.d/*.list
+apk update && apk upgrade
+```
+
+**Testing an alpha on 1.0.9 beta 7 or older?** Those versions have no alpha choice yet, so
+move the router to the alpha feed once over SSH, then upgrade. The alpha brings the choice with it:
+
+```sh
+sed -i -E 's#/openUF/apk(-beta)?/packages.adb#/openUF/apk-alpha/packages.adb#' /etc/apk/repositories.d/*.list
 apk update && apk upgrade
 ```
 
@@ -225,6 +250,8 @@ one (the feed's index is), so apk refuses them with `UNTRUSTED signature`. Use t
    `https://raw.githubusercontent.com/Fantastic792/openUF/main/keys/openuf-feed.pem` and add it.
 2. **System → Software → Configure apk**: add this line to `customfeeds.list` and save:
    `https://fantastic792.github.io/openUF/apk/packages.adb`
+   Make sure the line does not start with `#`: apk skips a line that does, and openUF never
+   shows up in the package list.
 3. **Update lists...**, then install `luci-app-openuf` (it brings `openuf` and everything
    it needs) and, for the Halo look, `luci-theme-halo`.
 4. If the install warns that the web server and its modules do not match, open the
@@ -267,6 +294,10 @@ meet it.
   below it and refuses it on that radio until it is 3 dB above.
 - **Load balance** has no switch in Network 10.6's UI. It can be set through the
   controller's API on the device's `radio_table` (`loadbalance_enabled`, `maxsta`).
+- **Channel width.** Some boards raise the controller's width to their own minimum (the
+  JioRouter boards turn 40 MHz into 80 MHz). To run exactly the width the controller sends,
+  so Channel AI's plan goes on the air as planned: openUF > Settings > Features > *Use the
+  controller's channel width* (off by default).
 - **Multicast Suppression** (the old multicast and broadcast blocker): *Aggressive* blocks
   group traffic toward clients except ARP, neighbour discovery and DHCP, and except
   senders on its allow-list; *Conservative* only rate-limits it (100 packets/s, openUF's own
@@ -306,7 +337,7 @@ meet it.
 Only what this project has tested itself is marked tested. Lab VMs have simulated radios, no
 switch chip and no PoE, so a lab pass is not a hardware pass.
 
-**Unit tests:** 1,588 pure-Lua tests run on every push (see the badge), with the packaging
+**Unit tests:** 1,636 pure-Lua tests run on every push (see the badge), with the packaging
 tests, an end-to-end adoption simulation and the field-report checks.
 
 **VM lab:** three OpenWrt 25.12 VMs on a simulated WiFi medium and a UniFi Network 10.6.106
@@ -352,10 +383,28 @@ than a few hours. The upstream projects' results for some of these are
 
 ## Known issues
 
+**Open in 1.0.9:**
+
+- **The guest portal's helper (port 8820) answers on every address of the AP**, not only on
+  the guest network. A fix needs a guest-portal test on a router first.
+- **One report: an iPhone that roamed between an openUF AP and a stock U6+ within a second got
+  no address** until the gateway was restarted. Not reproduced; the cause is not known.
+- **"Open UniFi Network" opens port 8443 on a UniFi OS controller**, because that is the link
+  UniFi OS sends. 1.0.9 adds a second button, **UniFi OS (port 443)**, beside it whenever the
+  link is on 8443. Not yet checked on a router; until then open `https://<controller address>/`.
+
 **New in 1.0.9** ([release notes](docs/release-notes/1.0.9.md)):
 
 Confirmed:
 
+- **Forget controller kept the AP away from its controller.** It went back to
+  `http://unifi:8080/inform`, so where the name `unifi` does not resolve the AP never came back
+  for adoption. It now keeps the address set under Local Settings, or else the one it was
+  using. The Forget dialog now says to remove the AP in UniFi Network first.
+- **The Controller address under Local Settings did nothing** once the AP had started once.
+  Changing it (Local Settings, LuCI Settings, or `uci set openuf.main.inform_url` and a
+  restart) now points the AP there. An address you set before this release is only noted:
+  save it again to use it.
 - **[Install and update guide](INSTALL-GUIDE.md)** for people new to OpenWrt and SSH, from a
   factory reset to an adopted AP and on to the next update. Every step done on two JIDU6401s
   (one from LuCI, one over SSH), including 1.0.7 → 1.0.8 updates.
@@ -408,6 +457,18 @@ Experimental, needs testing on the device:
 - **The TP-Link TL-WDR3500 v1 now shows as a UAP-Pro** (WiFi 4 on both bands, like its radios)
   instead of a U6 In-Wall. Same note: proven in the VM lab only; forget and adopt it again after
   upgrading.
+- **The Halo theme shows openUF's version** at the bottom of every LuCI page, and **wide tables
+  scroll inside their own box** instead of running past the page on a laptop or tablet
+  (contributed by KD Puvvadi). Checked in the VM lab only.
+- **The device page shows a U6 In-Wall with the router's real status LED** as it looks: every
+  colour part of the LED, mixed (a JioRouter's red, green and blue together show white), and
+  whether it is on, off, blinking (Locate) or flickering with traffic, in light and dark mode.
+  Drawing by KD Puvvadi. Checked against the real LED on one JioRouter.
+- **UniFi's status colours on the JioRouter AX6000's LED** (alpha 3): white until adopted,
+  blue when adopted, blue blinking off every 5 s when the controller cannot be reached, rapid
+  blue blinking for Locate, off with the controller's LED switch. openUF takes the LED's red
+  over from OpenWrt's "running" light once it runs; boot and failsafe still show red. Proven
+  in the unit tests only, not verified on the router.
 
 **Fixed in 1.0.8** ([release notes](docs/release-notes/1.0.8.md)):
 
@@ -466,6 +527,8 @@ Experimental, needs testing on the device:
   new roaming neighbour. In the lab the controller accepted the cleared version and sent
   nothing, so those changes wait for the next change made in the controller; any edit
   there applies them.
+- **On a phone, System > Software in the Halo theme moves about 22 pixels sideways.** Seen in
+  the lab before and after the table fix above; the cause is not found yet.
 - The file-by-file audit is about a third of the way through the core files. Findings are
   fixed or listed here before a release.
 
@@ -599,6 +662,8 @@ UniFi APs uses
 The protocol groundwork came from [amd989/unifi-gateway](https://github.com/amd989/unifi-gateway),
 [jeffreykog/unifi-inform-protocol](https://github.com/jeffreykog/unifi-inform-protocol) and
 [fxkr/unifi-protocol-reverse-engineering](https://github.com/fxkr/unifi-protocol-reverse-engineering).
+[KD Puvvadi](https://github.com/kdpuvvadi) drew the U6 In-Wall on the device page and added
+openUF's version to the Halo footer and the table fixes.
 Built on [OpenWrt](https://openwrt.org/) and [LuCI](https://github.com/openwrt/luci).
 
 **[CREDITS.md](CREDITS.md)** has the details: what came from each project (with commits),
@@ -637,7 +702,7 @@ JIDU6J11, Linksys WRT3200ACM and OpenWrt One board profiles are ported here (not
 | Mesh failover time | Checked once per report, after two failed ones: 39 s to 98 s | The cable is read every second; the station comes up 10 to 16 s after it goes |
 | Mesh failback (DSA) | A device that crossed the wireless link could stay unreachable from other ports until a reboot | The switch entries left behind are rewritten |
 | Mesh child's SSIDs after a WiFi reload | The AP on the station's radio could stay up but silent until a reboot | Its beacon is restarted after two silent heartbeats |
-| Clock after a reboot | A clock wrong at boot could stay wrong for hours, and fast roaming then failed | Time sync is restarted when the controller's clock disagrees by more than a minute |
+| Clock after a reboot | A clock wrong at boot could stay wrong for hours, and fast roaming then failed | Time sync is restarted when the controller's clock disagrees by more than a minute, and also while the controller does not answer and has not yet confirmed the clock since boot (first after 5 minutes, then less and less often, at most hourly); the router's own time servers stay behind the controller's as a fallback |
 | Uplink Connectivity Monitor | — | New |
 | Guest portal | — | New, from [jonasevcik/openUF](https://github.com/jonasevcik/openUF): redirect, authorize, per-guest limits, offline mode, disconnect when authorization ends |
 | AP name in the beacon | The toggle had no effect | The name is in the beacon |
@@ -673,6 +738,9 @@ JIDU6J11, Linksys WRT3200ACM and OpenWrt One board profiles are ported here (not
 | Model shown per board | Every board showed as a U6 In-Wall | Older WiFi 5 boards show as a UAP-IW-HD and the WiFi 4 TL-WDR3500 as a UAP-Pro, to match their radios; proven in the VM lab only |
 | Static IP | Could land on a bridge port and cut the AP off; one that failed was retried at every start | Goes on the bridge, and is remembered only once applied |
 | LuCI | — | A Setup page for a new router |
+| Device page picture | A round ceiling-AP icon | A U6 In-Wall drawing by KD Puvvadi whose LED follows the router's real status LED, its colours mixed as on the device; checked on one JioRouter |
+| Updates | `apk upgrade` by hand, and every router on the feed was offered betas | Stable, beta and alpha channels; the device page says when an update is out and installs openUF's own packages after asking |
+| LuCI footer and tables | No version shown; wide tables ran past the page | The Halo footer shows openUF's version, and wide tables scroll in their own box (pull request #1 by KD Puvvadi) |
 | Tools | — | `tools/selfcheck.sh`, `tools/verify.py` (UniFi OS consoles and the self-hosted Network application), field reports with `tools/field_report.py`, and the VM lab suite in `labtest/`: before each release it checks that a test cannot lock out an AP, pushes more than 100 controller settings one by one and puts each back, installs and removes openUF cleanly, then runs one-AP and two-AP checks (clients, VLANs, guest, roaming, mesh). The lab's WiFi is simulated, so hardware results are listed apart |
 
 ## Inherited results, not verified here

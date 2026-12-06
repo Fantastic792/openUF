@@ -28,6 +28,12 @@ assistant (Claude, by Anthropic), and reviewed, tested and committed by the main
 | [d-malinowski/unifi-openwrt-roaming](https://github.com/d-malinowski/unifi-openwrt-roaming) | GPL-3.0-or-later | The `rrb-unifi` translator that lets openUF APs fast-roam with genuine UniFi APs. Not part of this repository: `setup.sh` installs it at a pinned release (v1.5). `tests/fixtures/rrb-unifi/` keeps a copy of its plugin for the compatibility test. |
 | luci-theme-bootstrap ([openwrt/luci](https://github.com/openwrt/luci)), Nut & Bolt / Twitter, Inc. | Apache-2.0 | The Halo theme's widget mechanics follow it, as `package/luci-theme-halo` says. |
 
+## People who sent work to this repository
+
+| Who | What |
+|---|---|
+| [KD Puvvadi](https://github.com/kdpuvvadi) | The U6 In-Wall drawing on the device page: four SVGs (light and dark, LED on and off), made into one drawing whose LED follows the router's real status LED (`017eb1a`). Pull request #1 (merged as `299c875`): openUF's version in the Halo theme's footer (`75f5c4c`) and LuCI tables that stay inside their box (`5c47414`). |
+
 ## Read for reference, no code taken
 
 | Project | What we used it for |

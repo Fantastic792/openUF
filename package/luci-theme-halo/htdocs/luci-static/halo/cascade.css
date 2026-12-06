@@ -514,6 +514,7 @@ body.halo-nav-open .halo-subnav {
 /* the page column */
 .halo-main {
 	margin-left: var(--side-w);
+	min-width: 0;
 	min-height: 100vh;
 	display: flex;
 	flex-direction: column;
@@ -680,6 +681,7 @@ a.halo-crumb:hover { color: var(--text); }
 #maincontent {
 	flex: 1;
 	width: 100%;
+	min-width: 0;
 	max-width: calc(var(--content-max) + 56px);
 	margin: 0 auto;
 	padding: 24px 28px 40px;
@@ -1838,22 +1840,39 @@ div.right { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px;
 }
 :is(.cbi-section, .cbi-value) .table .tr > :is(.th, .td):first-child { padding-left: var(--card-px); }
 :is(.cbi-section, .cbi-value) .table .tr > :is(.th, .td):last-child { padding-right: var(--card-px); }
-.cbi-section > .table:last-child, .cbi-section > div:last-child > .table:last-child { margin-bottom: calc(-1 * var(--card-py) + 2px); }
-/* a nested table section scrolls its own table: it takes the bleed itself,
- * so the table's edges stay inside its scroll box */
-.cbi-section .cbi-section.cbi-tblsection {
+.cbi-section > .table:last-child { margin-bottom: calc(-1 * var(--card-py) + 2px); }
+/* a nested table section or table wrapper div scrolls its own table: it takes
+ * the bleed itself, so the table's edges stay inside its scroll box */
+.cbi-section .cbi-section.cbi-tblsection,
+.cbi-section > div:has(> .table),
+.cbi-section > div > div:has(> .table) {
 	margin-left: calc(-1 * var(--card-px));
 	margin-right: calc(-1 * var(--card-px));
 	padding-left: var(--card-px);
 	padding-right: var(--card-px);
+	overflow-x: auto;
+}
+.cbi-section > div:last-child:has(> .table:last-child),
+.cbi-section > div:last-child > div:last-child:has(> .table:last-child) {
+	margin-bottom: calc(-1 * var(--card-py) + 2px);
+}
+.cbi-section > div:last-child > .table:last-child,
+.cbi-section > div:last-child > div:last-child > .table:last-child {
+	margin-bottom: 0;
 }
 /* wide tables scroll inside their card, never the page */
-.cbi-tblsection, .cbi-section:has(> .cbi-tblsection) { overflow-x: auto; }
-.cbi-section:has(.cbi-dropdown[open]), .cbi-tblsection:has(.cbi-dropdown[open]) { overflow: visible; }
-:is(.cbi-section, .cbi-tblsection):has(.cbi-tooltip-container:is(:hover, :focus-within)) { overflow: visible; }
+.cbi-tblsection, .cbi-section:has(> .cbi-tblsection), .cbi-section:has(> .table) { overflow-x: auto; }
+.cbi-section:has(.cbi-dropdown[open]),
+.cbi-tblsection:has(.cbi-dropdown[open]),
+.cbi-section > div:has(> .table):has(.cbi-dropdown[open]),
+.cbi-section > div > div:has(> .table):has(.cbi-dropdown[open]) { overflow: visible; }
+:is(.cbi-section, .cbi-tblsection, .cbi-section > div:has(> .table), .cbi-section > div > div:has(> .table)):has(.cbi-tooltip-container:is(:hover, :focus-within)) { overflow: visible; }
 
 /* free-standing tables (no section around them) become a card */
-#view > .table, #view > div > .table, .cbi-map > .table, #view > div > div > [data-tab-title]:not(.cbi-section) > .table {
+#view > .table,
+#view > div:not(.cbi-section):not(.cbi-tblsection) > .table,
+.cbi-map:not(.cbi-section) > .table,
+#view > div > div > [data-tab-title]:not(.cbi-section):not(.cbi-tblsection) > .table {
 	margin: 0 0 16px;
 	background: var(--surface);
 	border: 1px solid var(--line);
@@ -1861,8 +1880,8 @@ div.right { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px;
 	box-shadow: var(--shadow-1);
 	overflow: clip;
 }
-:is(#view, #view > div, .cbi-map, [data-tab-title]:not(.cbi-section)) > .table .tr > :is(.th, .td):first-child { padding-left: var(--card-px); }
-:is(#view, #view > div, .cbi-map, [data-tab-title]:not(.cbi-section)) > .table .tr > :is(.th, .td):last-child { padding-right: var(--card-px); }
+:is(#view, #view > div:not(.cbi-section):not(.cbi-tblsection), .cbi-map:not(.cbi-section), [data-tab-title]:not(.cbi-section):not(.cbi-tblsection)) > .table .tr > :is(.th, .td):first-child { padding-left: var(--card-px); }
+:is(#view, #view > div:not(.cbi-section):not(.cbi-tblsection), .cbi-map:not(.cbi-section), [data-tab-title]:not(.cbi-section):not(.cbi-tblsection)) > .table .tr > :is(.th, .td):last-child { padding-right: var(--card-px); }
 
 /* cells: numbers and addresses never break; a rate pair stacks */
 .td:not(.cbi-value-field)[data-title*="MAC" i], .td:not(.cbi-value-field)[data-title*="address" i], .td:not(.cbi-value-field)[data-title*="IPv" i],
@@ -1983,6 +2002,16 @@ input.cbi-section-filter { max-width: 100%; height: 30px; min-height: 30px; font
 
 [data-tab-title] { height: 0; opacity: 0; overflow: hidden; }
 [data-tab-active="true"] { height: auto; opacity: 1; overflow: visible; transition: opacity .2s ease-in; }
+[data-tab-active="true"]:not(.cbi-section):has(> .table, > div:not(.cbi-section) > .table) {
+	min-width: 0;
+	max-width: 100%;
+	margin: 0 -2px;
+	padding: 0 2px;
+	overflow-x: auto;
+}
+[data-tab-active="true"]:not(.cbi-section):has(> .table, > div:not(.cbi-section) > .table):has(.cbi-dropdown[open], .cbi-tooltip-container:is(:hover, :focus-within)) {
+	overflow: visible;
+}
 
 /* ── 7. alerts, labels, badges, boxes, meters ───────────────────────────── */
 
@@ -2483,9 +2512,11 @@ select[id^="widget.cbid.firewall."] > option { color: var(--text); font-weight: 
 .table:has(.diag-action) .tr > .td { width: 33.33%; vertical-align: top; }
 .table:has(.diag-action) .td > input { max-width: none; }
 
-/* System -> Software: the control row lines up with the page */
+/* System -> Software / Package Manager: the control row lines up and long package/version strings wrap */
 #view > .controls { column-gap: 12px; }
 #view > .controls > * { padding-left: 0; padding-right: 0; }
+body[data-page="admin-system-package-manager"] .controls { max-width: 100%; }
+body[data-page="admin-system-package-manager"] .table .td { overflow-wrap: anywhere; }
 
 #syslog, textarea#syslog {
 	width: 100%;
@@ -2880,7 +2911,12 @@ body.halo-login-page {
 @media (max-width: 720px) {
 	#view > .cbi-map > h2:first-child, #maincontent > h2, #view > h2, .cbi-map > h2 { font-size: 19px; }
 	.cbi-section, .cbi-section-error, #view > .cbi-tblsection { overflow-x: visible; }
-	.cbi-tblsection, .cbi-section:has(> .cbi-tblsection) { overflow-x: visible; }
+	.cbi-tblsection,
+	.cbi-section:has(> .cbi-tblsection),
+	.cbi-section:has(> .table),
+	.cbi-section > div:has(> .table),
+	.cbi-section > div > div:has(> .table),
+	[data-tab-active="true"]:not(.cbi-section):has(> .table, > div:not(.cbi-section) > .table) { overflow-x: visible; }
 	.halo-meter-rows { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 	.halo-meter-row { grid-template-areas: "label" "bar" "val"; row-gap: 6px; }
 	.halo-meter-row > .halo-meter-val { text-align: left; white-space: normal; }
@@ -2923,6 +2959,8 @@ body.halo-login-page {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: flex-end;
+		min-width: 0;
+		max-width: 100%;
 		padding: 8px 0;
 		border-bottom: 1px solid var(--line);
 	}
@@ -2931,6 +2969,8 @@ body.halo-login-page {
 		display: inline-block;
 		flex: 1 1 50%;
 		align-self: flex-start;
+		min-width: 0;
+		max-width: 100%;
 		height: auto;
 		padding: 4px var(--card-px);
 		border: 0 !important;
@@ -2988,6 +3028,7 @@ body.halo-login-page {
 	[data-page="admin-status-overview"] .td[width="33%"] { flex-basis: 33%; }
 	#cbi-network-switch_vlan .th, #cbi-network-switch_vlan .td { flex-basis: 12%; }
 	#cbi-network-switch_vlan .td.cbi-section-actions > * { width: auto; display: block; }
+	.assoclist .td:nth-of-type(3), .assoclist .td:nth-of-type(5) { width: auto; }
 	#wifi_assoclist_table .td, [data-page="admin-status-processes"] .td { flex-basis: 50% !important; }
 	[data-page="admin-status-processes"] .td[data-widget="button"] { flex-basis: 33% !important; }
 	[data-page="admin-status-processes"] .td[data-name="PID"], [data-page="admin-status-processes"] .td[data-name="USER"] { flex-basis: 25% !important; }

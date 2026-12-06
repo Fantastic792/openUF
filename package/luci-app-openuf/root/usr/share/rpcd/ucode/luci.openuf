@@ -122,9 +122,66 @@ function update_info() {
 	for (let l in split(out ?? '', '\n')) {
 		const m = match(l, /^openuf-([0-9][^[:space:]]*)-r[0-9]+[[:space:]]/);
 		if (m) upd_cache.update = m[1];
-		else if (l == 'stable' || l == 'beta') upd_cache.channel = l;
+		else if (l == 'stable' || l == 'beta' || l == 'alpha') upd_cache.channel = l;
 	}
 	return upd_cache;
+}
+
+// The status LED as it looks right now (anyone in the room can see it anyway).
+// One physical LED is often several colour parts ("red:status", "green:status")
+// and OpenWrt may hold another part on than openUF drives (JIDU6J01: red is its
+// "running" light), so read every part of the profile LED's name and report
+// `on` = colours lit in the on-phase, `base` = colours lit steadily. Colour
+// comes from the kernel's "device:colour:function" name, state from the trigger
+// brackets: Locate is "timer", netdev/phy triggers flicker.
+// No LED in the profile, or none at that path: null.
+const LED_COLORS = [ 'white', 'red', 'green', 'blue', 'amber', 'violet', 'yellow', 'orange', 'purple', 'pink', 'cyan', 'lime' ];
+function led_part(dir) {
+	const trig = match(first_line(dir + '/trigger') ?? '', /\[([^\]]+)\]/);
+	if (!trig)
+		return null;
+	if (trig[1] == 'timer')
+		return 'blink';
+	if (trig[1] == 'default-on')
+		return 'on';
+	if (trig[1] == 'none')
+		return (int(first_line(dir + '/brightness') ?? '0') > 0) ? 'on' : 'off';
+	return 'activity';
+}
+function led_color(name) {
+	for (let w in split(name, ':'))
+		if (index(LED_COLORS, w) >= 0)
+			return w;
+	return null;
+}
+function led_status(led) {
+	if (type(led) != 'string' || led == '')
+		return null;
+	const dir = (substr(led, 0, 1) == '/') ? led : '/sys/class/leds/' + led;
+	if (!led_part(dir))
+		return null;
+	const cut = rindex(dir, '/'), name = substr(dir, cut + 1), color = led_color(name);
+	const parts = [ [ color, dir ] ];
+	if (color)
+		for (let c in LED_COLORS) {
+			const d = substr(dir, 0, cut + 1) + join(':', map(split(name, ':'), w => (w == color) ? c : w));
+			if (c != color && access(d + '/trigger'))
+				push(parts, [ c, d ]);
+		}
+	let on = [], base = [], state = 'off';
+	for (let p in parts) {
+		const s = led_part(p[1]);
+		if (s != 'on' && s != 'blink' && s != 'activity')
+			continue;
+		push(on, p[0]);
+		if (s == 'on')
+			push(base, p[0]);
+		else if (state != 'blink')
+			state = s;
+	}
+	if (state == 'off' && length(on))
+		state = 'on';
+	return { on, base, state };
 }
 
 // Cached for a few seconds: this is callable without a session, and every
@@ -159,7 +216,8 @@ function public_status() {
 		last_failure: h.last_fail ?? null,
 		now: s.now ?? time(),
 		uptime: up ? int(split(up, ' ')[0]) : null,
-		running: shell_ok('/etc/init.d/openuf running')
+		running: shell_ok('/etc/init.d/openuf running'),
+		led: led_status(s.modelmap?.led)
 	};
 	public_at = time();
 	return public_cache;

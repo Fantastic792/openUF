@@ -189,18 +189,26 @@ return {
 		end
 	},
 	{
-		name = "sysconf: apply_ntp replaces the server list once, stamps the board's own, restarts sysntpd",
+		name = "sysconf: apply_ntp puts the controller's servers first, keeps the board's own as a fallback, stamps them, restarts sysntpd",
 		fn = function()
 			local db = system_db("IST-5:30", nil, {"0.openwrt.pool.ntp.org", "1.openwrt.pool.ntp.org"})
 			local commits, cmds = fresh(db)
 			local ntp = {enabled = true, servers = {"0.ubnt.pool.ntp.org", "1.ubnt.pool.ntp.org"}}
 			with_stderr(function() assert_true(sysconf.apply_ntp(ntp), "changed") end)
-			assert_eq(table.concat(db.system.ntp.server, ","), "0.ubnt.pool.ntp.org,1.ubnt.pool.ntp.org", "list replaced")
+			assert_eq(table.concat(db.system.ntp.server, ","), "0.ubnt.pool.ntp.org,1.ubnt.pool.ntp.org,0.openwrt.pool.ntp.org,1.openwrt.pool.ntp.org", "controller's first, board's own behind")
 			assert_eq(table.concat(db.system.ntp.openuf_ntp_orig, ","), "0.openwrt.pool.ntp.org,1.openwrt.pool.ntp.org", "original stamped")
 			assert_eq(db.system.ntp.openuf_ntp_managed, "1", "marker")
 			assert_contains(cmds[#cmds], "sysntpd restart", "restarted")
 			assert_false(sysconf.apply_ntp(ntp), "same list again: no-op")
 			assert_eq(#commits, 1, "one commit in total")
+			-- A router an older openUF left with the controller's list alone gets the fallback added.
+			db.system.ntp.server = {"0.ubnt.pool.ntp.org", "1.ubnt.pool.ntp.org"}
+			with_stderr(function() assert_true(sysconf.apply_ntp(ntp), "fallback added") end)
+			assert_eq(#db.system.ntp.server, 4, "board's own back behind")
+			assert_eq(table.concat(db.system.ntp.openuf_ntp_orig, ","), "0.openwrt.pool.ntp.org,1.openwrt.pool.ntp.org", "stamp kept")
+			-- A name in both lists is listed once.
+			with_stderr(function() sysconf.apply_ntp({enabled = true, servers = {"1.openwrt.pool.ntp.org"}}) end)
+			assert_eq(table.concat(db.system.ntp.server, ","), "1.openwrt.pool.ntp.org,0.openwrt.pool.ntp.org", "no duplicate")
 			-- Explicit disable puts the board's own list back and clears the stamps.
 			with_stderr(function() assert_true(sysconf.apply_ntp({enabled = false, servers = {}}), "restored") end)
 			assert_eq(table.concat(db.system.ntp.server, ","), "0.openwrt.pool.ntp.org,1.openwrt.pool.ntp.org", "original back")
@@ -217,6 +225,7 @@ return {
 			with_stderr(function() sysconf.apply_ntp({enabled = true, servers = {"a.example"}}) end)
 			assert_nil(db.system.ntp.openuf_ntp_orig, "nothing to stamp")
 			assert_eq(db.system.ntp.openuf_ntp_managed, "1", "but managed")
+			assert_eq(table.concat(db.system.ntp.server, ","), "a.example", "no board list: the controller's alone")
 			with_stderr(function() sysconf.apply_ntp({enabled = false, servers = {}}) end)
 			assert_nil(db.system.ntp.server, "option removed, as it was")
 			assert_false(sysconf.apply_ntp({enabled = true, servers = {}}), "enabled with no valid server: nothing")

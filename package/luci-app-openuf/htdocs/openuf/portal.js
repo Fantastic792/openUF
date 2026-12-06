@@ -171,8 +171,38 @@
 			opts.sub ? h('div', { class: 's' }, opts.sub) : null);
 	}
 
+	// The router's own status LED as it looks (getPublic `led`): `on` = the colour parts lit in
+	// the on-phase, `base` = the ones lit steadily (e.g. OpenWrt's red "running" under openUF's
+	// green). Parts mix like light; a part with no colour in its name draws blue, as a UniFi AP's.
+	const LED_COLOR = { white: '#ffffff', red: '#ff3b30', green: '#30d158', blue: '#2f80ff', amber: '#ffb000', yellow: '#ffd60a',
+		orange: '#ff9f0a', violet: '#bf5af2', purple: '#bf5af2', pink: '#ff6fae', cyan: '#40c8e0', lime: '#a4e22e' };
+	const LED_STATE = { on: 'on', off: 'off', blink: 'blinking', activity: 'flickering with activity' };
+	const mixLed = names => '#' + [1, 3, 5].map(i => Math.max(0, ...names.map(n => parseInt((LED_COLOR[n] || LED_COLOR.blue).substr(i, 2), 16))).toString(16).padStart(2, '0')).join('');
+	const ledNames = names => names.map(n => n ? n[0].toUpperCase() + n.slice(1) : '').filter(Boolean).join(' + ');
+	// Red, green and blue lit together is how a three-colour LED shows white (UniFi's "ready for adoption").
+	const RGB = ['red', 'green', 'blue'];
+	const asWhite = names => RGB.every(c => names.indexOf(c) >= 0) ? ['white'].concat(names.filter(n => RGB.indexOf(n) < 0)) : names;
+	function renderLed(led) {
+		const art = $('#device-art');
+		const state = led && LED_STATE[led.state] ? led.state : 'off';
+		const on = asWhite((led && led.on) || []), base = state == 'off' ? [] : asWhite(led.base || []);
+		art.dataset.led = state;
+		art.dataset.base = base.length ? 'on' : 'off';
+		art.style.setProperty('--led', mixLed(on.length ? on : ['blue']));
+		art.style.setProperty('--led-base', mixLed(base));
+		const changing = on.filter(c => base.indexOf(c) < 0);
+		// no caption on screen; the drawing's label (screen readers, hover) says it in words
+		const label = !led ? 'No status LED'
+			: state == 'off' ? 'LED off'
+			: state == 'on' ? ((ledNames(on) + ' LED on').trim())
+			: ((ledNames(changing) + ' LED ' + LED_STATE[state]).trim() + (base.length ? ', ' + ledNames(base).toLowerCase() + ' steady' : ''));
+		art.title = label;
+		art.setAttribute('aria-label', label);
+	}
+
 	function renderOverview() {
 		const p = pub;
+		renderLed(p && p.led);
 		const app = $('#app');
 		const name = (p && (p.hostname || p.model)) || 'Access Point';
 		$('#brand-name').textContent = name;
@@ -211,6 +241,10 @@
 				'. To change networks, radios or settings, manage it from UniFi Network.'
 			);
 			if (url) actions.append(h('a', { class: 'btn primary', href: url, target: '_blank', rel: 'noopener', html: 'Open UniFi Network ' + ICON.external }));
+			// UniFi OS sends the same :8443 link a self-hosted controller does, but serves its UI
+			// (and a domain's valid certificate) on 443; nothing in the push tells them apart.
+			const os = url && /^https:\/\/([^\/]+):8443\//.exec(url);
+			if (os) actions.append(h('a', { class: 'btn', href: 'https://' + os[1] + '/', target: '_blank', rel: 'noopener', html: 'UniFi OS (port 443) ' + ICON.external }));
 		} else {
 			app.classList.add('state-pending');
 			pill.className = 'status-pill warn';
@@ -515,7 +549,7 @@
 					onclick: () => dialog({
 						icon: ICON.info,
 						title: 'Forget the controller?',
-						body: ['This access point will drop its adoption and the configuration the controller pushed, and wait to be adopted again.', 'The controller will show it as offline until you forget it there too.'],
+						body: ['Remove it in UniFi Network first (the device, then Forget). Otherwise the controller keeps it as offline and it does not come back for adoption.', 'This access point then drops its adoption and the configuration the controller pushed, keeps the controller address, and shows up there again, ready to adopt.'],
 						actions: [{ label: 'Cancel' }, { label: 'Forget controller', class: 'danger solid', run: () => exec('/usr/bin/openuf', ['reset-inform'], 'Adoption reset.') }]
 					})
 				}, 'Forget controller'))
@@ -541,13 +575,14 @@
 		if (pub && pub.channel) {
 			const ch = h('select', { class: 'select' },
 				h('option', { value: 'stable' }, 'Stable releases'),
-				h('option', { value: 'beta' }, 'Betas and stable releases'));
+				h('option', { value: 'beta' }, 'Betas and stable releases'),
+				h('option', { value: 'alpha' }, 'Alpha test builds, betas and stable releases'));
 			ch.value = pub.channel;
 			ch.addEventListener('change', () => exec('/usr/bin/openuf', ['channel', ch.value],
-				ch.value === 'beta' ? 'Now offered betas too.' : 'Now offered stable releases only.'));
+				{ stable: 'Now offered stable releases only.', beta: 'Now offered betas too.', alpha: 'Now offered alpha test builds too.' }[ch.value]));
 			groups.push(h('div', { class: 'group card' },
 				h('div', { class: 'group-title' }, 'Updates'),
-				row('Release channel', 'Going back to stable keeps an installed beta until a newer stable release comes out.', ch, { inline: true }),
+				row('Release channel', 'Alpha builds test new features and may break things. Going back keeps the installed build until a newer one comes out on that channel.', ch, { inline: true }),
 				row('Check for updates', 'Asks the package feed now instead of waiting for the daily check.',
 					h('button', { class: 'btn', onclick: async (ev) => {
 						ev.target.disabled = true;

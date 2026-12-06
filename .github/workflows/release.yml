@@ -3,7 +3,12 @@
 # and attach everything to the GitHub release.
 #
 # How a release starts:
-#   Actions -> Release -> "Run workflow": pick the branch, then whether this
+#   The normal way: merge a tested beta/rc commit into main with a merge
+#   commit (git merge --no-ff beta, never squash). That commit carries its
+#   vX.Y.Z_betaN or vX.Y.Z_rcN tag, and the push releases it as vX.Y.Z
+#   (tools/release-version.sh). A push to main without such a tag, or one
+#   already released, skips every job. Betas: push a vX.Y.Z_betaN tag on beta.
+#   By hand: Actions -> Release -> "Run workflow": pick the branch, then whether this
 #   is a patch, minor or major release. The run finds the newest version tag,
 #   raises that part, and -- only once the tree has passed verification --
 #   creates the tag on the chosen branch and the release, with the plain-
@@ -31,6 +36,7 @@ on:
         default: patch
         required: true
   push:
+    branches: ["main"]
     tags: ["v[0-9]*", "[0-9]*"]
   release:
     types: [published]
@@ -102,7 +108,21 @@ jobs:
               fi
               ;;
             release) tag="$RELEASE_TAG" ;;
-            *)       tag="$GITHUB_REF_NAME" ;;
+            *)
+              if [ "$GITHUB_REF_TYPE" = branch ]; then
+                # A push to main: release the tested beta/rc commit it merged (or points at).
+                out=$(sh tools/release-version.sh)
+                case "$out" in
+                  tag=*) tag=${out#tag=} ;;
+                  # A warning, so a main push that was meant to release does not hide as a green run.
+                  skip=*) echo "::warning::${out#skip=}: nothing to release (push the beta/rc tag first, then rerun)"
+                     echo "${out#skip=}: nothing to release" >> "$GITHUB_STEP_SUMMARY"
+                     echo "tag=" >> "$GITHUB_OUTPUT"; exit 0 ;;
+                  *) echo "unexpected output from tools/release-version.sh: '$out'" >&2; exit 1 ;;
+                esac
+              else
+                tag="$GITHUB_REF_NAME"
+              fi ;;
           esac
           version="${tag#v}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -113,6 +133,8 @@ jobs:
   verify:
     name: Verify, then create the release with the source archive
     needs: version
+    # Empty on a main push with nothing to release; every later job needs this one, so all skip.
+    if: needs.version.outputs.tag != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write   # gh release create / upload
@@ -368,10 +390,9 @@ jobs:
             git worktree add -q --detach pages
             (cd pages && git checkout -q --orphan gh-pages && git rm -rqf .)
           fi
-          # Two channels: apk-beta/ gets every release, apk/ (stable, what
-          # setup.sh installs) only final ones. `openuf channel` switches a router.
-          dirs="apk apk-beta"
-          case "$TAG" in *_alpha*|*_beta*|*_rc*) dirs=apk-beta ;; esac
+          # Three channels (stable apk/, apk-beta/, apk-alpha/); which ones this
+          # tag fills is tools/feed-dirs.sh. `openuf channel` switches a router.
+          dirs=$(sh tools/feed-dirs.sh "$TAG")
           for d in $dirs; do
             rm -rf "pages/$d"
             mkdir "pages/$d"

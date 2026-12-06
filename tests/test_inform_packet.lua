@@ -4567,6 +4567,32 @@ return {
 		end
 	},
 	{
+		name = "inform packet: a board with led_colors shows UniFi's look, not the one-colour blink",
+		fn = function()
+			-- JioRouter AX6000: one LED, red/green/blue wired apart. Locate and
+			-- the LED choice go to led.show at once; the old one-colour calls get no LED.
+			local cfg = {led = "green:status",
+				led_colors = {white = {"red:status", "green:status", "blue:status"}, blue = {"blue:status"}}}
+			local L = inform._led
+			local o1, o2, o3 = L.locate_start, L.set_enabled, L.show
+			local calls = {}
+			L.locate_start = function(p) calls[#calls + 1] = "locate_start " .. tostring(p); return false end
+			L.set_enabled = function(p) calls[#calls + 1] = "set_enabled " .. tostring(p); return false end
+			L.show = function(c, look) calls[#calls + 1] = "show " .. look; return true end
+			local st = sample_state({adopted = true})
+			local ok, err = pcall(inform.handle_response, '{"_type":"cmd","cmd":"set-locate"}', st, cfg)
+			local ok2, err2 = pcall(inform.handle_response, '{"_type":"cmd","cmd":"unset-locate"}', st, cfg)
+			L.locate_start, L.set_enabled, L.show = o1, o2, o3
+			assert_true(ok, tostring(err))
+			assert_true(ok2, tostring(err2))
+			assert_eq(table.concat(calls, ","), "locate_start nil,show locate,show blue")
+			-- A board without led_colors keeps its one LED.
+			assert_eq(inform._plain_led({led = "green:status"}), "green:status")
+			assert_eq(inform._plain_led(cfg), nil)
+			assert_eq(inform._plain_led(nil), nil)
+		end
+	},
+	{
 		name = "inform packet: handle_response cmd unset-locate clears st.locating",
 		fn = function()
 			local st = sample_state({locating = true})
@@ -9164,6 +9190,74 @@ return {
 				orig.time, orig.read, orig.touch, orig.run, orig.stderr
 			inform._clock_ok, inform._ntp_kick_at, inform._ntp_kicks = false, nil, 0
 			if not ok then error(err, 0) end
+		end
+	},
+	{
+		-- Router A, 2026-12-06: its controller out of reach, ntpd stuck since
+		-- boot, the clock 5 days off for 15 h and every HTTPS download failing.
+		-- No answer means no controller clock to compare with, so openUF
+		-- restarts ntpd on the same back-off until an answer agrees.
+		name = "inform packet: no controller answer and an unconfirmed clock restarts ntpd, after boot, backing off",
+		fn = function()
+			local orig = {read = inform._read_file, touch = inform._touch,
+				run = inform._run_cmd, stderr = io.stderr, time = inform._time}
+			local up, cmds, said, files = 30, {}, {}, {}
+			inform._read_file = function(p)
+				if p == "/proc/uptime" then return up .. ".42 200.00\n" end
+				return files[p]
+			end
+			inform._touch = function(p) files[p] = "" end
+			inform._run_cmd = function(c) cmds[#cmds + 1] = c; return "" end
+			io.stderr = {write = function(_, s) said[#said + 1] = s end}
+			local now = 1791664111
+			inform._time = function() return now end
+			inform._clock_ok, inform._ntp_kick_at, inform._ntp_kicks = false, nil, 0
+			local ok, err = pcall(function()
+				inform._note_no_answer()
+				assert_eq(#cmds, 0, "ntpd gets NTP_KICK_INTERVAL from boot first")
+				up = inform.NTP_KICK_INTERVAL
+				inform._note_no_answer()
+				assert_eq(#cmds, 1, "then restarted")
+				assert_contains(cmds[1], "sysntpd restart", "through sysntpd")
+				assert_contains(said[#said], "no answer from the controller", "says why")
+				inform._note_no_answer()
+				assert_eq(#cmds, 1, "rate-limited")
+				up = up + inform.NTP_KICK_INTERVAL
+				inform._note_no_answer()
+				assert_eq(#cmds, 2, "again after the interval")
+				up = up + inform.NTP_KICK_INTERVAL
+				inform._note_no_answer()
+				assert_eq(#cmds, 2, "backing off: twice the interval now")
+				-- An answer that agrees confirms the clock: no more restarts.
+				inform._note_server_time({server_time_in_utc = tostring(now * 1000)})
+				up = up + inform.NTP_KICK_MAX
+				inform._note_no_answer()
+				assert_eq(#cmds, 2, "a confirmed clock is left alone")
+			end)
+			inform._read_file, inform._touch, inform._run_cmd, io.stderr, inform._time =
+				orig.read, orig.touch, orig.run, orig.stderr, orig.time
+			inform._clock_ok, inform._ntp_kick_at, inform._ntp_kicks = false, nil, 0
+			if not ok then error(err, 0) end
+		end
+	},
+	{
+		name = "inform: _tick notes an inform with no answer (connect failure and 404) for the clock",
+		fn = function()
+			with_tick_env(function()
+				local orig = inform._note_no_answer
+				local n = 0
+				inform._note_no_answer = function() n = n + 1 end
+				local ok, err = pcall(function()
+					inform._http_post = function() return nil, "connect failed: timeout" end
+					with_stderr(function() inform._tick(sample_state(), nil, nil, fresh_ctx()) end)
+					assert_eq(n, 1, "connect failure noted")
+					inform._http_post = function() return nil, "HTTP 404" end
+					with_stderr(function() inform._tick(sample_state({adopted = false}), nil, nil, fresh_ctx()) end)
+					assert_eq(n, 2, "pending adoption noted too")
+				end)
+				inform._note_no_answer = orig
+				if not ok then error(err, 0) end
+			end)
 		end
 	},
 	{

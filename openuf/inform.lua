@@ -5084,8 +5084,9 @@ function M.handle_response(json_str, st, cfg)
 						-- Locate the blink owns the LED (set_enabled would end
 						-- it); unset-locate re-asserts this choice.
 						if not st.locating then
-							M._led.set_enabled(cfg and cfg.led, enabled)
+							M._led.set_enabled(M._plain_led(cfg), enabled)
 						end
+						M._show_led(st, cfg)
 					elseif k == "authkey" then
 						-- Only trusted pre-adoption. Real L3 adoption has no SSH
 						-- step at all (controller logs "skip SSH adoption" for
@@ -5545,8 +5546,8 @@ function M.handle_response(json_str, st, cfg)
 		-- fall back to (conf.lua's, `http://unifi:8080/inform` out of the box)
 		-- names the controller by host name, and an L3 adoption over it fails:
 		-- the controller answers HTTP 400 ("invalid inform_ip unifi"), seen on
-		-- a UCG Ultra and in the lab, 2026-10-11. A reset-inform still starts
-		-- over from the default; it is the explicit way to point elsewhere.
+		-- a UCG Ultra and in the lab, 2026-10-11. syswrapper's reset-inform
+		-- likewise keeps the configured or in-use address (state.reset(url)).
 		if prev.inform_url and prev.inform_url ~= "" then
 			st.inform_url = prev.inform_url
 			M._state.save(st)
@@ -5619,7 +5620,7 @@ function M.handle_response(json_str, st, cfg)
 		io.stderr:write("inform: cmd: " .. tostring(cmd) .. "\n")
 
 		if cmd == "set-locate" or cmd == "unset-locate" then
-			local led_path = cfg and cfg.led
+			local led_path = M._plain_led(cfg)
 			if cmd == "set-locate" then
 				-- The trigger the LED was on is persisted, not just held in
 				-- memory: the controller sends set-locate and unset-locate as
@@ -5648,6 +5649,7 @@ function M.handle_response(json_str, st, cfg)
 				end
 			end
 			st.locating = (cmd == "set-locate")
+			M._show_led(st, cfg)
 			M._state.save(st)
 		elseif cmd == "block-sta" or cmd == "unblock-sta" then
 			-- The immediate path. `include_blocks` stays empty even while a
@@ -6489,7 +6491,8 @@ if not OPENUF_TEST_MODE then
 		-- decide whether an https:// controller needed luasec. Applied as the
 		-- default rather than written onto the loaded state, so it takes
 		-- effect exactly where the doc says: only when state.json has no URL
-		-- of its own. An adopted device keeps what the controller assigned.
+		-- of its own. An adopted device keeps what the controller assigned,
+		-- until the configured address changes (state.apply_conf_url).
 		if config and type(config.inform_url) == "string" and config.inform_url ~= "" then
 			state.DEFAULT_INFORM_URL = config.inform_url
 		end

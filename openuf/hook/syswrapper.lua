@@ -28,13 +28,13 @@ local state
 -- install.sh takes for inform_url. inform.lua and announce.lua honour the
 -- option too, so the three processes that touch the file agree on where it
 -- is; before this, none of them did and the option was documentation only.
-local function conf_state_file(dir)
+local function conf_opt(dir, key)
 	local f = io.open(dir .. "conf.lua", "r")
 	if not f then return nil end
 	local src = f:read("*a")
 	f:close()
 	for line in src:gmatch("[^\n]+") do
-		local v = line:match('^%s*state_file%s*=%s*"([^"]+)"')
+		local v = line:match('^%s*' .. key .. '%s*=%s*"([^"]+)"')
 		if v then return v end
 	end
 	return nil
@@ -44,19 +44,31 @@ end
 -- state_file (or state.lua's default when the option is unset) is what the
 -- daemons use -- conf.lua is then only the shipped default and must not be
 -- consulted. Returns present, path: present says whether UCI is in charge.
-local function uci_state_file()
+local function uci_opt(key)
 	local ok, uci = pcall(require, "uci")
 	if not ok or type(uci) ~= "table" then return false, nil end
 	local ok2, present, path = pcall(function()
 		local c = uci.cursor()
 		if not c:get("openuf", "main") then return false, nil end
-		local v = c:get("openuf", "main", "state_file")
+		local v = c:get("openuf", "main", key)
 		if type(v) ~= "string" or v == "" then v = nil end
 		return true, v
 	end)
 	if not ok2 then return false, nil end
 	return present, path
 end
+
+-- The tree state.lua was found in; its conf.lua is the non-UCI configuration.
+local conf_dir
+
+-- The controller address the user configured (Local Settings / LuCI /
+-- conf.lua), nil when none. Same precedence as for state_file.
+local function configured_url()
+	local present, v = uci_opt("inform_url")
+	if not present then v = conf_dir and conf_opt(conf_dir, "inform_url") end
+	return v
+end
+local conf_url = configured_url
 
 -- Where state.lua is looked for: this script's own tree (hook/..), then the
 -- two install prefixes (the package's /usr/lib/openuf, install.sh's
@@ -80,8 +92,9 @@ local function load_state()
 		if f then
 			f:close()
 			state = dofile(p)
-			local present, sf = uci_state_file()
-			if not present then sf = conf_state_file(p:match("^(.*/)") or "") end
+			conf_dir = p:match("^(.*/)") or ""
+			local present, sf = uci_opt("state_file")
+			if not present then sf = conf_opt(conf_dir, "state_file") end
 			if sf then state._state_file = sf end
 			return state
 		end
@@ -178,10 +191,21 @@ local function cmd_set_inform(url)
 end
 
 -- reset-inform
--- Return to factory defaults: clears authkey and marks as un-adopted.
+-- Return to factory defaults: clears authkey and marks as un-adopted. The
+-- address is the configured one, else the one in use: falling back to
+-- http://unifi:8080/inform lost the AP for good wherever `unifi` does not
+-- resolve (JIDU6J01 user, beta7). Only an unset configuration with no URL in
+-- use ends on the default.
 local function cmd_reset_inform()
 	local st = load_state()
-	local _, ok = st.reset()
+	local configured = conf_url()
+	local url = configured
+	if not is_url(url) or url == st.DEFAULT_INFORM_URL then
+		local ok_l, cur = pcall(st.load)
+		local inuse = ok_l and type(cur) == "table" and cur.inform_url
+		if is_url(inuse) then url = inuse end
+	end
+	local _, ok = st.reset(is_url(url) and url or nil, is_url(configured) and configured or nil)
 	if not ok then
 		io.stderr:write("syswrapper: state not reset (see the line above)\n")
 		return false
@@ -333,6 +357,7 @@ return {
 	is_hex32 = is_hex32,
 	is_url   = is_url,
 	_set_state = function(s) state = s end,
-	_conf_state_file = conf_state_file,
+	_conf_opt = conf_opt,
+	_set_conf_url = function(f) conf_url = f or configured_url end,
 	_state_paths = state_paths,
 }

@@ -35,6 +35,18 @@ end
 
 return {
 	{
+		name = "modelmap: JIDU6J01 lists its LED's colour parts for UniFi's status look",
+		fn = function()
+			local dev = dofile(MODELMAP_DIR .. "/jiorouter-ax6000-jidu6j01.lua")
+			local c = dev.conf.led_colors
+			assert_true(type(c) == "table", "led_colors set")
+			assert_eq(table.concat(c.white, ","), "red:status,green:status,blue:status", "white = all three")
+			assert_eq(table.concat(c.blue, ","), "blue:status", "blue alone")
+			-- The page's LED reader still starts from dev.conf.led.
+			assert_eq(dev.conf.led, "green:status")
+		end
+	},
+	{
 		name = "modelmap: every map loads and declares conf + a ufmodel that exists",
 		fn = function()
 			each_modelmap(function(name, dev)

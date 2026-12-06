@@ -827,14 +827,25 @@ function M._note_server_time(resp)
 		end
 		return
 	end
+	M._kick_ntp(("the clock is %d s %s the controller's"):format(
+		math.floor(math.abs(skew) + 0.5), skew < 0 and "behind" or "ahead of"))
+end
+function M._kick_ntp(why)
 	local up = M._uptime() or 0
 	local wait = math.min(M.NTP_KICK_INTERVAL * 2 ^ math.max(M._ntp_kicks - 1, 0), M.NTP_KICK_MAX)
 	if M._ntp_kick_at and up - M._ntp_kick_at < wait then return end
 	M._ntp_kick_at = up
 	M._ntp_kicks = M._ntp_kicks + 1
-	io.stderr:write(("openuf: the clock is %d s %s the controller's -- restarting ntpd (try %d)\n"):format(
-		math.floor(math.abs(skew) + 0.5), skew < 0 and "behind" or "ahead of", M._ntp_kicks))
+	io.stderr:write(("openuf: %s -- restarting ntpd (try %d)\n"):format(why, M._ntp_kicks))
 	M._run_cmd("/etc/init.d/sysntpd restart >/dev/null 2>&1")
+end
+-- No answer, no controller clock to compare with: router A's controller was
+-- out of reach and its ntpd stuck since boot, the clock 5 days off for 15 h
+-- and every HTTPS download failing (2026-12-06). Until an answer confirms the
+-- clock, ntpd gets NTP_KICK_INTERVAL from boot, then the same restarts.
+function M._note_no_answer()
+	if M._clock_trusted() or (M._uptime() or 0) < M.NTP_KICK_INTERVAL then return end
+	M._kick_ntp("no answer from the controller to check the clock against")
 end
 M._touch = function(path)
 	local f = io.open(path, "w")

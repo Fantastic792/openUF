@@ -462,3 +462,28 @@ class TableTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BaselineRetry(unittest.TestCase):
+    """A target that just rebooted misses the first push: table waits for it and pushes again."""
+
+    def env(self):
+        ctl = mock.Mock()
+        ctl.locate.return_value = ("p", {"_id": "w"})
+        return {"ctl": ctl, "t": mock.Mock(), "wlan": "x"}
+
+    def test_a_missed_push_is_retried_after_the_ap_is_back(self):
+        env = self.env()
+        got = iter([None, {"cfgversion": "a"}, {"cfgversion": "b"}])
+        with mock.patch.object(table.push, "pushes", return_value=[]),                 mock.patch.object(table, "_new_push", side_effect=lambda e, b: next(got)),                 mock.patch.object(table, "_wait_applied"),                 mock.patch.object(table.plug, "_connected") as conn:
+            self.assertEqual(table._baseline(env)["cfgversion"], "b")
+        self.assertEqual(conn.call_count, 1)
+        self.assertEqual(env["ctl"].force_push.call_count, 3)
+
+    def test_no_push_after_every_try_still_stops_the_run(self):
+        env = self.env()
+        with mock.patch.object(table.push, "pushes", return_value=[]),                 mock.patch.object(table, "_new_push", return_value=None),                 mock.patch.object(table.plug, "_connected"):
+            with self.assertRaises(RuntimeError):
+                table._baseline(env)
+        self.assertEqual(env["ctl"].force_push.call_count, 3)
+

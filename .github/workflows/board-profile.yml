@@ -33,6 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: beta   # profiles land on beta, like every change (main only takes releases)
           persist-credentials: false
       - name: Install Lua 5.1
         run: |
@@ -73,6 +74,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: beta   # profiles land on beta, like every change (main only takes releases)
           persist-credentials: false
           fetch-depth: 0
       - name: Install Lua 5.1
@@ -110,7 +112,7 @@ jobs:
           git commit -m "modelmap: $board (from #$ISSUE)" -m "Sent in by $AUTHOR through the Board profile form; not verified on hardware by the maintainers."
           git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "$branch"
           if ! gh pr view "$branch" > /dev/null 2>&1; then
-            gh pr create --base main --head "$branch" --title "Board profile: $board" \
+            gh pr create --base beta --head "$branch" --title "Board profile: $board" \
               --body "Adds \`openuf/modelmap/$name.lua\` for \`$board\`, sent in by $AUTHOR. Closes #$ISSUE.
 
           The bot checked it: exported by openUF, loads with no globals, passes openUF's profile checks, no shipped profile claims the board, no addresses, and the full test suite passes with it. **Not verified on hardware by the maintainers.**"
