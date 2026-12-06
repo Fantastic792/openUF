@@ -357,7 +357,7 @@ function M.apply_hostname(name)
 	return h
 end
 
--- UCI system.ntp.server <- the pushed list, when the block is enabled and
+-- UCI system.ntp.server <- the pushed list then the board's own, when the block is enabled and
 -- names at least one valid server; the board's own list is stamped once as
 -- openuf_ntp_orig (with openuf_ntp_managed as the marker, since an empty
 -- original cannot be stored as a list). An explicit ntpclient.status=disabled
@@ -369,14 +369,24 @@ function M.apply_ntp(ntp)
 	if not cursor:get("system", "ntp") then return false end
 	local cur = to_list(cursor:get("system", "ntp", "server"))
 	if ntp.enabled and #ntp.servers > 0 then
-		if same_list(cur, ntp.servers) then return false end
-		if not cursor:get("system", "ntp", "openuf_ntp_managed") then
+		local managed = cursor:get("system", "ntp", "openuf_ntp_managed")
+		local orig = managed and to_list(cursor:get("system", "ntp", "openuf_ntp_orig")) or cur
+		-- The board's own servers stay behind the controller's: a pushed server
+		-- the AP cannot reach (a gateway's address) must not leave it no clock.
+		local want, seen = {}, {}
+		for _, list in ipairs({ntp.servers, orig}) do
+			for _, s in ipairs(list) do
+				if not seen[s] then seen[s] = true; want[#want + 1] = s end
+			end
+		end
+		if same_list(cur, want) then return false end
+		if not managed then
 			if #cur > 0 then cursor:set("system", "ntp", "openuf_ntp_orig", cur) end
 			cursor:set("system", "ntp", "openuf_ntp_managed", "1")
 		end
-		cursor:set("system", "ntp", "server", ntp.servers)
+		cursor:set("system", "ntp", "server", want)
 		cursor:commit("system")
-		io.stderr:write("sysconf: NTP servers <- controller: " .. table.concat(ntp.servers, " ") .. "\n")
+		io.stderr:write("sysconf: NTP servers <- controller: " .. table.concat(want, " ") .. "\n")
 		M._exec("/etc/init.d/sysntpd restart >/dev/null 2>&1")
 		return true
 	end
