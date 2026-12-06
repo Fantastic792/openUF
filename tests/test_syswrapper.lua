@@ -265,6 +265,10 @@ return {
 			assert_false(st.adopted, "still forgets the controller")
 			assert_eq(st.authkey, state.DEFAULT_KEY, "key reset")
 			assert_eq(st.inform_url, "http://192.0.2.1:8080/inform", "configured address wins")
+			-- Forget, then a new address in Local Settings: the next start applies it (lab vm1, 12-06).
+			assert_eq(st.conf_inform_url, "http://192.0.2.1:8080/inform", "configured address kept as seen")
+			assert_true(state.apply_conf_url(st, "http://192.0.2.2:8080/inform"), "change after reset counts")
+			assert_eq(st.inform_url, "http://192.0.2.2:8080/inform", "change after reset applied")
 			_, st = run(state.DEFAULT_INFORM_URL, "http://192.0.2.9:8080/inform")
 			assert_eq(st.inform_url, "http://192.0.2.9:8080/inform", "stock config: the address in use")
 			_, st = run(nil, "http://192.0.2.9:8080/inform")

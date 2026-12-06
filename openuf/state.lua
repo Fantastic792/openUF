@@ -428,9 +428,12 @@ end
 -- way, but a caller that reports success needs to know (a refused save is
 -- said by save itself, a raise here). url, when given, replaces the default
 -- address (syswrapper's reset-inform keeps the user's controller).
-function M.reset(url)
+-- seen: the configured address at reset time, kept as conf_inform_url so a
+-- change made after a Forget still counts as a change (apply_conf_url).
+function M.reset(url, seen)
 	local st = defaults()
 	if type(url) == "string" and url:match("^https?://") then st.inform_url = url end
+	if type(seen) == "string" and seen:match("^https?://") then st.conf_inform_url = seen end
 	local ok, res = pcall(M.save, st)
 	if not ok then
 		io.stderr:write("state: reset not saved: " .. tostring(res) .. "\n")

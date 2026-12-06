@@ -198,13 +198,14 @@ end
 -- use ends on the default.
 local function cmd_reset_inform()
 	local st = load_state()
-	local url = conf_url()
+	local configured = conf_url()
+	local url = configured
 	if not is_url(url) or url == st.DEFAULT_INFORM_URL then
 		local ok_l, cur = pcall(st.load)
 		local inuse = ok_l and type(cur) == "table" and cur.inform_url
 		if is_url(inuse) then url = inuse end
 	end
-	local _, ok = st.reset(is_url(url) and url or nil)
+	local _, ok = st.reset(is_url(url) and url or nil, is_url(configured) and configured or nil)
 	if not ok then
 		io.stderr:write("syswrapper: state not reset (see the line above)\n")
 		return false
