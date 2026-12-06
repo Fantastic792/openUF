@@ -383,18 +383,15 @@ than a few hours. The upstream projects' results for some of these are
 
 ## Known issues
 
-**Open, fix coming** (reported on 1.0.9 betas, reproduced in the VM lab):
+**Open in 1.0.9:**
 
-- **"Open UniFi Network" opens port 8443 on a UniFi OS controller.** The button uses the
-  link the controller sends, and UniFi Network inside UniFi OS 6.0.19 (Network 11.0.104)
-  sends `https://<address>:8443/manage/site/default`, while UniFi OS serves its web page on
-  443 (1.0.9 beta7, JIDU6J01; UniFi OS Server 5.1.42 does the same). The push carries
-  nothing that tells UniFi OS from a self-hosted controller, so the next release adds a
-  second button, **UniFi OS (port 443)**, beside it whenever the link is on 8443 (not yet
-  checked on a router). Until then: open `https://<controller address>/` yourself.
-  Before the controller sends its link, the button builds `https://<controller address>/`,
-  which is right on UniFi OS, but shows the name `unifi` until the AP is pointed at the
-  controller by address (`openuf set-inform http://<controller-address>:8080/inform`).
+- **The guest portal's helper (port 8820) answers on every address of the AP**, not only on
+  the guest network. A fix needs a guest-portal test on a router first.
+- **One report: an iPhone that roamed between an openUF AP and a stock U6+ within a second got
+  no address** until the gateway was restarted. Not reproduced; the cause is not known.
+- **"Open UniFi Network" opens port 8443 on a UniFi OS controller**, because that is the link
+  UniFi OS sends. 1.0.9 adds a second button, **UniFi OS (port 443)**, beside it whenever the
+  link is on 8443. Not yet checked on a router; until then open `https://<controller address>/`.
 
 **New in 1.0.9** ([release notes](docs/release-notes/1.0.9.md)):
 
