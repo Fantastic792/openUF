@@ -3719,6 +3719,18 @@ function M.acs_pin(radio, ch)
 	M._ws_cache = nil
 end
 
+-- Set of the netdevs whose wifi-iface has `isolate` on (Client Isolation).
+function M.isolated_ifnames()
+	local out = {}
+	for _, r in pairs(wireless_status() or {}) do
+		for _, i in ipairs(type(r) == "table" and type(r.interfaces) == "table" and r.interfaces or {}) do
+			local iso = type(i.config) == "table" and i.config.isolate
+			if type(i.ifname) == "string" and (iso == true or iso == 1 or iso == "1") then out[i.ifname] = true end
+		end
+	end
+	return out
+end
+
 function M.ap_ifnames()
 	local status = wireless_status()
 	local out = {}

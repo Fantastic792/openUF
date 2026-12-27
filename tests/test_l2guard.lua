@@ -247,6 +247,29 @@ return {
 		end
 	},
 	{
+		-- Multicast Enhancement or Proxy ARP force ap_isolate=1 too, so hostapd's
+		-- config cannot tell them from the WLAN's own Client Isolation.
+		name = "l2guard: reconcile_hairpin keeps hairpin off where Client Isolation was asked for",
+		fn = function()
+			local hp = "/sys/class/net/phy0-ap0/brport/hairpin_mode"
+			local orig = {list = l2guard._list_hostapd_confs, read = l2guard._read, write = l2guard._write}
+			l2guard._list_hostapd_confs = function() return {"c"} end
+			local sysfs, first, second = {[hp] = "1\n", ["/sys/class/net/phy0-ap0/brport/proxyarp_wifi"] = "0\n"}, nil, nil
+			l2guard._read = function(p) if p == "c" then return HOSTAPD_PHY0 end return sysfs[p] end
+			l2guard._write = function(p, v) sysfs[p] = v .. "\n"; return true end
+			with_stderr(function()
+				first = l2guard.reconcile_hairpin({["phy0-ap0"] = true})
+				second = l2guard.reconcile_hairpin({["phy0-ap0"] = true})
+			end)
+			assert_eq(sysfs[hp], "0\n", "clients cannot reach each other through the bridge")
+			assert_eq(first, 1, "only hairpin_mode was touched")
+			assert_eq(second, 0, "idempotent")
+			with_stderr(function() l2guard.reconcile_hairpin({}) end)
+			assert_eq(sysfs[hp], "1\n", "isolation off again: the repair is back")
+			l2guard._list_hostapd_confs, l2guard._read, l2guard._write = orig.list, orig.read, orig.write
+		end
+	},
+	{
 		name = "l2guard: _list_hostapd_confs globs every hostapd-*.conf, not only phy-named ones",
 		fn = function()
 			-- A board with renamed wiphys writes hostapd-wl0.conf; the old

@@ -188,7 +188,9 @@ function M._hairpin_resync()
 	local now = M._time()
 	if M._not_due(M._hairpin_next, now, M.HAIRPIN_CHECK_INTERVAL) then return 0 end
 	M._hairpin_next = now + M.HAIRPIN_CHECK_INTERVAL
-	return M._l2guard.reconcile_hairpin()
+	local u = M._ucihelper
+	local ok, isolated = pcall(function() return u.isolated_ifnames() end)
+	return M._l2guard.reconcile_hairpin(ok and isolated or nil)
 end
 
 -- Once a minute, on an AP (no network.wan): a router service setup.sh disabled

@@ -4907,6 +4907,45 @@ Wiphy phy2
 		end
 	},
 	{
+		name = "ucihelper: isolated_ifnames names the netdevs whose WLAN asks for Client Isolation",
+		fn = function()
+			local saved = ucihelper._popen
+			ucihelper._popen = function()
+				return '{"radio0":{"interfaces":[{"ifname":"phy0-ap0","config":{"mode":"ap","isolate":true}},'
+					.. '{"ifname":"phy0-ap1","config":{"mode":"ap","isolate":false}},{"config":{"isolate":true}}]},'
+					.. '"radio1":{"interfaces":[{"ifname":"phy1-ap0","config":{"mode":"ap","isolate":"1"}}]}}'
+			end
+			local ok, set = pcall(ucihelper.isolated_ifnames)
+			ucihelper._popen = function() return "" end
+			local ok2, none = pcall(ucihelper.isolated_ifnames)
+			ucihelper._popen = saved
+			assert_true(ok and ok2, tostring(set))
+			assert_true(set["phy0-ap0"] and set["phy1-ap0"], "both spellings")
+			assert_nil(set["phy0-ap1"], "not isolated")
+			assert_nil(next(none), "no ubus answer: empty")
+		end
+	},
+	{
+		name = "ucihelper: a refused wireless commit raises, so the push is replayed",
+		fn = function()
+			for _, refuse in ipairs({function() return false, "I/O error" end, function() return nil, "I/O error" end}) do
+				with_ucihelper(function()
+					local c = ucihelper._uci.cursor()
+					local saved = c.commit
+					c.commit = function(self, config)
+						if config == "wireless" then return refuse() end
+						return saved(self, config)
+					end
+					local ok, err = pcall(ucihelper.apply_config, {radio_table = {}, vap_table = {
+						{ssid = "corp", radio = "radio0", security = "wpa2", x_passphrase = "hunter22"}}}, nil)
+					c.commit = saved
+					assert_false(ok, "not reported as applied")
+					assert_contains(tostring(err), "I/O error", "says why")
+				end)
+			end
+		end
+	},
+	{
 		name = "ucihelper: ap_ifnames forks hostapd bss_info once per pass for an OWE-transition VAP",
 		fn = function()
 			local orig = ucihelper._popen
