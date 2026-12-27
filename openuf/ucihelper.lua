@@ -3212,10 +3212,16 @@ function M.apply_config(resp, cfg, opts)
 	end
 
 	-- Everything the loop staged, in one rewrite of /etc/config/wireless.
-	wcursor:commit("wireless")
+	-- libuci answers a refused commit (overlay full) with false and a message,
+	-- not a raise. Unchecked, the reload brought the old WLANs back and the push
+	-- counted as applied (jonasevcik/openUF 29b15d5).
+	local committed, commit_err = wcursor:commit("wireless")
 	do
 		local plugins = get_plugins()
 		if plugins and plugins.end_pass then plugins.end_pass() end
+	end
+	if committed == false or commit_err then
+		error("uci commit wireless failed: " .. tostring(commit_err))
 	end
 
 	-- A VLAN no WLAN uses may still be wanted by a wired port assigned to it
