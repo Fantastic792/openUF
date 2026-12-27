@@ -157,7 +157,7 @@ end
 
 -- usteerd can hang after a few radio restarts: full CPU, no ubus answer, nothing
 -- steered, and procd sees a live process (vulturm/openUF 547561e). Called once a
--- minute; the second miss in a row restarts it. No process at all is procd's job.
+-- minute and after a push; the second miss in a row restarts it. No process at all is procd's job.
 M._unanswered = 0
 function M.watchdog()
 	if not M.filter_wanted() or util.exec_ok(M._run_cmd("! pidof usteerd >/dev/null"

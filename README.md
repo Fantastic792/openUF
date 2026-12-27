@@ -396,7 +396,7 @@ than a few hours. The upstream projects' results for some of these are
 **Fixed in 1.0.10 alpha 1** ([release notes](docs/release-notes/1.0.10_alpha1.md)), still in 1.0.9:
 
 - On OpenWrt 24.10 the AP could stay at "Adopting", and WiFi could go down on WPA2/WPA3 or
-  fast-roaming networks. Proven by unit tests, not on a 24.10 router.
+  fast-roaming networks. Proven on a 24.10.8 virtual machine, not on a 24.10 router.
 - Client Isolation did nothing with Multicast Enhancement or Proxy ARP on.
 - Transmit Power set back to Auto could keep the last Custom value.
 - WiFi settings that could not be saved, and a failed switch back to DHCP, counted as done.
