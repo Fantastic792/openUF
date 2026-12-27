@@ -386,7 +386,7 @@ return {
 				return string.char(math.floor(n / 16777216) % 256, math.floor(n / 65536) % 256,
 					math.floor(n / 256) % 256, n % 256)
 			end
-			local raw = "TNBU" .. be32(0) .. string.rep("\0", 6) .. "\0\0"
+			local raw = "TNBU" .. be32(1) .. string.rep("\0", 6) .. "\0\0"
 				.. string.rep("\0", 16) .. be32(1) .. be32(#json) .. json
 			local ok, err = pcall(inform.parse_packet, raw, sample_state())
 			assert_false(ok, "refused")
@@ -11559,6 +11559,52 @@ return {
 			end)
 			nc.snapshot, nc.apply_static, nc.apply_dhcp, nc.restore = o[1], o[2], o[3], o[4]
 			if not ok then error(err, 0) end
+		end
+	},
+	{
+		name = "inform packet: a DHCP revert that failed keeps the static record",
+		fn = function()
+			local nc = inform._netconfig
+			local o = {nc.snapshot, nc.apply_dhcp}
+			local ok, err = pcall(with_tick_env, function()
+				nc.snapshot = function() return {addrs = {}, dns = {}} end
+				nc.apply_dhcp = function() return false end
+				inform._announce.get_mac = function() return {2, 0, 0, 0, 0, 1} end
+				local cfg = {net = {lan_cpueth = "eth0", lan_name = "lan"}}
+				local st = sample_state({ip_mode = "static", static_ip = "198.51.100.50", static_netmask = "255.255.255.0"})
+				local push = '{"_type":"setparam","system_cfg":"netconf.1.ip=198.51.100.50\\ndhcpc.1.status=enabled\\n"}'
+				local out = with_stderr(function() inform.handle_response(push, st, cfg) end)
+				assert_eq(st.ip_mode, "static", "UCI is still static")
+				assert_eq(st.static_ip, "198.51.100.50", "address kept")
+				assert_contains(out, "DHCP not applied", "said so")
+				nc.apply_dhcp = function() return true end
+				inform.handle_response(push, st, cfg)
+				assert_eq(st.ip_mode, "dhcp", "the next push reverts it")
+				assert_nil(st.static_ip, "record gone")
+			end)
+			nc.snapshot, nc.apply_dhcp = o[1], o[2]
+			if not ok then error(err, 0) end
+		end
+	},
+	{
+		name = "inform packet: parse_packet refuses another version, extra bytes, and CBC while GCM is on",
+		fn = function()
+			local st = sample_state()
+			local pkt = inform.build_packet('{"_type":"noop"}', st)
+			assert_true(pcall(inform.parse_packet, pkt, st), "sanity: the packet is good")
+			local function refused(raw, s, why)
+				local ok, err = pcall(inform.parse_packet, raw, s)
+				assert_false(ok, why)
+				assert_contains(tostring(err), why, "names the reason")
+			end
+			refused(pkt:sub(1, 4) .. "\0\0\0\7" .. pkt:sub(9), st, "packet version 7")
+			refused(pkt .. "x", st, "payload size")
+			refused(pkt:sub(1, -2), st, "payload size")
+			if inform._crypto.gcm_available() then
+				local gst = sample_state({use_gcm = true})
+				refused(pkt, gst, "CBC reply while GCM is on")
+				assert_true(pcall(inform.parse_packet, inform.build_packet("{}", gst), gst), "GCM still read")
+			end
 		end
 	},
 	{

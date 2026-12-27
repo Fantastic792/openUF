@@ -539,16 +539,19 @@ function M.parse_packet(raw, st)
 		end))
 	end
 
-	-- pkt_version = parse_uint32_be(raw, 5)  -- currently unused
+	-- The stock firmware's own checks (jonasevcik/openUF eee1eb4, from mcad): the
+	-- version, a payload exactly as long as the header says, no CBC while GCM is on.
+	local version = parse_uint32_be(raw, 5)
+	if version ~= PKT_VERSION then error("inform: packet version " .. version) end
 	-- mac         = raw:sub(9, 14)            -- currently unused
 	local flags      = parse_uint16_be(raw, 15)
 	local iv         = raw:sub(17, 32)
 	-- data_version = parse_uint32_be(raw, 33) -- currently unused
 	local payload_len = parse_uint32_be(raw, 37)
-	local payload     = raw:sub(41, 40 + payload_len)
+	local payload     = raw:sub(41)
 
-	if #payload < payload_len then
-		error("inform: truncated payload")
+	if #payload ~= payload_len then
+		error("inform: payload size " .. #payload .. ", the header says " .. payload_len)
 	end
 
 	-- A reply without the encrypted flag is refused: parsing it as plain
@@ -570,6 +573,9 @@ function M.parse_packet(raw, st)
 			local tag = payload:sub(#payload - 15)
 			payload = crypto.aes_gcm_decrypt(key, iv, ct, tag, aad)
 		else
+			if st.use_gcm and crypto.gcm_available() then
+				error("inform: CBC reply while GCM is on")
+			end
 			payload = crypto.aes_cbc_decrypt(key, iv, payload)
 		end
 	end
