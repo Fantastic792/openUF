@@ -488,12 +488,40 @@ class TableTest(unittest.TestCase):
         self.assertEqual([x["result"] for x in out["rows"]], ["ignored", "ignored"])
         self.assertEqual((self.ctl.obj["hide_ssid"], self.ctl.obj["l2_isolation"]), (False, False))
 
+    def test_pushes_from_before_the_batch_do_not_count(self):
+        # the lab, 2026-12-27: the baseline's own flip was among the last five pushes, so every batch ran again
+        self.ctl.force_push("w1")
+        self.ctl.force_push("w1")
+        self.r.sends = False
+        res, why = table._batch(self.env(), self.two())
+        self.assertEqual(([x["result"] for x in res], why), (["not_sent", "not_sent"], ""))
+
+    def test_only_the_half_that_sends_runs_row_by_row(self):
+        rows = [dict(row(), name=f"WlanConf.k{i}") for i in range(8)]
+        self.quiet_before(*[r["name"] for r in rows])
+        asked = []
+
+        def batch(env, b):
+            asked.append(len(b))
+            if any(r["name"] == "WlanConf.k5" for r in b):
+                return None, "sent: led"
+            return [dict(table._result(r), result="not_sent") for r in b], ""
+        with mock.patch("labtest.table._batch", side_effect=batch), \
+                mock.patch("labtest.table.one", side_effect=lambda env, r: dict(table._result(r), result="ignored")) as one:
+            out, _, _ = self.run_table(rows)
+        self.assertEqual([c.args[1]["name"] for c in one.call_args_list],
+                         ["WlanConf.k4", "WlanConf.k5"])
+        self.assertEqual(asked, [8, 4, 4, 2, 2])  # a pair that sends goes straight to single rows
+        self.assertEqual((out["counts"]["not_sent"], out["counts"]["ignored"]), (6, 2))
+        self.assertEqual(out["reruns"][0]["why"], "sent: led")
+
     def test_a_push_that_comes_after_the_wait_is_not_missed(self):
         self.quiet_before("WlanConf.hide_ssid", "WlanConf.l2_isolation")
         with mock.patch("labtest.table._baseline", side_effect=lambda env: self.r.pushes[0]), \
                 mock.patch("labtest.table._new_push", return_value=None):
-            res = table._batch(dict(self.env(), base=self.r.pushes[0]), self.two())
+            res, why = table._batch(dict(self.env(), base=self.r.pushes[0]), self.two())
         self.assertIsNone(res)
+        self.assertIn("hide_ssid", why)
 
     def test_a_router_change_without_a_push_is_not_missed(self):
         self.r.sends = False
@@ -511,7 +539,7 @@ class TableTest(unittest.TestCase):
                 raise unifi.Refused("controller refused x")
             real(path, body)
         self.ctl.put = put
-        res = table._batch(self.env(), self.two())
+        res, _ = table._batch(self.env(), self.two())
         self.assertEqual([(x["result"], x["note"]) for x in res],
                          [("not_sent", ""), ("not_covered", "controller refused x")])
 

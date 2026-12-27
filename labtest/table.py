@@ -320,8 +320,8 @@ def _batches(conf, rows, batch):
 
 
 def _batch(env, rows):
-    """Flip all of `rows`, wait once, put them back. A result per row when the controller sent nothing and the
-    router did not move; None when something moved, so each row has to run alone."""
+    """Flip all of `rows`, wait once, put them back: (a result per row, "") when the controller sent nothing and
+    the router did not move, else (None, what moved)."""
     t, ctl, start = env["t"], env["ctl"], time.monotonic()
     out, held, base = [_result(row) for row in rows], {}, env["base"]
     before, radios = _snap(env), _radios(ctl, {"obj": None})
@@ -348,29 +348,32 @@ def _batch(env, rows):
                          {"also_changed": []}, radios)
         _drop_journal(env["conf"])
     moved = snapshot.diff(before, _snap(env), env["ignore"])
-    late = [p for p in push.pushes(t) if p["cfgversion"] != base["cfgversion"] and push.sent(base, p)]
-    if not pushed and not late and (not moved or _known(moved)):
+    seen = push.pushes(t)  # the last few, also from before this batch: only those after `base` count
+    after = 1 + max([i for i, p in enumerate(seen) if p["cfgversion"] == base["cfgversion"]], default=-1)
+    sent = push.sent(base, pushed) if pushed else next(filter(None, (push.sent(base, p) for p in seen[after:])), [])
+    if not sent and (not moved or _known(moved)):
         for r in out:
             r["secs"] = round((time.monotonic() - start) / len(rows))
-        return out
+        return out, ""
     env["base"] = _baseline(env)
     gone = _not_back(env, before)
     if gone and not _known(gone):
         raise PutBackFailed(f"batch {', '.join(r['name'] for r in rows)}: put-back failed: the router did not go "
                             f"back: {gone[:3]}")
-    return None
+    return None, f"sent: {'; '.join(sent[:3])}" if sent else f"router changed: {'; '.join(moved[:3])}"
 
 
 def _run_batches(env, out, batches, save):
     """Run the batches; the names of the rows that are done."""
-    names = set()
-    for b in batches:
+    names, todo = set(), list(batches)
+    while todo:
+        b = todo.pop(0)
         try:
-            res = _batch(env, b)
+            res, why = _batch(env, b)
         except PutBackFailed as e:
             out["stopped"] = str(e)
         except CutOff:
-            res, (_, out["stopped"]) = None, _recover(env)  # which row did it: each one runs alone
+            (why, out["stopped"]), res = _recover(env), None
         if out["stopped"]:
             out["rows"].append(dict(_result(b[0]), name=f"batch of {b[0]['name']}", result="broken",
                                     note=out["stopped"]))
@@ -379,7 +382,11 @@ def _run_batches(env, out, batches, save):
         if res:
             names |= {r["name"] for r in res}
             out["rows"] += fixtures.scrub(res)
-            save()
+        else:
+            out.setdefault("reruns", []).append(fixtures.scrub({"rows": [r["name"] for r in b], "why": why}))
+            if len(b) > 2:  # half of it is quiet more often than not; a pair costs the same as two rows alone
+                todo[:0] = [b[:len(b) // 2], b[len(b) // 2:]]
+        save()
     return names
 
 
