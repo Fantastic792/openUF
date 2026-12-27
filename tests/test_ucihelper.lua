@@ -2650,6 +2650,34 @@ return {
 		end
 	},
 	{
+		-- 24.10's hostapd.sh splits every hostapd_bss_options entry at its spaces;
+		-- hostapd refuses the leftover word and the whole radio stays down.
+		name = "ucihelper: raw options with a space are left out on the shell wifi scripts (24.10)",
+		fn = function()
+			local function opts(files)
+				local out
+				with_ucihelper(function(db)
+					local saved = ucihelper._read_file
+					ucihelper._read_file = function(p)
+						if files[p] ~= nil then return files[p] or nil end
+						return saved(p)
+					end
+					local ok, err = pcall(ucihelper.apply_config, {radio_table = {}, vap_table = {
+						{ssid = "corp", radio = "radio0", security = "wpa2/wpa3", x_passphrase = "hunter22",
+						 sae_sync = "7", sae_groups = "19 20"}}}, nil)
+					ucihelper._read_file = saved
+					assert_true(ok, tostring(err))
+					out = table.concat(db.wireless.openuf_radio0_corp.hostapd_bss_options, ",")
+				end)
+				return out
+			end
+			local uc, sh = "/usr/share/ucode/wifi/ap.uc", "/lib/netifd/hostapd.sh"
+			assert_eq(opts({[uc] = false, [sh] = "x"}), "sae_sync=7", "24.10: only the one-word line")
+			assert_eq(opts({[uc] = "x", [sh] = "x"}), "sae_groups=19 20,sae_sync=7,wpa_key_mgmt=SAE WPA-PSK",
+				"25.12 ships both files: all lines")
+		end
+	},
+	{
 		name = "ucihelper: an EAP vap gets its RADIUS servers and no passphrase",
 		fn = function()
 			with_ucihelper(function(db)

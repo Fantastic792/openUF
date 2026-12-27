@@ -640,7 +640,18 @@ local SECURITY_MAP = {
 -- from a second one would silently drop the first one's lines. A plugin
 -- (plugins.lua) may have left M.DELETE there: that is the shared sentinel, so
 -- it counts as empty and gets replaced, never appended to.
+--
+-- The shell wifi scripts (OpenWrt up to 24.10: hostapd.sh, no ap.uc) cut an
+-- entry at every space. hostapd refuses the leftover word as a line and the
+-- whole radio stays down (antoniocosta/unifi-openwrt b552aa3), so such a line
+-- is left out there and OpenWrt's own default stays.
 local function add_bss_option(extra, line)
+	if line:find("%s") and not M._read_file("/usr/share/ucode/wifi/ap.uc")
+		and M._read_file("/lib/netifd/hostapd.sh") then
+		io.stderr:write(("ucihelper: hostapd option %s left out: this OpenWrt's wifi "
+			.. "scripts cannot carry a value with a space\n"):format(line:match("^[^=]*")))
+		return
+	end
 	local t = extra.hostapd_bss_options
 	if type(t) ~= "table" or t == M.DELETE then
 		t = {}
