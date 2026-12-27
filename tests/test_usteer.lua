@@ -221,6 +221,28 @@ return {
 		end
 	},
 	{
+		name = "usteer: watchdog restarts a daemon that missed two checks in a row, and only then",
+		fn = function()
+			with_usteer(function(db, cmds)
+				local answers = true
+				usteer._run_cmd = function(c) cmds[#cmds + 1] = c; return c:find("restart", 1, true) and true or answers end
+				usteer._unanswered = 0
+				db.usteer = {["local"] = {openuf_active = "0"}}
+				assert_false(usteer.watchdog(), "not ours")
+				assert_eq(#cmds, 0, "nothing asked when openUF does not run it")
+				db.usteer["local"].openuf_active = "1"
+				answers = false
+				assert_false(usteer.watchdog(), "one miss is not a hang")
+				answers = true
+				assert_false(usteer.watchdog(), "answered: the count starts again")
+				answers = false
+				assert_false(usteer.watchdog(), "first miss")
+				assert_false(cmds_contain(cmds, "restart"), "no restart so far")
+				assert_true(usteer.watchdog() and cmds_contain(cmds, "/etc/init.d/usteer restart"), "second miss: restarted")
+			end)
+		end
+	},
+	{
 		name = "usteer: filter_wanted follows openuf_active",
 		fn = function()
 			with_usteer(function(db)

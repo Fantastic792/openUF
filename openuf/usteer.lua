@@ -155,6 +155,24 @@ function M.filter_wanted()
 	return ok and v == "1"
 end
 
+-- usteerd can hang after a few radio restarts: full CPU, no ubus answer, nothing
+-- steered, and procd sees a live process (vulturm/openUF 547561e). Called once a
+-- minute; the second miss in a row restarts it. No process at all is procd's job.
+M._unanswered = 0
+function M.watchdog()
+	if not M.filter_wanted() or util.exec_ok(M._run_cmd("! pidof usteerd >/dev/null"
+		.. " || ubus -t 3 call usteer get_config >/dev/null 2>&1")) then
+		M._unanswered = 0
+		return false
+	end
+	M._unanswered = M._unanswered + 1
+	if M._unanswered < 2 then return false end
+	M._unanswered = 0
+	io.stderr:write("openuf: usteer does not answer ubus -- restarting it\n")
+	M._run_cmd("/etc/init.d/usteer restart 2>/dev/null")
+	return true
+end
+
 -- Rebuild the table to drop usteer's sync on exactly these VAP netdevs; an
 -- empty or nil list removes it. Returns the number of rules installed.
 function M.reconcile_filter(ifnames)

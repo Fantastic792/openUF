@@ -242,6 +242,7 @@ function M._usteer_filter_resync()
 	local now = M._time()
 	if M._not_due(M._usteer_filter_next, now, M.USTEER_FILTER_INTERVAL) then return false end
 	M._usteer_filter_next = now + M.USTEER_FILTER_INTERVAL
+	if u.watchdog then pcall(u.watchdog) end
 	local names = {}
 	if u.filter_wanted() then
 		names = M._l2guard_live_ifnames()
