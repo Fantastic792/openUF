@@ -1,5 +1,6 @@
 """Feature table: flip one controller setting at a time, see what openUF does with it, put it back."""
 import datetime
+import glob
 import json
 import os
 import re
@@ -13,6 +14,7 @@ APPLY_WAIT = 60  # seconds for openUF to apply it (state.json cfgversion)
 POLL = 5
 SETTLE = 30  # seconds the router may take to go quiet after an apply
 BACK_WAIT = 70  # seconds the put-back may take: openUF's l2guard resyncs its VAP list once a minute
+BATCH = 20  # rows that sent nothing last time, flipped together
 RESULTS = ("broken", "ignored", "not_covered", "not_sent", "works")
 LUA_ERR = "traceback|attempt to (index|call|compare|perform|concatenate)|lua: "
 STATE = "/etc/openuf/state.json"
@@ -46,10 +48,10 @@ def _journal(conf):
     return os.path.join(conf["results_dir"], "table-pending.json")
 
 
-def _write_journal(conf, path, old):
+def _write_journal(conf, entry):
     os.makedirs(conf["results_dir"], exist_ok=True)
     with open(_journal(conf), "w") as f:
-        json.dump(fixtures.scrub({"path": path, "old": old}), f)
+        json.dump(fixtures.scrub(entry), f)
 
 
 def _drop_journal(conf):
@@ -140,26 +142,24 @@ def _locate(env, obj):
     return ctl.locate(obj, t.host, env["wlan"])
 
 
-def one(env, row):
-    t, ctl, start = env["t"], env["ctl"], time.monotonic()
-    r = {"name": row["name"], "result": "not_covered", "note": "", "sent": [], "changed": [], "also_changed": [],
-         "secs": 0, "needs": row.get("needs", "vm")}
+def _result(row):
+    return {"name": row["name"], "result": "not_covered", "note": "", "sent": [], "changed": [], "also_changed": [],
+            "secs": 0, "needs": row.get("needs", "vm")}
 
-    def done(result, note=""):
-        r.update(result=result, note=note, secs=round(time.monotonic() - start))
-        return r
 
+def _plan(env, row):
+    """(PUT path, the flipped fields, the old fields) for a row, or the reason it is not covered."""
     if row["risk"].startswith("skip"):
-        return done("not_covered", row["risk"][len("skip: "):])
+        return row["risk"][len("skip: "):]
     port = row["obj"] == catalog.PORTS
     if port and not env["conf"].get("row_port"):
-        return done("not_covered", "skip: no row_port")
+        return "skip: no row_port"
     try:
         loc = _locate(env, row["obj"])
     except unifi.Refused as e:
-        return done("not_covered", f"no fixture: {e}")
+        return f"no fixture: {e}"
     if loc is None:
-        return done("not_covered", "the site has no such object")
+        return "the site has no such object"
     path, cur = loc
     if row.get("set"):
         new = row["set"](cur)
@@ -167,7 +167,7 @@ def one(env, row):
         v = catalog.flip(row["field"], cur.get(row["key"]))
         new = None if v is None else {row["key"]: v}
     if not new:
-        return done("not_covered", "not set on this object")
+        return "not set on this object"
     if port:  # the device takes the whole list: row_port's entry with the flip; back goes the list as it was
         new = {"port_overrides": [{"port_idx": env["conf"]["row_port"], **new}]}
         old = {"port_overrides": cur["port_overrides"]}
@@ -176,7 +176,22 @@ def one(env, row):
         # (enhanced_iot narrows wlan_band, setting_preference resets minrate). x_* secrets are never sent or stored.
         old = {k: cur[k] for k in row.get("keys", []) if k in cur and not k.startswith("x_")}
         old.update({k: cur.get(k, False) for k in new})  # an absent flipped key goes back as False
-    _write_journal(env["conf"], path, old)
+    return path, new, old
+
+
+def one(env, row):
+    t, ctl, start = env["t"], env["ctl"], time.monotonic()
+    r = _result(row)
+
+    def done(result, note=""):
+        r.update(result=result, note=note, secs=round(time.monotonic() - start))
+        return r
+
+    plan = _plan(env, row)
+    if isinstance(plan, str):
+        return done("not_covered", plan)
+    path, new, old = plan
+    _write_journal(env["conf"], {"path": path, "old": old})
     stamp = f"row {row['name']} {int(time.time())}"
     t.ssh(f"logger -t labtest '{stamp}'")
     base = (push.pushes(t) or [env["base"]])[-1]
@@ -238,17 +253,36 @@ def _radios_back(ctl, r, radios):
         r["also_changed"] = sorted(set(r["also_changed"]) | {"Device.radio_table"})
 
 
-def _put_back(env, row, r, path, old, pushed, before, cut, radios=None):
-    t, ctl = env["t"], env["ctl"]
+def _controller_back(env, name, puts, r, radios):
+    """The old values back on the controller, and read back. puts: [(obj, path, old)]."""
+    ctl = env["ctl"]
     try:
-        ctl.put(path, old)
+        for _, path, old in puts:
+            ctl.put(path, old)
         if radios:
             _radios_back(ctl, r, radios)
-        now = _locate(env, row["obj"])
+        held = [_locate(env, obj) for obj, _, _ in puts]
     except Exception as e:  # noqa: BLE001 -- any failure here leaves the setting flipped
-        raise PutBackFailed(f"{row['name']}: put-back failed: {e}") from None
-    if now is None or any(now[1].get(k, False) != v for k, v in old.items()):
-        raise PutBackFailed(f"{row['name']}: put-back failed: the controller still holds the new value")
+        raise PutBackFailed(f"{name}: put-back failed: {e}") from None
+    if any(now is None or any(now[1].get(k, False) != v for k, v in old.items())
+           for now, (_, _, old) in zip(held, puts)):
+        raise PutBackFailed(f"{name}: put-back failed: the controller still holds the new value")
+
+
+def _not_back(env, before):
+    """What on the router still differs from `before`, once it had its time to go back."""
+    gone = snapshot.diff(before, _snap(env), env["ignore"])
+    for _ in range(BACK_WAIT // (2 * POLL)):  # each round: a sleep plus a _snap of at least one POLL
+        if not gone:
+            break
+        time.sleep(POLL)
+        gone = snapshot.diff(before, _snap(env), env["ignore"])
+    return gone
+
+
+def _put_back(env, row, r, path, old, pushed, before, cut, radios=None):
+    ctl = env["ctl"]
+    _controller_back(env, row["name"], [(row["obj"], path, old)], r, radios)
     if cut:
         return  # the router side is set right by the heal and the reconnect
     if pushed is not None:
@@ -261,17 +295,92 @@ def _put_back(env, row, r, path, old, pushed, before, cut, radios=None):
             _radios_back(ctl, r, radios)
         except Exception as e:  # noqa: BLE001 -- an AP left on the controller's channel
             raise PutBackFailed(f"{row['name']}: radio_table put-back failed: {e}") from None
-    gone = snapshot.diff(before, _snap(env), env["ignore"])
-    for _ in range(BACK_WAIT // (2 * POLL)):  # each round: a sleep plus a _snap of at least one POLL
-        if not gone:
-            break
-        time.sleep(POLL)
-        gone = snapshot.diff(before, _snap(env), env["ignore"])
+    gone = _not_back(env, before)
     if gone and _known(gone):
         _note(r, _known(gone))
     elif gone:
         r.update(result="broken", back=gone, note="; ".join(x for x in (r["note"], f"did not go back: {gone[:3]}") if x))
     _drop_journal(env["conf"])
+
+
+def _batches(conf, rows, batch):
+    """The rows that sent nothing when a finished run last had them, in groups of at most BATCH. A group takes
+    rows from all over the list, so few of them share an object."""
+    last = {}
+    if batch:
+        for p in sorted(glob.glob(os.path.join(conf["results_dir"], "table-*-2*-*.json")), key=os.path.getmtime):
+            with open(p) as f:
+                d = json.load(f)
+            if d.get("finished"):
+                last.update({r["name"]: r["result"] for r in d["rows"]})
+    quiet = sorted((r for r in rows if last.get(r["name"]) == "not_sent" and r["obj"] != catalog.PORTS),
+                   key=lambda r: r["obj"])
+    n = -(-len(quiet) // BATCH)
+    return [quiet[i::n] for i in range(n)]
+
+
+def _batch(env, rows):
+    """Flip all of `rows`, wait once, put them back. A result per row when the controller sent nothing and the
+    router did not move; None when something moved, so each row has to run alone."""
+    t, ctl, start = env["t"], env["ctl"], time.monotonic()
+    out, held, base = [_result(row) for row in rows], {}, env["base"]
+    before, radios = _snap(env), _radios(ctl, {"obj": None})
+    try:
+        for row, r in zip(rows, out):
+            plan = _plan(env, row)
+            if isinstance(plan, str):
+                r["note"] = plan
+                continue
+            path, new, old = plan
+            old = {**old, **(held[path][2] if path in held else {})}  # the value from before the first flip wins
+            _write_journal(env["conf"], {"batch": [{"path": p, "old": o} for _, p, o in
+                                                   {**held, path: (row["obj"], path, old)}.values()]})
+            try:
+                ctl.put(path, new)
+            except unifi.Refused as e:
+                r["note"] = str(e)
+                continue
+            held[path] = (row["obj"], path, old)
+            r["result"] = "not_sent"
+        pushed = _new_push(env, base)
+    finally:
+        _controller_back(env, f"batch {', '.join(r['name'] for r in rows)}", list(held.values()),
+                         {"also_changed": []}, radios)
+        _drop_journal(env["conf"])
+    moved = snapshot.diff(before, _snap(env), env["ignore"])
+    late = [p for p in push.pushes(t) if p["cfgversion"] != base["cfgversion"] and push.sent(base, p)]
+    if not pushed and not late and (not moved or _known(moved)):
+        for r in out:
+            r["secs"] = round((time.monotonic() - start) / len(rows))
+        return out
+    env["base"] = _baseline(env)
+    gone = _not_back(env, before)
+    if gone and not _known(gone):
+        raise PutBackFailed(f"batch {', '.join(r['name'] for r in rows)}: put-back failed: the router did not go "
+                            f"back: {gone[:3]}")
+    return None
+
+
+def _run_batches(env, out, batches, save):
+    """Run the batches; the names of the rows that are done."""
+    names = set()
+    for b in batches:
+        try:
+            res = _batch(env, b)
+        except PutBackFailed as e:
+            out["stopped"] = str(e)
+        except CutOff:
+            res, (_, out["stopped"]) = None, _recover(env)  # which row did it: each one runs alone
+        if out["stopped"]:
+            out["rows"].append(dict(_result(b[0]), name=f"batch of {b[0]['name']}", result="broken",
+                                    note=out["stopped"]))
+            save()
+            break
+        if res:
+            names |= {r["name"] for r in res}
+            out["rows"] += fixtures.scrub(res)
+            save()
+    return names
 
 
 def _baseline(env, tries=3):
@@ -327,23 +436,30 @@ def _finish(conf, out):
     out["pass"] = out["finished"] and not c["broken"]
 
 
-def run(conf, t, ctl, rows, push_wait=PUSH_WAIT, apply_wait=APPLY_WAIT):
+def run(conf, t, ctl, rows, push_wait=PUSH_WAIT, apply_wait=APPLY_WAIT, batch=True):
     ctl.login()
     jp = _journal(conf)
     if os.path.exists(jp):  # a run died mid-row: its setting goes back before anything else
         with open(jp) as f:
             j = json.load(f)
-        try:
-            ctl.put(j["path"], j["old"])
-        except unifi.Refused as e:
-            if "api.err.IdInvalid" not in str(e):
-                raise
-            # the object is gone (a fixture the clean-up deleted): nothing left to put back
+        for e in j.get("batch", [j]):
+            try:
+                ctl.put(e["path"], e["old"])
+            except unifi.Refused as err:
+                if "api.err.IdInvalid" not in str(err):
+                    raise
+                # the object is gone (a fixture the clean-up deleted): nothing left to put back
         os.remove(jp)
     fixtures.clean(ctl, conf)  # a dead run's ties and fixtures go too
     env = {"conf": conf, "t": t, "ctl": ctl, "wlan": conf["row_wlan"], "push_wait": push_wait,
            "apply_wait": apply_wait}
     out = {"pass": False, "finished": False, "stopped": None, "counts": {}, "rows": []}
+
+    def save():
+        _finish(conf, out)
+        results.save(conf, "table", out)
+
+    batches = _batches(conf, rows, batch)
     push.on(t)
     heal.arm(t)
     try:
@@ -355,7 +471,8 @@ def run(conf, t, ctl, rows, push_wait=PUSH_WAIT, apply_wait=APPLY_WAIT):
                     pass  # its rows say "no fixture"
             env["ignore"] = _rest(env)
             env["base"] = _baseline(env)
-            for row in rows:
+            done = _run_batches(env, out, batches, save)
+            for row in [] if out["stopped"] else [r for r in rows if r["name"] not in done]:
                 try:
                     res = one(env, row)
                 except PutBackFailed as e:
@@ -365,12 +482,10 @@ def run(conf, t, ctl, rows, push_wait=PUSH_WAIT, apply_wait=APPLY_WAIT):
                     note, out["stopped"] = _recover(env)
                     res = {"name": row["name"], "result": "broken", "note": note, "sent": [], "changed": [], "secs": 0}
                 out["rows"].append(fixtures.scrub(res))
-                _finish(conf, out)
-                results.save(conf, "table", out)
+                save()
                 if out["stopped"]:
                     break
-            else:
-                out["finished"] = True
+            out["finished"] = not out["stopped"]
     finally:
         try:
             push.off(t)

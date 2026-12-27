@@ -107,7 +107,8 @@ class FixturesTest(unittest.TestCase):
         fixtures.make(ctl, "RadiusProfile", self.conf, "h")
         secret = ctl.calls[0][2]["auth_servers"][0]["x_secret"]
         self.assertGreaterEqual(len(secret), 16)
-        table._write_journal(self.conf, "rest/radiusprofile/f1", {"auth_servers": [{"x_secret": secret}]})
+        table._write_journal(self.conf, {"path": "rest/radiusprofile/f1",
+                                          "old": {"auth_servers": [{"x_secret": secret}]}})
         results.save(self.conf, "table", fixtures.scrub({"rows": [{"changed": [f"+auth_server_shared_secret={secret}"]}]}))
         for name in os.listdir(self.dir):
             with open(os.path.join(self.dir, name)) as f:

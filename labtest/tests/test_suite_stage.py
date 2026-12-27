@@ -35,29 +35,33 @@ class StageTest(unittest.TestCase):
 
     def test_release_stops_at_the_first_failing_stage(self):
         ok, bad = [("a", True, "")], [("b", False, "broke")]
-        with mock.patch("labtest.run.safety", return_value=ok), mock.patch("labtest.run.vm_stage", return_value=bad), \
-                mock.patch("labtest.run.single.run") as single_run:
+        good = {"checks": [], "pass": True}
+        with mock.patch("labtest.run.safety", return_value=ok + bad), mock.patch("labtest.run.vm_stage") as vm, \
+                mock.patch("labtest.run.single.run", return_value=good), \
+                mock.patch("labtest.run.multi.run", return_value=good):
             out = run.release(self.args)
         self.assertEqual(out, ok + bad)
-        single_run.assert_not_called()
+        vm.assert_not_called()
 
-    def test_release_runs_all_four_in_order(self):
+    def test_release_runs_all_four_the_short_ones_first(self):
         one = {"checks": [{"name": "ready", "ok": True, "detail": ""}], "pass": True}
         with mock.patch("labtest.run.safety", return_value=[("s", True, "")]), \
                 mock.patch("labtest.run.vm_stage", return_value=[("v", True, "")]), \
                 mock.patch("labtest.run.single.run", return_value=one), \
                 mock.patch("labtest.run.multi.run", return_value=one):
             out = run.release(self.args)
-        self.assertEqual([c[0] for c in out], ["s", "v", "single.ready", "multi.ready"])
+        self.assertEqual([c[0] for c in out], ["single.ready", "multi.ready", "s", "v"])
 
     def test_release_logs_progress_as_it_goes(self):
-        with mock.patch("labtest.run.safety", return_value=[("s", True, "")]), \
-                mock.patch("labtest.run.vm_stage", return_value=[("v", False, "broke")]), \
+        def one(ok):
+            return {"checks": [{"name": "ready", "ok": ok, "detail": ""}], "pass": ok}
+        with mock.patch("labtest.run.single.run", return_value=one(True)), \
+                mock.patch("labtest.run.multi.run", return_value=one(False)), \
                 mock.patch("labtest.run._log") as log:
             run.release(self.args)
         self.assertEqual([c.args[0] for c in log.call_args_list],
-                         ["release 1/4 safety: start", "release 1/4 safety: 1 pass, 0 fail",
-                          "release 2/4 vm: start", "release 2/4 vm: 0 pass, 1 fail", "release: stopped at vm"])
+                         ["release 1/4 single: start", "release 1/4 single: 1 pass, 0 fail",
+                          "release 2/4 multi: start", "release 2/4 multi: 0 pass, 1 fail", "release: stopped at multi"])
 
     def test_main_exit_codes(self):
         one = {"checks": [{"name": "ready", "ok": False, "detail": "vm1 is not reachable"}], "pass": False}
