@@ -188,6 +188,63 @@ return {
 		end
 	},
 	{
+		-- lua-openssl 0.8.5 (OpenWrt 24.10) has no AAD flag on ctx:update and
+		-- encrypts the AAD as plaintext. A second copy of crypto.lua runs here on
+		-- a binding that drops the flag the same way.
+		name = "crypto: GCM is right on a lua-openssl without the AAD flag (0.8.5, OpenWrt 24.10)",
+		fn = function()
+			if not crypto.gcm_available() then
+				if os.getenv("OPENUF_REQUIRE_GCM") == "1" then
+					error("OPENUF_REQUIRE_GCM=1 but no GCM backend -- CI must install lua-openssl")
+				end
+				return skip("GCM without the AAD flag (no backend)")
+			end
+			local real = require("openssl")
+			local function wrap(ctx)
+				return {
+					ctrl    = function(_, ...) return ctx:ctrl(...) end,
+					init    = function(_, ...) return ctx:init(...) end,
+					padding = function(_, ...) return ctx:padding(...) end,
+					update  = function(_, data) return ctx:update(data) end,
+					final   = function() return ctx:final() end,
+				}
+			end
+			local old = {cipher = setmetatable({get = function(name)
+				local c = real.cipher.get(name)
+				return {encrypt_new = function() return wrap(c:encrypt_new()) end,
+				        decrypt_new = function() return wrap(c:decrypt_new()) end}
+			end}, {__index = real.cipher})}
+			package.loaded.openssl = old
+			local ok, c = pcall(dofile, "openuf/crypto.lua")
+			package.loaded.openssl = real
+			assert_true(ok, tostring(c))
+
+			-- the pycryptodome vector above
+			local key = "000102030405060708090a0b0c0d0e0f"
+			local iv  = c.hex_to_bin("101112131415161718191a1b1c1d1e1f")
+			local aad = {}
+			for i = 0, 39 do aad[#aad + 1] = string.char(i) end
+			aad = table.concat(aad)
+			local ct, tag = c.aes_gcm_encrypt(key, iv, '{"_type":"state","probe":42}', aad)
+			assert_eq(c.bin_to_hex(ct), "bebca8c204c241aaec3ab0f6c05b4af5d9df50ed0264c2da93b2b5eb", "ciphertext")
+			assert_eq(c.bin_to_hex(tag), "245b6d60f69b94d3d94bc4e46ac809a7", "tag")
+
+			-- both ways against the binding that has the flag, over every length class
+			for _, n in ipairs({0, 1, 15, 16, 17, 4096, 70001}) do
+				for _, a in ipairs({"", "x", string.rep("h", 16), string.rep("h", 40)}) do
+					local pt = string.rep("openUF ", 10001):sub(1, n)
+					local want_ct, want_tag = crypto.aes_gcm_encrypt(key, iv, pt, a)
+					local got_ct, got_tag = c.aes_gcm_encrypt(key, iv, pt, a)
+					local what = n .. " bytes, " .. #a .. " AAD"
+					assert_true(got_ct == want_ct and got_tag == want_tag, "encrypt: " .. what)
+					assert_true(c.aes_gcm_decrypt(key, iv, want_ct, want_tag, a) == pt, "decrypt: " .. what)
+				end
+			end
+			assert_error(function() c.aes_gcm_decrypt(key, iv, ct, string.rep("\0", 16), aad) end, "wrong tag")
+			assert_error(function() c.aes_gcm_decrypt(key, iv, ct, tag, string.rep("\2", 40)) end, "wrong AAD")
+		end
+	},
+	{
 		name = "crypto: GCM decrypt refuses a tag that is not 16 bytes",
 		fn = function()
 			local ok, err = pcall(crypto.aes_gcm_decrypt, crypto.DEFAULT_KEY, string.rep("\0", 16), "", "12345678", "")

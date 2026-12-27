@@ -157,6 +157,74 @@ function M.aes_cbc_decrypt(key_hex, iv, ciphertext)
 	end
 end
 
+-- lua-openssl learnt ctx:update(data, true) = AAD after 0.8.5, the version
+-- OpenWrt 24.10 ships. 0.8.5 encrypts the AAD as plaintext instead: every
+-- ciphertext and tag after it is wrong, the controller answers HTTP 400 and the
+-- AP stays at "Adopting" (found by yesrab/openUF 6702c4e and finneu/openUF
+-- 2ac9e00). Asked once: only a binding with the flag returns "" for AAD.
+local _aad_flag
+local function _has_aad_flag()
+	if _aad_flag == nil then
+		local ctx = _ossl.cipher.get("aes-128-gcm"):encrypt_new()
+		ctx:init(string.rep("\0", 16), string.rep("\0", 12))
+		_aad_flag = ctx:update("probe", true) == ""
+	end
+	return _aad_flag
+end
+
+-- One AES-128-GCM pass without AAD: the context and its output.
+local function _gcm_pass(new, key, iv, data)
+	local C   = _ossl.cipher
+	local c   = C.get("aes-128-gcm")
+	local ctx = c[new](c)
+	ctx:ctrl(C.EVP_CTRL_GCM_SET_IVLEN, #iv)
+	ctx:init(key, iv)
+	ctx:padding(false)
+	return ctx, #data > 0 and ctx:update(data) or ""
+end
+
+-- The tag over (aad, ct) from a binding that cannot take AAD. OpenSSL first tags
+-- the ciphertext aad .. zero padding .. ct with no AAD. GCM hashes the same
+-- blocks for that and for the real pair; only the last one, the two lengths,
+-- differs. So the real tag is that tag XOR (difference of the lengths) * H, one
+-- multiplication in GF(2^128) (NIST SP 800-38D, section 6.3).
+local function _gcm_tag_no_flag(key, iv, aad, ct)
+	local C   = _ossl.cipher
+	local all = aad .. string.rep("\0", -#aad % 16) .. ct
+	local _, pt = _gcm_pass("decrypt_new", key, iv, all)
+	local ctx = _gcm_pass("encrypt_new", key, iv, pt)
+	ctx:final()
+	local tag = ctx:ctrl(C.EVP_CTRL_GCM_GET_TAG, 16)
+
+	local ecb = C.get("aes-128-ecb"):encrypt_new()
+	ecb:init(key)
+	ecb:padding(false)
+	local h = ecb:update(string.rep("\0", 16)) .. ecb:final()
+
+	local bit = (package.loaded["openuf.util"]
+		or assert(loadfile("util.lua") or loadfile("openuf/util.lua"))()).bit()
+	local band, bxor, rshift, lshift = bit.band, bit.bxor, bit.rshift, bit.lshift
+	local v, z = {}, {0, 0, 0, 0}
+	for w = 1, 4 do
+		local a, b, c, d = h:byte(4 * w - 3, 4 * w)
+		v[w] = ((a * 256 + b) * 256 + c) * 256 + d
+	end
+	local x = {0, #aad * 8, 0, bxor(#ct * 8, #all * 8)}
+	for i = 0, 127 do
+		if band(rshift(x[math.floor(i / 32) + 1], 31 - i % 32), 1) == 1 then
+			for w = 1, 4 do z[w] = bxor(z[w], v[w]) end
+		end
+		local low = band(v[4], 1)
+		for w = 4, 2, -1 do v[w] = bxor(rshift(v[w], 1), lshift(band(v[w - 1], 1), 31)) end
+		v[1] = bxor(rshift(v[1], 1), low == 1 and 0xe1000000 or 0)
+	end
+	local out = {}
+	for i = 0, 15 do
+		out[i + 1] = string.char(bxor(tag:byte(i + 1), band(rshift(z[math.floor(i / 4) + 1], 24 - 8 * (i % 4)), 255)))
+	end
+	return table.concat(out)
+end
+
 -- AES-128-GCM encrypt (requires luacrypto with AEAD/GCM support)
 -- aad: optional binary string for authenticated additional data (the 40-byte
 --      TNBU header per amd989/unifi-gateway; nil = no AAD)
@@ -166,6 +234,10 @@ function M.aes_gcm_encrypt(key_hex, iv, plaintext, aad)
 	if _ossl_ok then
 		-- The TNBU IV field is 16 bytes; OpenSSL GCM defaults to a 12-byte
 		-- nonce, so SET_IVLEN must precede init to accept the full IV.
+		if aad and #aad > 0 and not _has_aad_flag() then
+			local _, ct = _gcm_pass("encrypt_new", key, iv, plaintext)
+			return ct, _gcm_tag_no_flag(key, iv, aad, ct)
+		end
 		local C   = _ossl.cipher
 		local ctx = C.get("aes-128-gcm"):encrypt_new()
 		ctx:ctrl(C.EVP_CTRL_GCM_SET_IVLEN, #iv)
@@ -197,6 +269,13 @@ function M.aes_gcm_decrypt(key_hex, iv, ciphertext, tag, aad)
 	if type(tag) ~= "string" or #tag ~= 16 then error("aes_gcm_decrypt: tag is not 16 bytes") end
 	local key = M.hex_to_bin(key_hex)
 	if _ossl_ok then
+		if aad and #aad > 0 and not _has_aad_flag() then
+			if _gcm_tag_no_flag(key, iv, aad, ciphertext) ~= tag then
+				error("aes_gcm_decrypt: authentication tag verification failed")
+			end
+			local _, pt = _gcm_pass("decrypt_new", key, iv, ciphertext)
+			return pt
+		end
 		local C   = _ossl.cipher
 		local ctx = C.get("aes-128-gcm"):decrypt_new()
 		ctx:ctrl(C.EVP_CTRL_GCM_SET_IVLEN, #iv)
