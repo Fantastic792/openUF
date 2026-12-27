@@ -63,7 +63,8 @@ def table_stage(args):
     if not conf.get("fields_dir") or not os.path.isdir(conf["fields_dir"]):
         return [("table", False, "no fields_dir")]
     todo = [r for r in rows.build(catalog.load(conf["fields_dir"])) if re.search(args.only, r["name"])][:args.limit]
-    r = table.run(conf, target.get_target(conf, args.target), unifi.Controller(conf), todo)
+    r = table.run(conf, target.get_target(conf, args.target), unifi.Controller(conf), todo,
+                  batch=not args.no_batch)
     detail = report.counts_line(r) + (f"; stopped: {r['stopped']}" if r["stopped"] else "") + \
         (f"; left on target: {r['left']}" if r.get("left") else "")
     return [("table", r["pass"], detail, True)]
@@ -161,8 +162,8 @@ def _suite(mod, name):
 
 
 def release(args):
-    return _chain("release", [("safety", safety, args), ("vm", vm_stage, args),
-                              ("single", _suite(single, "single"), args), ("multi", _suite(multi, "multi"), args)])
+    return _chain("release", [("single", _suite(single, "single"), args), ("multi", _suite(multi, "multi"), args),
+                              ("safety", safety, args), ("vm", vm_stage, args)])  # the short ones first
 
 
 # stage name -> function(args) returning [(check_name, passed, detail)]
@@ -179,6 +180,8 @@ def main(argv=None):
     ap.add_argument("--target", default="vm1")
     ap.add_argument("--only", default="", help="table: run only rows whose name matches this regex")
     ap.add_argument("--limit", type=int, default=None, help="table: at most this many rows")
+    ap.add_argument("--no-batch", action="store_true",
+                    help="table: every row alone, also those that sent nothing last time")
     ap.add_argument("--hours", type=float, default=24, help="soak: how long")
     args = ap.parse_args(argv)
     if args.stage not in STAGES:

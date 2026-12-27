@@ -454,6 +454,137 @@ class TableTest(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.dir, "table.md")))
         heal.disarm.assert_called()
 
+    # rows that sent nothing in the last run, flipped together
+    def quiet_before(self, *names, finished=True):
+        with open(os.path.join(self.dir, "table-abc-20261201-0100.json"), "w") as f:
+            json.dump({"finished": finished, "rows": [{"name": n, "result": "not_sent"} for n in names]}, f)
+
+    def two(self):
+        self.ctl.obj["l2_isolation"] = False
+        return [row(keys=["hide_ssid", "l2_isolation"]), row(key="l2_isolation", keys=["hide_ssid", "l2_isolation"])]
+
+    def test_rows_that_sent_nothing_last_time_share_one_wait(self):
+        self.r.sends = False
+        self.quiet_before("WlanConf.hide_ssid", "WlanConf.l2_isolation")
+        with mock.patch("labtest.table._baseline", return_value=self.r.pushes[-1]), \
+                mock.patch("labtest.table._new_push", return_value=None) as wait:
+            out, _, _ = self.run_table(self.two())
+        self.assertEqual({x["name"]: x["result"] for x in out["rows"]},
+                         {"WlanConf.hide_ssid": "not_sent", "WlanConf.l2_isolation": "not_sent"})
+        self.assertEqual(wait.call_count, 1)
+        # each one flipped, then the values from before the first flip go back in one put
+        self.assertEqual(self.flips(), [{"hide_ssid": True}, {"l2_isolation": True},
+                                        {"hide_ssid": False, "l2_isolation": False}])
+        self.assertFalse(os.path.exists(self.journal()))
+        self.assertTrue(out["pass"])
+
+    def test_a_batch_that_sends_something_runs_again_row_by_row(self):
+        self.quiet_before("WlanConf.hide_ssid", "WlanConf.l2_isolation")
+        with mock.patch("labtest.table._baseline", side_effect=lambda env: self.r.pushes[-1]), \
+                mock.patch("labtest.table.one", side_effect=lambda env, r: dict(table._result(r), result="ignored")) as one:
+            out, _, _ = self.run_table(self.two())
+        self.assertEqual([c.args[1]["name"] for c in one.call_args_list],
+                         ["WlanConf.hide_ssid", "WlanConf.l2_isolation"])
+        self.assertEqual([x["result"] for x in out["rows"]], ["ignored", "ignored"])
+        self.assertEqual((self.ctl.obj["hide_ssid"], self.ctl.obj["l2_isolation"]), (False, False))
+
+    def test_pushes_from_before_the_batch_do_not_count(self):
+        # the lab, 2026-12-27: the baseline's own flip was among the last five pushes, so every batch ran again
+        self.ctl.force_push("w1")
+        self.ctl.force_push("w1")
+        self.r.sends = False
+        res, why = table._batch(self.env(), self.two())
+        self.assertEqual(([x["result"] for x in res], why), (["not_sent", "not_sent"], ""))
+
+    def test_only_the_half_that_sends_runs_row_by_row(self):
+        rows = [dict(row(), name=f"WlanConf.k{i}") for i in range(8)]
+        self.quiet_before(*[r["name"] for r in rows])
+        asked = []
+
+        def batch(env, b):
+            asked.append(len(b))
+            if any(r["name"] == "WlanConf.k5" for r in b):
+                return None, "sent: led"
+            return [dict(table._result(r), result="not_sent") for r in b], ""
+        with mock.patch("labtest.table._batch", side_effect=batch), \
+                mock.patch("labtest.table.one", side_effect=lambda env, r: dict(table._result(r), result="ignored")) as one:
+            out, _, _ = self.run_table(rows)
+        self.assertEqual([c.args[1]["name"] for c in one.call_args_list],
+                         ["WlanConf.k4", "WlanConf.k5"])
+        self.assertEqual(asked, [8, 4, 4, 2, 2])  # a pair that sends goes straight to single rows
+        self.assertEqual((out["counts"]["not_sent"], out["counts"]["ignored"]), (6, 2))
+        self.assertEqual(out["reruns"][0]["why"], "sent: led")
+
+    def test_a_push_that_comes_after_the_wait_is_not_missed(self):
+        self.quiet_before("WlanConf.hide_ssid", "WlanConf.l2_isolation")
+        with mock.patch("labtest.table._baseline", side_effect=lambda env: self.r.pushes[0]), \
+                mock.patch("labtest.table._new_push", return_value=None):
+            res, why = table._batch(dict(self.env(), base=self.r.pushes[0]), self.two())
+        self.assertIsNone(res)
+        self.assertIn("hide_ssid", why)
+
+    def test_a_router_change_without_a_push_is_not_missed(self):
+        self.r.sends = False
+        real = self.ctl.put
+        self.ctl.put = lambda path, body: (real(path, body), self.r.lines.append("odd=1"))
+        with mock.patch("labtest.table._baseline", side_effect=lambda env: self.r.pushes[-1]):
+            with self.assertRaises(table.PutBackFailed):  # it never goes back: no row may start from there
+                table._batch(self.env(), self.two())
+
+    def test_a_refused_row_in_a_batch_is_not_covered(self):
+        self.r.sends, real = False, self.ctl.put
+
+        def put(path, body):
+            if body == {"l2_isolation": True}:
+                raise unifi.Refused("controller refused x")
+            real(path, body)
+        self.ctl.put = put
+        res, _ = table._batch(self.env(), self.two())
+        self.assertEqual([(x["result"], x["note"]) for x in res],
+                         [("not_sent", ""), ("not_covered", "controller refused x")])
+
+    def test_a_cut_off_batch_runs_again_row_by_row(self):
+        self.quiet_before("WlanConf.hide_ssid", "WlanConf.l2_isolation")
+        with mock.patch("labtest.table._batch", side_effect=table.CutOff), \
+                mock.patch("labtest.table._recover", return_value=("healed", None)), \
+                mock.patch("labtest.table.one", side_effect=lambda env, r: dict(table._result(r), result="ignored")) as one:
+            out, _, _ = self.run_table(self.two())
+        self.assertEqual(one.call_count, 2)
+        self.assertTrue(out["finished"])
+
+    def test_a_failed_batch_put_back_stops_the_run_and_keeps_the_journal(self):
+        self.r.sends, real = False, self.ctl.put
+
+        def put(path, body):
+            if len(body) == 2:
+                raise RuntimeError("controller: HTTP 500")
+            real(path, body)
+        self.ctl.put = put
+        self.quiet_before("WlanConf.hide_ssid", "WlanConf.l2_isolation")
+        with mock.patch("labtest.table._baseline", return_value=self.r.pushes[-1]):
+            out, _, _ = self.run_table(self.two() + [row(key="other")])
+        self.assertIn("put-back", out["stopped"])
+        self.assertFalse(out["finished"] or out["pass"])
+        with open(self.journal()) as f:
+            self.assertEqual(json.load(f)["batch"],
+                             [{"path": "rest/wlanconf/w1", "old": {"hide_ssid": False, "l2_isolation": False}}])
+
+    def test_a_pending_batch_is_put_back_at_start(self):
+        with open(self.journal(), "w") as fh:
+            json.dump({"batch": [{"path": "rest/wlanconf/w1", "old": {"hide_ssid": True}},
+                                 {"path": "rest/wlanconf/w1", "old": {"l2_isolation": True}}]}, fh)
+        self.ctl.puts.clear()
+        self.run_table([])
+        self.assertEqual([b for _, b in self.ctl.puts[:2]], [{"hide_ssid": True}, {"l2_isolation": True}])
+        self.assertFalse(os.path.exists(self.journal()))
+
+    def test_no_batch_and_an_unfinished_run_keep_row_by_row(self):
+        self.quiet_before("WlanConf.hide_ssid", "WlanConf.l2_isolation")
+        self.assertEqual(table._batches(self.conf, self.two(), False), [])
+        self.assertEqual([len(b) for b in table._batches(self.conf, self.two(), True)], [2])
+        self.quiet_before("WlanConf.hide_ssid", "WlanConf.l2_isolation", finished=False)
+        self.assertEqual(table._batches(self.conf, self.two(), True), [])
+
     def test_broken_row_fails_the_run(self):
         self.r.logs_error = True
         out, _, _ = self.run_table([row()])
