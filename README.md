@@ -392,10 +392,17 @@ than a few hours. The upstream projects' results for some of these are
 - **"Open UniFi Network" opens port 8443 on a UniFi OS controller**, because that is the link
   UniFi OS sends. 1.0.9 adds a second button, **UniFi OS (port 443)**, beside it whenever the
   link is on 8443. Not yet checked on a router; until then open `https://<controller address>/`.
-- **Services → openUF → Overview shows the wrong LED status.** Its "Status LED" row prints
-  only the name of the LED in the hardware profile (for example `green:status`), not what the
-  LED is doing, so it can say green while the LED is red, blinking or off. The openUF device
-  page reads the LED live and shows its real colour and state: trust that one.
+
+**Fixed in 1.0.10 alpha 1** ([release notes](docs/release-notes/1.0.10_alpha1.md)), still in 1.0.9:
+
+- On OpenWrt 24.10 the AP could stay at "Adopting", and WiFi could go down on WPA2/WPA3 or
+  fast-roaming networks. Proven by unit tests, not on a 24.10 router.
+- Client Isolation did nothing with Multicast Enhancement or Proxy ARP on.
+- Transmit Power set back to Auto could keep the last Custom value.
+- WiFi settings that could not be saved, and a failed switch back to DHCP, counted as done.
+- A hung usteer (band steering) stayed hung.
+- LuCI's Overview prints only the status LED's name, not what the LED is doing. Until then
+  trust the openUF device page.
 
 **New in 1.0.9** ([release notes](docs/release-notes/1.0.9.md)):
 
