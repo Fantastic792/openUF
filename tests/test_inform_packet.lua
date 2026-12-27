@@ -2077,6 +2077,12 @@ return {
 			assert_eq(rt[1].tx_power, "low", "Transmit Power Low reaches rf_config")
 			assert_eq(rt[2].tx_power, "medium", "Transmit Power Medium reaches rf_config")
 			assert_eq(rt[3].tx_power, "auto", "High stays the driver's max")
+			-- The controller keeps sending the last Custom dBm after the switch back.
+			rt = inform._parse_wifi_system_cfg(
+				"radio.1.phyname=radio0\nradio.1.txpower=1\nradio.1.txpower_mode=auto\n"
+				.. "radio.2.phyname=radio1\nradio.2.txpower=12\nradio.2.txpower_mode=custom\n")
+			assert_eq(rt[1].tx_power, "auto", "mode Auto wins over an old number")
+			assert_eq(rt[2].tx_power, 12, "Custom takes the number")
 
 			assert_eq(#vap_table, 1, "one vap parsed (only wireless.1.* present)")
 			assert_eq(vap_table[1].ssid, "openuf-test", "ssid from wireless.1.ssid")

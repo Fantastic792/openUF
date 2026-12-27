@@ -3423,7 +3423,10 @@ function M._parse_wifi_system_cfg(sys_raw)
 				-- Transmit Power Low/Medium arrive as txpower=auto plus
 				-- txpower_mode=low|medium: the mode wins, rf_config turns it
 				-- into dBm below the radio's max (High is plain auto = max).
-				tx_power = ((r.txpower_mode == "low" or r.txpower_mode == "medium") and r.txpower_mode)
+				-- Mode auto wins over a number: the controller keeps sending the
+				-- last Custom dBm after the switch back (vulturm/openUF b53798d).
+				tx_power = ((r.txpower_mode == "low" or r.txpower_mode == "medium" or r.txpower_mode == "auto")
+						and r.txpower_mode)
 					or tonumber(r.txpower) or (r.txpower == "auto" and "auto" or nil),
 				-- nil for an absent/unrecognized token, leaving htmode alone.
 				htmode   = _htmode_from_ieee_mode(r.ieee_mode),
