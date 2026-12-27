@@ -5179,17 +5179,23 @@ function M.handle_response(json_str, st, cfg)
 					-- grant a new lease (confirmed live: this validation
 					-- container's Docker bridge has none -- udhcpc timed out
 					-- and left the interface with no address at all).
+					-- A refused UCI commit leaves lan static, so the record
+					-- stays static too (jonasevcik/openUF f6632f7).
+					local reverted = true
 					if st.ip_mode == "static" then
-						M._netconfig.apply_dhcp(iface, ifname)
+						reverted = M._netconfig.apply_dhcp(iface, ifname) or not iface
 						M._populate_net_info(st, cfg)  -- re-read the freshly-leased address
 					end
-					st.ip_mode = "dhcp"
-					st.static_ip, st.static_netmask, st.static_gateway = nil, nil, nil
+					if reverted then
+						st.ip_mode = "dhcp"
+						st.static_ip, st.static_netmask, st.static_gateway, st.static_dns = nil, nil, nil, nil
+					else
+						io.stderr:write("inform: DHCP not applied; IP Settings left as they were\n")
+					end
 					-- DNS is deliberately NOT touched here: the lease supplies
 					-- it, and rewriting resolv.conf on every steady-state "still
 					-- DHCP" push would fight the DHCP client for ownership --
 					-- the same hazard as the flush+re-lease guarded above.
-					st.static_dns = nil
 				else
 					local applied = M._netconfig.apply_static(iface, ip, netmask, gateway, dns, ifname)
 					-- A failed apply (UCI commit refused, overlay full) is not
