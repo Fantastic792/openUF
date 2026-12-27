@@ -17,6 +17,14 @@ const callRevert = rpc.declare({
 	method: 'revert'
 });
 
+// The profile's LED name plus what the LED does now (led_status in luci.openuf).
+function ledText(name, led) {
+	const state = { on: _('on'), off: _('off'), blink: _('blinking'), activity: _('flickering with activity') };
+	if (!name || !led || !state[led.state])
+		return name;
+	return '%s (%s)'.format(name, led.on.filter(Boolean).join(' + ') + ' ' + state[led.state]).replace('( ', '(');
+}
+
 // Ages against the device's own clock (the probe sends `now`), never the
 // browser's: a board whose clock is days off would make every contact look
 // ancient.
@@ -102,7 +110,7 @@ function deviceBlock(s) {
 		[ _('Ethernet sockets'), sockets ],
 		[ _('Interface the controller identifies the device by'), mm.lan_cpueth ],
 		[ _('Radios reported to the controller'), arr(mm.hwassign).length ? arr(mm.hwassign).join(', ') : _('all') ],
-		[ _('Status LED'), mm.led || _('none, so "Locate" in the controller has no effect') ],
+		[ _('Status LED'), ledText(mm.led, s.led) || _('none, so "Locate" in the controller has no effect') ],
 		[ _('Presented to the controller as'), identity ],
 		[ _('Configured through'), s.uci_managed ? _('/etc/config/openuf (the Settings page)') :
 			_('conf.lua, from a tarball install. Saving the Settings page moves the configuration to /etc/config/openuf') ],
