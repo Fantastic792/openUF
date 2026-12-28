@@ -428,6 +428,17 @@ Proven in the VM lab only; not verified on a router:
   after about two minutes, and back when the cable works again.
 - The controller's nightly radar clean-up could take all 5 GHz SSIDs of a meshed AP off the air.
 
+**Fixed in 1.0.10 alpha 5** ([release notes](docs/release-notes/1.0.10_alpha5.md)), still in 1.0.9.
+Proven in the VM lab only (the LED ones by unit tests); not verified on a router:
+
+- After an OpenWrt firmware update openUF was gone. It now installs itself again (25.12, feed installs).
+- No band steering or roaming help on the 5 GHz SSIDs of a meshed AP.
+- An SSID that did not start went unnoticed; the log and `selfcheck.sh` name it now.
+- A LuCI change that was not confirmed in time undid a controller change that came meanwhile.
+- A WLAN schedule did nothing after a reboot until the controller answered.
+- A radio whose automatic channel choice failed got the first channel, not the least busy one.
+- The status LED did not repair itself, lost its port rule, and stayed "adopted" after a stop.
+
 **New in 1.0.9** ([release notes](docs/release-notes/1.0.9.md)):
 
 Confirmed:
