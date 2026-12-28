@@ -616,7 +616,7 @@ return {
 				assert_eq(backhaul.wait_cap(st), backhaul.FAST_RETRY_S, "still within the fast window")
 				now = now + 1
 				backhaul.tick(st, {}, uf, si, nil)
-				assert_nil(backhaul.wait_cap(st), "the window is over")
+				assert_eq(backhaul.wait_cap(st), backhaul.GW_POLL_S, "the window is over, but no parent was found yet")
 				assert_true(backhaul.watching(), "still watched while wireless")
 				carrier.wan = true
 				assert_true(backhaul.carrier_changed(), "the cable is back: wake the loop")
@@ -1596,6 +1596,121 @@ return {
 				tick()
 				assert_eq(net.nft, n, "not on every heartbeat")
 			end)
+		end
+	},
+	{
+		name = "backhaul: path_speed() counts every hop, a loud child of a weak link loses to a quieter wired AP",
+		fn = function()
+			local R = backhaul.link_rate
+			assert_true(R(-50, 80) > R(-65, 80) and R(-65, 80) > R(-80, 80), "louder is faster")
+			assert_true(R(-50, 80) > R(-50, 20), "wider is faster")
+			assert_eq(R(-95, 80), 0, "noise carries nothing")
+			local wired = {rooted = true, ancestors = {}}
+			assert_eq(backhaul.path_speed(-60, 80, wired), R(-60, 80), "one hop: the link")
+			local child = {rooted = true, ancestors = {"aa:00:00:00:00:01"}, path = 100}
+			local via = backhaul.path_speed(-50, 80, child)
+			assert_true(via < 100 and via > 50, "two hops share the air: " .. via)
+			assert_true(via < backhaul.path_speed(-60, 80, wired), "so the wired AP wins")
+			child.path = nil
+			assert_eq(backhaul.path_speed(-50, 80, child), R(-50, 80) / 2, "an older openUF does not say: half")
+			assert_eq(backhaul.path_speed(-50, 80, {rooted = false, ancestors = {}}), 0, "no way to the wire")
+		end
+	},
+	{
+		name = "backhaul: a joined station moves to a clearly faster parent, after three looks, and only then",
+		fn = function()
+			local ME, W, C = "aa:00:00:00:00:0d", "02:00:00:00:0a:01", "02:00:00:00:0c:01"
+			local o = {}
+			for _, k in ipairs({"_popen", "_log", "_time"}) do o[k] = backhaul[k] end
+			local t, joined, scans, nets, writes, pushes = 1000, C, {}, nil, {}, {}
+			backhaul._log = function() end
+			-- OpenWrt's Lua raises on %d with a fraction, this one truncates.
+			local format = string.format
+			string.format = function(f, ...)
+				local i = 0
+				for spec in f:gsub("%%%%", ""):gmatch("%%[%-%+ #0]*%d*%.?%d*(%a)") do
+					i = i + 1
+					local v = select(i, ...)
+					if (spec == "d" or spec == "x") and tonumber(v) % 1 ~= 0 then error("bad argument to 'format' (integer expected)") end
+				end
+				return format(f, ...)
+			end
+			backhaul._time = function() return t end
+			backhaul._popen = function(cmd)
+				if cmd:find(" info$") then return "\taddr 02:00:00:00:0d:02\n\tssid vwire-1\n" end
+				if cmd:find(" link$") then return joined and "Connected to " .. joined .. " (on phy1-sta0)\n\tSSID: vwire-1\n\tfreq: 5180\n" or "Not connected.\n" end
+				if cmd:find(" scan ", 1, true) then scans[#scans + 1] = cmd end
+				return ""
+			end
+			local sysinfo = dofile("openuf/sysinfo.lua")
+			local si = {peer_ie_hex = sysinfo.peer_ie_hex, peer_path_ie_hex = sysinfo.peer_path_ie_hex,
+				peer_speed_ie_hex = sysinfo.peer_speed_ie_hex, scan_table = function() return nets end}
+			local uf = {backhaul_set_uplink_lists = function(l) writes[#writes + 1] = l.bssid or "none"; if l.bssid then joined = l.bssid end; return true end,
+				backhaul_set_downlink_ie = function() return true end,
+				backhaul_push_downlink_ie = function(h) pushes[#pushes + 1] = h; return true end}
+			local function world(wired_sig, ssid)
+				nets = {
+					{bssid = C, essid = "vwire-1", signal = -50, bw = 80, freq = 5180, age = 0, peer_mac = "aa:00:00:00:00:0c",
+						peer_mesh = {rooted = true, ancestors = {"aa:00:00:00:00:0a"}, path = 60}},
+					{bssid = W, essid = ssid or "vwire-1", signal = wired_sig, bw = 80, freq = 5180, age = 0, peer_mac = "aa:00:00:00:00:0a",
+						peer_mesh = {rooted = true, ancestors = {}}}}
+			end
+			local st
+			local function fresh(x)
+				st = {mac = ME, backhaul_parent = x, backhaul_mode = "wireless"}
+				t, joined, scans, writes, pushes = t + 10000, C, {}, {}, {}
+				backhaul.speed_reset()
+			end
+			local function run(secs) for _ = 1, secs / 10 do t = t + 10; backhaul.multihop_tick(st, uf, si, "wireless", "phy1-sta0") end end
+			local ok, err = pcall(function()
+				world(-60); fresh("")
+				run(130); assert_eq(#writes, 0, "two looks are not enough")
+				run(70); assert_eq(table.concat(writes, " "), W, "the third moves it")
+				assert_eq(st.backhaul_auto, W, "remembered for the next push")
+				assert_true(scans[1]:find("freq 5180", 1, true) and scans[1]:find("ssid", 1, true) and true, "own channel, by name: " .. scans[1])
+				assert_true(#scans <= 4, "one look a minute, not one a heartbeat: " .. #scans)
+				run(600); assert_eq(#writes, 1, "and it stays")
+				assert_true(#pushes > 0 and pushes[#pushes]:find("6f554603", 1, true) ~= nil, "tells its own children how fast it is")
+
+				-- Its own link got a little better since: 1.2 times is not enough, though 1.3 times what it was.
+				world(-66); nets[1].peer_mesh = {rooted = true, ancestors = {}}; nets[1].signal = -66
+				fresh(""); run(20); nets[1].signal, nets[2].signal = -61, -57
+				run(600); assert_eq(#writes, 0, "compared with the link as it is now")
+
+				world(-88); fresh(""); run(600); assert_eq(#writes, 0, "not better: stays")
+				world(-60, "vwire-2"); fresh(""); run(600); assert_eq(#writes, 0, "another site's mesh is no parent")
+				world(-60); nets[2].peer_mesh.ancestors = {ME}; fresh(""); run(600)
+				assert_true(st.backhaul_auto == nil, "never a descendant")
+				world(-60); fresh("aa:00:00:00:00:0c"); run(600)
+				assert_true(st.backhaul_auto == nil, "the controller's choice is not touched")
+
+				-- The one chosen goes away: unpinned within a few heartbeats, not tried again at once.
+				world(-60); fresh(""); run(200); assert_eq(joined, W, "moved")
+				joined = nil; run(10); assert_eq(writes[#writes], W, "a blink is no loss")
+				assert_eq(backhaul.wait_cap(st), backhaul.GW_POLL_S, "cut off: the next heartbeat must not wait out a backoff")
+				run(20)
+				assert_eq(writes[#writes], "none", "pin dropped"); assert_true(st.backhaul_auto == nil, "forgotten")
+				joined = C; local n = #writes; run(500); assert_eq(#writes, n, "left alone for ten minutes")
+				run(700); assert_eq(writes[#writes], W, "then it may try again")
+
+				-- A parent that lost its own way out: two APs, each clinging to
+				-- the other, while the wired one is still heard (lab, 2026-12-29).
+				world(-84); fresh(""); run(70); n = #writes
+				nets[1].peer_mesh.rooted = false
+				run(10); assert_eq(#writes, n, "it may be back at once")
+				assert_eq(backhaul.wait_cap(st), backhaul.GW_POLL_S, "cut off here too")
+				run(30); assert_eq(writes[#writes], W, "leaves for the weak one that has a way out")
+				world(-60); fresh(""); run(200); assert_eq(joined, W, "moved")
+				joined = nil; run(30); assert_true(st.backhaul_auto == nil, "given up")
+				joined = C; nets[1].peer_mesh.rooted = false; run(60)
+				assert_eq(joined, W, "cut off: the one left alone is the only way out")
+				world(-84); nets[2].peer_mesh.rooted = false; fresh(""); nets[1].peer_mesh.rooted = false
+				run(300); assert_eq(#writes, 0, "nobody has one: stays")
+			end)
+			string.format = format
+			for k, v in pairs(o) do backhaul[k] = v end
+			backhaul.speed_reset()
+			if not ok then error(err, 0) end
 		end
 	},
 }

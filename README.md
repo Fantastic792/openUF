@@ -432,6 +432,8 @@ Proven in the VM lab only; not verified on a router:
 Proven in the VM lab only (the LED ones by unit tests); not verified on a router:
 
 - After an OpenWrt firmware update openUF was gone. It now installs itself again (25.12, feed installs).
+- A meshed AP could sit behind a close AP with a weak link of its own while a cabled AP was in
+  reach. It now moves to the faster way (proven in the VM lab only, speed gain not measured).
 - No band steering or roaming help on the 5 GHz SSIDs of a meshed AP.
 - An SSID that did not start went unnoticed; the log and `selfcheck.sh` name it now.
 - A LuCI change that was not confirmed in time undid a controller change that came meanwhile.
@@ -744,6 +746,7 @@ JIDU6J11, Linksys WRT3200ACM and OpenWrt One board profiles are ported here (not
 | `setup.sh --no-reboot` | DHCP, the firewall and openUF stopped at once, so clients got no address and adoption hung until a reboot | The device stays a working router until the reboot; the AP conversion and openUF start on that boot |
 | `setup.sh` over two copies | Installed over both the package and a file install, and an update could land on the copy the service does not run | Stops and says which copy to remove |
 | Mesh | One hop | Several hops, with the loop guard and the controller's parent choice; a downlink beacons its path element even with no uplink station |
+| Mesh parent | The loudest AP | The fastest way to the wire, when the controller names no parent |
 | Mesh station on a cabled AP | A cabled AP whose "Allow meshing to another access point" is off still joined the mesh when its cable went: the station was built even when the controller sent none | Built only when the controller sends the station entry (the switch is on); an AP on its mesh uplink keeps it |
 | Mesh failover time | Checked once per report, after two failed ones: 39 s to 98 s | The cable is read every second; the station comes up 10 to 16 s after it goes |
 | Mesh failback (DSA) | A device that crossed the wireless link could stay unreachable from other ports until a reboot | The switch entries left behind are rewritten |

@@ -25,6 +25,9 @@
 	    the UI) is pinned with `bssid` when its downlink is known and is not a
 	    descendant, and the pin is dropped when it has not been joined for
 	    PIN_GIVEUP heartbeats, so an unreachable choice cannot strand a child;
+	  * when the controller names no parent, a joined child moves to one that
+	    is clearly faster all the way to the wire (faster_parent()); each AP
+	    on the mesh beacons its own speed (sysinfo.peer_speed_ie_hex);
 	  * a parent names each child by the station MAC in the child's element
 	    (child_serialno), which the bridge cannot do once a grandchild sits
 	    behind the same WDS link.
@@ -151,7 +154,7 @@ function M.learn(st, nets, below)
 			for _, a in ipairs(m.ancestors or {}) do
 				if lower(a) == me then desc = true end
 			end
-			local rec = {id = id, sta = is_mac(m.sta) and m.sta:lower() or nil, desc = desc,
+			local rec = {path = m.path, id = id, sta = is_mac(m.sta) and m.sta:lower() or nil, desc = desc,
 				rooted = m.rooted == true, ancestors = m.ancestors or {}}
 			got[bssid] = rec
 			local old = seen[bssid]
@@ -189,6 +192,8 @@ function M.station_lists(st, drop_pin, below)
 			elseif not drop_pin and is_mac(want) and rec.id == want then
 				-- One parent can have a downlink per radio: the first by BSSID.
 				if not pin or bssid < pin then pin = bssid end
+			elseif not drop_pin and not is_mac(want) and bssid == st.backhaul_auto then
+				pin = bssid
 			end
 		end
 	end
@@ -388,8 +393,10 @@ function M.wait_cap(st)
 	if M._switched_at and now - M._switched_at < M.SWITCH_FAST_S then
 		return M.FAST_RETRY_S
 	end
-	-- The gateway silent behind the cable, or the cable held.
+	-- The gateway silent behind the cable, or the cable held; on the mesh, no
+	-- parent, or one that is cut off itself.
 	if M._gw_since or M._held then return M.GW_POLL_S end
+	if mode == "wireless" and (M._lost_since or M._unrooted) then return M.GW_POLL_S end
 	return nil
 end
 
@@ -1083,6 +1090,95 @@ function M.tick(st, cfg, ufuci, sysinfo, state_mod)
 	return new_mode
 end
 
+-- ─── The faster parent ──────────────────────────────────────────────────────
+--
+-- wpa_supplicant joins the loudest downlink. A child close by whose own link is
+-- weak is louder than the wired AP further away, and slower: every hop shares
+-- one channel, so the times add up. Rule and numbers follow
+-- ipankajkumar93/flux backhaul-rules.uc (GPL-3.0-or-later). Speeds are estimates from the signal,
+-- and the same estimate is used for the parent in use, so only their ratio counts.
+-- shortcut: how busy a channel is does not count; it matters once parents on
+-- different channels are common, and then needs a byte in the speed element.
+M.LOOK_SECS   = 60      -- between looks: one short scan of the channel in use
+M.POOR        = 150     -- Mbit/s; below it every fifth look takes the other known mesh channels in
+M.BETTER      = 1.3     -- how much faster a parent must be
+M.LOOKS       = 3       -- ... in how many looks in a row
+M.SETTLE_SECS = 300     -- after a move, before the next one
+M.AUTO_GIVEUP_SECS = 15  -- unjoined this long, a parent chosen here is dropped
+M.BAD_SECS    = 600     -- and left alone
+-- A joined parent without a way to the wire: its child is cut off with it, and
+-- the parent cannot join the child, its own descendant. Two APs held each
+-- other so while the child still heard the wired one (lab, 2026-12-29).
+M.UNROOTED_SECS = 20
+
+function M.speed_reset()
+	M._look = {n = 0, freqs = {}, bad = {}}
+	M._path, M._said, M._path_sent = nil, nil, nil
+	M._lost_since, M._unrooted = nil, nil
+end
+M.speed_reset()
+
+-- {SNR, Mbit/s per stream at 20 MHz}: 802.11ac/ax MCS steps, two streams.
+local MCS = {{2, 6.5}, {5, 13}, {9, 19.5}, {11, 26}, {15, 39}, {18, 52}, {20, 58.5}, {25, 65}, {29, 78}, {31, 86.7}}
+function M.link_rate(signal, bw)
+	bw = tonumber(bw) or 20
+	local need, times = 0, 1
+	if bw >= 160 then need, times = 9, 9 elseif bw >= 80 then need, times = 6, 4.5 elseif bw >= 40 then need, times = 3, 2.1 end
+	local snr, rate = (tonumber(signal) or -100) + 92 - need, 0
+	for _, m in ipairs(MCS) do if snr >= m[1] then rate = m[2] end end
+	return rate * times * 2
+end
+
+-- Mbit/s to the wire through a parent heard at signal: rec is its record from learn().
+function M.path_speed(signal, bw, rec)
+	local link, hops = M.link_rate(signal, bw), #(rec.ancestors or {})
+	if link <= 0 or not rec.rooted then return 0 end
+	if hops == 0 then return link end
+	if not rec.path then return link / (hops + 1) end   -- an older openUF does not say
+	return rec.path > 0 and 1 / (1 / link + 1 / rec.path) or 0
+end
+
+-- Before the scan table is read: is a look due, and on which channels. The
+-- directed scan makes a hidden downlink answer with its name, which tells this
+-- site's mesh from a neighbour's.
+local function look(sta_if, link, now)
+	local L = M._look
+	local ssid, freq = link:match("SSID: ([%w%-_%.]+)\n"), link:match("freq: (%d+)")
+	if not (ssid and freq) or (L.at and now >= L.at and now - L.at < (M._unrooted and 10 or M.LOOK_SECS)) then return nil end
+	if not L.at and not M._unrooted then L.at = now; return nil end   -- just joined, or just started
+	L.at, L.n = now, L.n + 1
+	local list, seen = {freq}, {[freq] = true}
+	if L.better or M._unrooted or (L.n % 5 == 0 and (M._path or 0) < M.POOR) then
+		for _, f in pairs(L.freqs) do
+			if not seen[f] and #list < 4 then seen[f] = true; list[#list + 1] = f end
+		end
+	end
+	M._popen("iw dev " .. sta_if .. " scan freq " .. table.concat(list, " ") .. " ap-force ssid " .. ssid .. " >/dev/null 2>&1")
+	return ssid
+end
+
+-- After it: the BSSID to move to, or nil.
+local function faster_parent(nets, got, joined, ssid, now)
+	local L, top, best = M._look, nil, 0
+	for _, n in ipairs(nets) do
+		local bssid = lower(n.bssid)
+		local rec = got[bssid]
+		if rec and n.essid == ssid and bssid ~= joined and not rec.desc and (n.age or 0) < 10
+				and (M._unrooted or not (L.bad[bssid] and now < L.bad[bssid])) then
+			local s = M.path_speed(n.signal, n.bw, rec)
+			if s > best then top, best = bssid, s end
+		end
+	end
+	if not (top and M._path and best > M._path * M.BETTER) then L.better = nil; return nil end
+	L.better = {bssid = top, looks = (L.better and L.better.bssid == top and L.better.looks or 0) + 1}
+	if M._unrooted then
+		if now - M._unrooted < M.UNROOTED_SECS then return nil end
+	elseif L.better.looks < M.LOOKS or (L.moved and now >= L.moved and now - L.moved < M.SETTLE_SECS) then return nil end
+	L.better, L.moved, M._unrooted = nil, now, nil
+	M._log(("moving to parent %s: about %.0f Mbit/s to the wire instead of %.0f"):format(top, best, M._path))
+	return top
+end
+
 -- The multi-hop half of a heartbeat (see the header): on the air, learn the
 -- downlinks the station hears, leave a descendant's downlink the moment it
 -- finds itself joined to one, and drop an unreachable parent pin; in either
@@ -1092,7 +1188,11 @@ function M.multihop_tick(st, ufuci, sysinfo, mode, sta_if, below)
 	local sta_mac, joined, parent_rec, parent_id = nil, nil, nil, nil
 	if mode == "wireless" and valid_ifname(sta_if) then
 		sta_mac = lower((M._popen("iw dev " .. sta_if .. " info") or ""):match("addr (" .. MAC .. ")"))
-		joined = lower((M._popen("iw dev " .. sta_if .. " link") or ""):match("Connected to (" .. MAC .. ")"))
+		local link, now = M._popen("iw dev " .. sta_if .. " link") or "", M._time()
+		joined = lower(link:match("Connected to (" .. MAC .. ")"))
+		local auto = not is_mac(st.backhaul_parent)
+		if not auto then st.backhaul_auto = nil end
+		local looked = joined and auto and look(sta_if, link, now) or nil
 		if sysinfo and sysinfo.scan_table then
 			local ok_s, nets = pcall(sysinfo.scan_table, sta_if)
 			nets = (ok_s and type(nets) == "table") and nets or {}
@@ -1100,12 +1200,28 @@ function M.multihop_tick(st, ufuci, sysinfo, mode, sta_if, below)
 			if joined then
 				parent_rec = got[joined]
 				for _, n in ipairs(nets) do
-					if type(n) == "table" and lower(n.bssid) == joined then parent_id = lower(n.peer_mac) end
+					if type(n) == "table" and lower(n.bssid) == joined then
+						parent_id = lower(n.peer_mac)
+						local s = parent_rec and M.path_speed(n.signal, n.bw, parent_rec) or nil
+						M._path = s or M._path
+						-- A quarter up or down is the signal breathing: not worth a new beacon.
+						if s and not (M._said and s > M._said * 0.75 and s < M._said * 1.25) then M._said = s end
+					end
+				end
+				if not parent_rec then M._path, M._said = nil, nil end   -- not an openUF: nothing to compare with
+				M._unrooted = parent_rec and not parent_rec.rooted and (M._unrooted or now) or nil
+				if looked and not (parent_rec and parent_rec.desc) then
+					st.backhaul_auto = faster_parent(nets, got, joined, looked, now) or st.backhaul_auto
+				end
+			end
+			for _, n in ipairs(nets) do
+				if got[lower(n.bssid) or ""] and tonumber(n.freq) then
+					M._look.freqs[lower(n.bssid)] = ("%.0f"):format(n.freq)
 				end
 			end
 		end
 		if joined then
-			M._unjoined = 0
+			M._unjoined, M._lost_since = 0, nil
 			local rec = parent_rec or (type(st.backhaul_seen) == "table" and st.backhaul_seen[joined])
 			if type(rec) == "table" and rec.desc then
 				M._log(("joined %s, a downlink of this AP's own descendant -- a loop; leaving it"):format(joined))
@@ -1124,6 +1240,14 @@ function M.multihop_tick(st, ufuci, sysinfo, mode, sta_if, below)
 			end
 		else
 			M._unjoined = M._unjoined + 1
+			M._path, M._said, M._look.at, M._look.better, M._unrooted = nil, nil, nil, nil, nil
+			M._lost_since = M._lost_since or now
+			if st.backhaul_auto and now - M._lost_since >= M.AUTO_GIVEUP_SECS then
+				M._log(("parent %s is gone -- any other one will do"):format(st.backhaul_auto))
+				M._look.bad[st.backhaul_auto] = now + M.BAD_SECS
+				st.backhaul_auto = nil
+				M._dirty = true
+			end
 			local drop = M._unjoined >= M.PIN_GIVEUP
 			if drop and M._unjoined == M.PIN_GIVEUP and st.backhaul_pin then
 				M._log(("parent %s not joined in %d heartbeats -- unpinning"):format(
@@ -1134,6 +1258,9 @@ function M.multihop_tick(st, ufuci, sysinfo, mode, sta_if, below)
 	end
 	if ufuci.backhaul_set_downlink_ie and sysinfo and sysinfo.peer_ie_hex then
 		local ie = M.own_ie(st, sysinfo, mode, joined ~= nil, parent_rec, sta_mac, parent_id)
+		-- Handed to the running hostapd only: it changes with the signal, and
+		-- UCI is flash. A wired AP sends none, its hop count of 0 says it.
+		local speed = joined and M._said and sysinfo.peer_speed_ie_hex and sysinfo.peer_speed_ie_hex(st.mac, M._said) or ""
 		if ie and ie ~= st.backhaul_ie then
 			-- Recorded only once the write went through: recorded first, a
 			-- raising write was never retried (ie == st.backhaul_ie from then
@@ -1146,7 +1273,7 @@ function M.multihop_tick(st, ufuci, sysinfo, mode, sta_if, below)
 			else
 				M._log("could not update the downlink's element: " .. tostring(err))
 			end
-			M._ie_ticks = 0
+			M._ie_ticks, M._path_sent = 0, ""
 		elseif ie and ufuci.backhaul_push_downlink_ie then
 			-- Unchanged, and handed to the running hostapd again all the same,
 			-- every IE_REASSERT_TICKS heartbeats: a mesh child beaconed its old
@@ -1154,9 +1281,9 @@ function M.multihop_tick(st, ufuci, sysinfo, mode, sta_if, below)
 			-- (JIDU6401, 2026-11-02), and a parent that cannot see it is an
 			-- ancestor may join it -- a loop.
 			M._ie_ticks = M._ie_ticks + 1
-			if M._ie_ticks >= M.IE_REASSERT_TICKS then
-				M._ie_ticks = 0
-				pcall(ufuci.backhaul_push_downlink_ie, (sysinfo.peer_ie_hex(st.mac) or "") .. ie)
+			if M._ie_ticks >= M.IE_REASSERT_TICKS or speed ~= (M._path_sent or "") then
+				M._ie_ticks, M._path_sent = 0, speed
+				pcall(ufuci.backhaul_push_downlink_ie, (sysinfo.peer_ie_hex(st.mac) or "") .. ie .. speed)
 			end
 		end
 	end

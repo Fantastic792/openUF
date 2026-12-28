@@ -984,7 +984,7 @@ M._FEATURES = {
 		forget_by = {vaps = true}},
 	-- Not verified on a mesh child: what a Forget does to its own uplink.
 	backhaul = {tick = function(st, cfg) pcall(M._backhaul_tick, st, cfg) end,
-		forget_by = {state = {"backhaul_ul", "backhaul_parent"}}},
+		forget_by = {state = {"backhaul_ul", "backhaul_parent", "backhaul_auto"}}},
 	uplinkmon = {tick = function(st, cfg) pcall(M._uplinkmon_resync, st, cfg) end,
 		forget_by = {state = {"uplinkmon_enabled", "uplinkmon_host", "uplinkmon_down"}}},
 	meshvlan = {tick = function(st, cfg) pcall(M._meshvlan_resync, st, cfg) end,

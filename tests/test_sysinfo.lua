@@ -1047,6 +1047,22 @@ return {
 		end
 	},
 	{
+		name = "sysinfo: the mesh speed rides in an element of its own, so older openUFs still read the path",
+		fn = function()
+			assert_eq(sysinfo.peer_speed_ie_hex("00:00:5E:00:53:21", 300), "dd0f026f55" .. "6f5546" .. "03" .. "00005e005321" .. "012c")
+			assert_eq(sysinfo.peer_speed_ie_hex("00:00:5E:00:53:21", 99999):sub(-4), "ffff", "capped")
+			assert_nil(sysinfo.peer_speed_ie_hex("x", 1))
+			local orig = sysinfo._run_cmd
+			sysinfo._run_cmd = function() return "02:00:00:00:0c:01 00:00:5e:00:53:21 v2 1 02:00:00:00:00:01 00:00:5e:00:53:22 s300\n"
+				.. "02:00:00:00:0c:02 00:00:5e:00:53:23 v2 1 00:00:00:00:00:00 \n" .. sysinfo.PEER_SCAN_DONE .. "\n" end
+			local _, done, mesh = sysinfo.peer_macs("phy1-sta0")
+			sysinfo._run_cmd = orig
+			assert_true(done)
+			assert_eq(mesh["02:00:00:00:0c:01"].path, 300); assert_eq(mesh["02:00:00:00:0c:01"].ancestors[1], "00:00:5e:00:53:22")
+			assert_nil(mesh["02:00:00:00:0c:02"].path, "an older one says nothing")
+		end
+	},
+	{
 		name = "sysinfo: peer_path_ie_hex() builds the mesh downlink's version 2 element",
 		fn = function()
 			assert_eq(sysinfo.peer_path_ie_hex("00:00:5E:00:53:21", true, "02:00:00:00:00:01",

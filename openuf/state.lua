@@ -169,6 +169,9 @@ local TYPED = {
 	backhaul_ie               = "string",
 	backhaul_pin              = "string",
 	backhaul_blacklist        = "string",
+	-- The parent (BSSID) this device moved to because it is faster, while the
+	-- controller names none.
+	backhaul_auto             = "string",
 	-- The last pushed mesh uplink ({radio, vport, devname}): a push that
 	-- leaves the uplink out while the AP is on the mesh keeps the station.
 	backhaul_ul               = "table",
