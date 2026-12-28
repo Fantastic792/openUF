@@ -67,6 +67,9 @@ Landmines moved from CLAUDE.md; they load when a matching file is touched.
   on a VLAN it holds no address on. **None of this has run on a JioRouter yet.** The
   uplink socket stays silent, gateway included: one known MAC alone on a port lands in
   `downlink_table` and inverts the topology (feature 39 in PROTOCOL-VALIDATION.md).
+- **A port turned off in the controller is `switch.port.<n>.status=disabled`** (only sent while Port
+  VLAN is on). `dsa_apply` takes the socket out of br-lan and puts it nowhere: netifd downs a netdev
+  nothing uses, so there is no `ip link` call and no second ledger. swconfig: out of every VLAN.
 - **A VLAN bridge that holds a socket is VLAN-aware, br-lan never is** (`dsa_apply`,
   jonasevcik 82bf451). Without it the socket's unicast to the gateway hits the uplink's VID-0
   entry and the ASIC drops it; DHCP still works, so it looks fine. The price is a flood toward

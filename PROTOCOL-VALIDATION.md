@@ -1007,6 +1007,16 @@ openUF reports at the time (not the registry's five) and the override landing on
 2, openUF's port_idx 2. This join is why `port_idx` is pinned to a physical socket in the
 modelmaps and must not be renumbered: the controller stores a port's settings against it.
 
+**A port turned off** (captured 2026-12-28 on a 10.6 controller, `forward: disabled` with
+`tagged_vlan_mgmt: block_all`) adds one key and drops the port's `pvid` and matrix keys:
+
+```
+switch.port.2.status=disabled      # .opmode stays "switch"
+```
+
+The key is absent for a port that is on, and it is not sent at all while **Port VLAN** is off.
+`forward: disabled` alone, without `block_all`, changed nothing on the wire.
+
 **C3 — Tagged VLAN Management → Block All.** One key changes:
 
 ```

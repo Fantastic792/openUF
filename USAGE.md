@@ -1658,6 +1658,14 @@ gates set to `disabled`. openUF treats that as off only while it holds a ledger,
 something to undo. Moving a socket between bridges is invisible to the attached host, which
 keeps its old lease on the wrong subnet — bounce the port or power-cycle the device.
 
+**Turning a port off** in the controller works through the same block
+(`switch.port.<n>.status=disabled`), so it also needs **Port VLAN** ticked on the device. On DSA
+the socket leaves `br-lan` and every VLAN bridge, and OpenWrt takes its link down, also after a
+reboot. On swconfig the port leaves every VLAN: it forwards nothing, but its link light stays on.
+There the stock management VLAN always keeps one port, so on a board whose uplink is not in that
+VLAN, turning off all of its ports is refused with a log line. Turning the port on again, or
+unticking **Port VLAN**, puts it back. The uplink socket is never turned off.
+
 Three things must line up or the port is skipped rather than guessed at:
 
 - `dev.conf.vlan` must exist in your modelmap (`cpu_lan` + a `ports` name→number map).

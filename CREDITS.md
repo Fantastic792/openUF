@@ -41,7 +41,7 @@ All are openUF forks. Each commit here names the one it follows; the code is our
 | Project | What |
 |---|---|
 | [vulturm/openUF](https://github.com/vulturm/openUF), Mihai Vultur | Transmit Power Auto over an old number (`b53798d`), restarting a hung usteer (`547561e`) |
-| [beimeowbei/openUF-mt7531](https://github.com/beimeowbei/openUF-mt7531) | Client Isolation over the hairpin repair (`17a2c22`), a client with a network override keeping its old uplink entry after a roam (`c903263`) |
+| [beimeowbei/openUF-mt7531](https://github.com/beimeowbei/openUF-mt7531) | Client Isolation over the hairpin repair (`17a2c22`), a client with a network override keeping its old uplink entry after a roam (`c903263`), a LAN port turned off in the controller that kept working (`f8b31f1`) |
 | [jonasevcik/openUF](https://github.com/jonasevcik/openUF) | The refused WiFi commit (`29b15d5`), stricter reply checks (`eee1eb4`), the failed DHCP revert (`f6632f7`). Ported with its tests: the wired port on a VLAN on DSA boards (`82bf451`) |
 | [finneu/openUF](https://github.com/finneu/openUF) | The GCM fault on lua-openssl 0.8.5, found on its own (`2ac9e00`) |
 

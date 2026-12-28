@@ -4560,6 +4560,9 @@ end
 --   switch.port.2.pvid=20              -- the port's untagged/native VLAN
 --   switch.vlan.1.port.2.mode=tagged   -- the authoritative membership matrix:
 --   switch.vlan.2.port.2.mode=untagged -- untagged | tagged | exclude
+--   switch.port.2.status=disabled      -- the port is turned off; only then is
+--                                         the key sent, and opmode stays "switch"
+--                                         (captured from a 10.6 controller)
 --
 -- Both gates sit at "disabled" in the baseline, so -- unlike
 -- wireless.<n>.mac_acl.* or radio.<n>.bcmc_l2_filter.status -- they are real
@@ -4639,7 +4642,9 @@ function M._parse_switch_system_cfg(sys_raw)
 	-- Keep only ports carrying an actual override. The name/opmode-only
 	-- entries are inventory for every registry port and mean nothing.
 	for idx, p in pairs(ports) do
-		if p.pvid or next(p.vlans) then
+		if p.status == "disabled" then
+			out.ports[idx] = {disabled = true, vlans = {}}
+		elseif p.pvid or next(p.vlans) then
 			out.ports[idx] = {pvid = tonumber(p.pvid), vlans = p.vlans}
 		end
 	end

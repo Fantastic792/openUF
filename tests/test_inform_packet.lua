@@ -1096,6 +1096,24 @@ return {
 		end
 	},
 	{
+		name = "inform packet: _parse_switch_system_cfg keeps a disabled port, without VLANs",
+		fn = function()
+			-- Captured from a 10.6 controller: port 2 turned off adds one key, and
+			-- opmode stays "switch". Any leftover VLAN keys must not win over it.
+			local sw = inform._parse_switch_system_cfg(
+				"switch.status=enabled\nswitch.vlan.status=enabled\n"
+				.. "switch.port.1.opmode=switch\n"
+				.. "switch.port.2.opmode=switch\nswitch.port.2.status=disabled\n"
+				.. "switch.port.2.pvid=77\nswitch.vlan.2.port.2.mode=untagged\n"
+				.. "switch.port.3.status=enabled\n"
+				.. "switch.vlan.2.id=77\nswitch.vlan.2.mode=tagged\nswitch.vlan.2.status=enabled\n")
+			assert_true(sw.ports[2].disabled, "port 2 is off")
+			assert_nil(next(sw.ports[2].vlans), "and in no VLAN")
+			assert_nil(sw.ports[1], "inventory-only port still dropped")
+			assert_nil(sw.ports[3], "an enabled port is not an override")
+		end
+	},
+	{
 		name = "inform packet: _parse_switch_system_cfg reads teardown as the absence of port keys",
 		fn = function()
 			-- C4: reverting a port drops its three keys entirely and the blob

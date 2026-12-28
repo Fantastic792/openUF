@@ -375,6 +375,66 @@ return {
 		end
 	},
 	{
+		name = "switchvlan/dsa: a disabled port leaves br-lan and joins no other bridge",
+		fn = function()
+			local u = dsa_board()
+			switchvlan._uci = u.mock
+			local reloads = 0
+			switchvlan._exec = function(c) if c:find("network reload") then reloads = reloads + 1 end end
+			local st, off = {}, dsa_push(3, 10)
+			assert_true(switchvlan.apply(off, DSA_CFG, st, nil, nil, "wan"), "VLAN 10 first")
+			off.ports[3] = {disabled = true, vlans = {}}
+			assert_true(switchvlan.apply(off, DSA_CFG, st, nil, nil, "wan"), "then disabled")
+			assert_eq(table.concat(ports_of(u, "brlan"), ","), "lan2,lan4,wan", "out of br-lan")
+			assert_eq(table.concat(ports_of(u, "openuf_brdev10"), ","), "wan.10", "out of the VLAN")
+			assert_nil(u.db.network.openuf_brport10_lan3, "no learning override left")
+			reloads = 0
+			assert_false(switchvlan.apply(off, DSA_CFG, st, nil, nil, "wan"), "same push again")
+			assert_eq(reloads, 0, "steady state reloads nothing")
+			off.ports = {}
+			assert_true(switchvlan.apply(off, DSA_CFG, st, nil, nil, "wan"), "enabled again")
+			assert_eq(table.concat(ports_of(u, "brlan"), ","), "lan2,lan4,wan,lan3", "back in br-lan")
+			off.ports[3] = {disabled = true, vlans = {}}
+			switchvlan.apply(off, DSA_CFG, st, nil, nil, "wan")
+			assert_true(switchvlan.restore(st, DSA_CFG), "Port VLAN off")
+			assert_eq(table.concat(ports_of(u, "brlan"), ","), "lan2,lan3,lan4,wan", "as shipped")
+		end
+	},
+	{
+		name = "switchvlan/dsa: the uplink socket is never disabled",
+		fn = function()
+			local u = dsa_board()
+			switchvlan._uci = u.mock
+			switchvlan._exec = function() end
+			local sw = {enabled = true, vlans = {}, ports = {
+				[1] = {disabled = true, vlans = {}}, [3] = {disabled = true, vlans = {}}}}
+			assert_false(switchvlan.apply(sw, DSA_CFG, {}, nil, nil, nil), "uplink unknown: nothing moves")
+			assert_true(switchvlan.apply(sw, DSA_CFG, {}, nil, nil, "wan"), "lan3 only")
+			assert_eq(table.concat(ports_of(u, "brlan"), ","), "lan2,lan4,wan", "wan stays")
+		end
+	},
+	{
+		name = "switchvlan: a disabled port leaves every VLAN and comes back when enabled",
+		fn = function()
+			local u = swconfig_board()
+			switchvlan._uci = u.mock
+			switchvlan._exec = function() end
+			local st, sw = {}, override()
+			switchvlan.apply(sw, CFG, st)
+			assert_true(u.db.network.openuf_swvlan20 ~= nil, "VLAN 20 first")
+			sw.ports[2] = {disabled = true, vlans = {}}
+			assert_true(switchvlan.apply(sw, CFG, st), "then disabled")
+			assert_eq(u.db.network.stock_vlan1.ports, "0t 2 3 4", "not in the stock VLAN")
+			assert_nil(u.db.network.openuf_swvlan20, "nor in VLAN 20")
+			assert_false(switchvlan.apply(sw, CFG, st), "steady state")
+			sw.ports = {}
+			assert_true(switchvlan.apply(sw, CFG, st), "enabled again")
+			local n = 0
+			for tok in u.db.network.stock_vlan1.ports:gmatch("%S+") do if tok == "1" then n = n + 1 end end
+			assert_eq(n, 1, "port back in the stock VLAN")
+		end
+	},
+	{
 		name = "switchvlan/dsa: restore names the bridge from the modelmap, not a constant",
 		fn = function()
 			local u = new_mock_uci()

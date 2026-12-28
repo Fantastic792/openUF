@@ -389,6 +389,9 @@ function M.apply(sw, cfg, st, wireless_vlans, uplink_phys, uplink_ifname)
 	--     a tagged membership is always safe to drop.
 	--   * P untagged in some pushed VLAN W -> drop P's untagged token from
 	--     every OTHER stock section (the one-untagged-VLAN rule).
+	--   * A port turned off in the controller leaves every stock section.
+	--     swconfig has no portable "port down", so its link stays up and it
+	--     forwards nothing.
 	--   * CPU ports are never touched; the uplink cannot appear (its
 	--     port_idx is unmappable by design).
 	--   * The management VLAN is never stripped of its last downstream
@@ -397,11 +400,13 @@ function M.apply(sw, cfg, st, wireless_vlans, uplink_phys, uplink_ifname)
 	--     above claims any more is put back (see `backup` below).
 	local untagged_home = {}  -- phys -> vlan_id it becomes untagged in
 	local excluded      = {}  -- vlan_id -> { [phys] = true }
+	local off           = {}  -- phys -> true: turned off in the controller
 	for port_idx, p in pairs((sw and sw.enabled and sw.ports) or {}) do
 		-- uplink_phys as above: without it a dynamic-uplink board fails
 		-- closed here and the moved port is never stripped from stock.
 		local phys = M.physical_port(cfg, port_idx, uplink_phys)
 		if phys then
+			off[phys] = p.disabled
 			for vlan_id, mode in pairs(p.vlans) do
 				if mode == "untagged" and desired[vlan_id] then
 					untagged_home[phys] = vlan_id
@@ -421,6 +426,7 @@ function M.apply(sw, cfg, st, wireless_vlans, uplink_phys, uplink_ifname)
 		local num, tag = tok:match("^(%d+)(t?)$")
 		if not num or cpu_ports[num] then return true end
 		local phys = tonumber(num)
+		if off[phys] then return false end
 		local home = untagged_home[phys]
 		if excluded[vid] and excluded[vid][phys] then
 			return not (tag == "t" or (home and home ~= vid))
@@ -787,14 +793,25 @@ function M.dsa_apply(sw, cfg, st, uplink_ifname)
 		for _, ifname in ipairs(list) do assigned[ifname] = vid end
 	end
 
+	-- A socket turned off in the controller leaves br-lan and joins no other
+	-- bridge. That is the whole job: netifd takes down a netdev nothing uses,
+	-- and since it is UCI that says so, it stays down across a reboot.
+	local away = {}   -- ifname -> true: assigned elsewhere or turned off
+	for _, p in ipairs((cfg and cfg.net and cfg.net.ports) or {}) do
+		local push = sw and sw.enabled and sw.ports and sw.ports[p.idx]
+		if p.ifname and managed[p.ifname] then
+			away[p.ifname] = (assigned[p.ifname] or (push and push.disabled)) and true or nil
+		end
+	end
+
 	local changed = false
 
-	-- br-lan: it keeps every port that is not assigned elsewhere. Ports
-	-- outside `managed` pass through untouched whatever the push says.
+	-- br-lan: it keeps every port that is not away. Ports outside `managed`
+	-- pass through untouched whatever the push says.
 	local lan_ports = as_list(cursor:get("network", lan_sec, "ports"))
 	local keep, dropped = {}, false
 	for _, ifname in ipairs(lan_ports) do
-		if assigned[ifname] and managed[ifname] then
+		if away[ifname] then
 			dropped = true
 		else
 			keep[#keep + 1] = ifname
@@ -803,7 +820,7 @@ function M.dsa_apply(sw, cfg, st, uplink_ifname)
 	-- ...and takes back any managed socket this push no longer assigns.
 	for _, p in ipairs((cfg and cfg.net and cfg.net.ports) or {}) do
 		local ifname = p.ifname
-		if ifname and managed[ifname] and not assigned[ifname] then
+		if ifname and managed[ifname] and not away[ifname] then
 			local present = false
 			for _, k in ipairs(keep) do if k == ifname then present = true end end
 			if not present then keep[#keep + 1] = ifname; dropped = true end
