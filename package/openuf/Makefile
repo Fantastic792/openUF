@@ -234,6 +234,7 @@ define Package/openuf/install
 	$(INSTALL_DIR) $(1)/etc/openuf
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./files/openuf.upgrade $(1)/lib/upgrade/keep.d/openuf
+	$(INSTALL_DATA) ./files/openuf-sysupgrade.sh $(1)/lib/upgrade/openuf.sh
 endef
 
 $(eval $(call BuildPackage,openuf))
