@@ -10644,6 +10644,17 @@ return {
 				assert_eq(inform._maybe_service_dfs_reset({}), 0, "no request, no work")
 				assert_eq(#cmds, 0, "and no command")
 
+				-- A mesh child's uplink radio is on its parent's channel, not
+				-- off its own: moving it took every SSID on it off the air for
+				-- good (lab, 2026-12-28).
+				request = "1000000\n"
+				inform._ucihelper.backhaul_uplink_sections = function() return {{radio = "radio1"}} end
+				assert_eq(inform._maybe_service_dfs_reset({}, {backhaul_mode = "wireless"}), 0, "the mesh uplink's radio stays")
+				assert_eq(#cmds, 0, "no command")
+				request = "1000000\n"
+				assert_eq(inform._maybe_service_dfs_reset({}, {backhaul_mode = "wired"}), 1, "wired again: moved back")
+				cmds, said = {}, ""
+
 				-- Off its channel, the channel is free: one CSA, on the 5 GHz
 				-- radio only. The 2.4 radio is never even looked at -- no band
 				-- but 5 GHz has DFS.

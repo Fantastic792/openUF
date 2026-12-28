@@ -33,6 +33,7 @@ local now = 1000
 local function reset_policy()
 	backhaul._down_since, backhaul._switched_at, backhaul._watch = nil, nil, nil
 	backhaul._no_socket_since = nil
+	backhaul._held, backhaul._gw_since, backhaul._retry_at, backhaul._retry_wait = false, nil, 0, nil
 	backhaul._dirty = false
 end
 
@@ -123,6 +124,86 @@ local function with_seams(carrier_by_port, popen_out, fn)
 	reset_policy()
 	local ok, err = pcall(fn)
 	backhaul._read_file, backhaul._popen, backhaul._log, backhaul._time = orig_read, orig_popen, orig_log, orig_time
+	reset_policy()
+	if not ok then error(err, 0) end
+end
+
+-- A DSA board on socket wan for the "cable without a gateway" tests. net is
+-- the world: link (the socket's carrier), wire / air (the gateway answers over
+-- the cable / the mesh), neigh (it answers ARP only), held (the nft table).
+local function with_cable(net, fn)
+	local o = {}
+	for _, k in ipairs({"_read_file", "_popen", "_log", "_exec", "_write_file", "_time", "informed", "multihop_tick"}) do
+		o[k] = backhaul[k]
+	end
+	now = 1000
+	if net.link == nil then net.link = true end
+	if net.wire == nil then net.wire = true end
+	net.sta_state, net.held, net.answers = "3", false, 0
+	net.flushed, net.pings, net.nft, net.order, net.logs, net.fdb = 0, 0, 0, {}, {}, net.fdb or {}
+	local st = {backhaul_mode = net.mode or "wired", backhaul_wired_port = "wan", backhaul_gw = net.mode and net.gw or nil}
+	local secs = {{name = "openuf_bh_ul_radio1", radio = "radio1", ssid = MESH.essid, disabled = net.mode ~= "wireless"}}
+	backhaul._time = function() return now end
+	backhaul.multihop_tick = function() end
+	backhaul._log = function(m) if m:find("cable", 1, true) then net.logs[#net.logs + 1] = m end end
+	backhaul._read_file = function(p)
+		if p == "/sys/class/net/wan/operstate" then return net.link and "up\n" or "lowerlayerdown\n" end
+		if p == "/sys/class/net/phy1-sta0/brport/state" then return net.sta_state end
+	end
+	backhaul._write_file = function(p)
+		if p == "/sys/class/net/wan/brport/flush" then net.flushed = net.flushed + 1 end
+		return true
+	end
+	backhaul._popen = function(cmd)
+		local s = cmd:match("^bridge link set dev phy1%-sta0 state (%d)$")
+		if s then
+			net.sta_state = s
+			net.order[#net.order + 1] = s == "0" and "station shut" or "station open"
+		elseif cmd == "ip -4 route show default" then return "default via " .. net.gw .. " dev br-lan\n"
+		elseif cmd:match("^ip neigh show ") then
+			return net.gw .. " dev br-lan " .. (net.neigh and "lladdr 00:00:5e:00:53:02 REACHABLE" or "FAILED") .. "\n"
+		elseif cmd == "nft list table bridge openuf_cable" then
+			return ('iifname "wan" arp operation reply arp saddr ip %s counter packets %d bytes 0 drop\n'):format(net.gw, net.answers)
+		end
+		return ""
+	end
+	backhaul._exec = function(cmd)
+		local file = cmd:match("^nft %-f (%S+)")
+		if file then
+			local f = assert(io.open(file)); local t = f:read("*a"); f:close()
+			net.nft = net.nft + 1
+			if not t:find("add rule", 1, true) then
+				if net.held then net.order[#net.order + 1] = "cable open" end
+				net.held = false
+				return 0
+			end
+			if net.nft_fails then return 1 end
+			net.held, net.rules, net.answers = true, t, 0
+			return 0
+		end
+		if cmd:find("^ping .*%-I wan ") then
+			if net.link and net.wire then net.answers = net.answers + 1 end
+			return 1   -- the answer is dropped by the hold: ping itself never hears it
+		end
+		if cmd:find("^ping ") then
+			net.pings = net.pings + 1
+			local over_wire = net.link and net.wire and not net.held
+			return (over_wire or (net.air and not secs[1].disabled)) and 0 or 1
+		end
+		return 0
+	end
+	reset_policy()
+	backhaul.informed = true
+	local si = {
+		lan_bridge = function() return "br-lan" end,
+		uplink_bridge_port = function() return st.backhaul_mode == "wired" and net.wire and "wan" or nil end,
+		bridge_fdb_ports = function() return net.fdb end,
+	}
+	local ok, err = pcall(fn, net, st, function()
+		return backhaul.tick(st, {}, fake_ufuci(secs, "phy1-sta0"), si, nil)
+	end)
+	for k, v in pairs(o) do backhaul[k] = v end
+	backhaul.informed = o.informed
 	reset_policy()
 	if not ok then error(err, 0) end
 end
@@ -1380,6 +1461,141 @@ return {
 			assert_eq(plan.uplink.bssid, "02:00:00:00:0a:01", "pin")
 			assert_eq(table.concat(plan.uplink.blacklist, " "), "02:00:00:00:0c:01 02:00:00:00:0d:01", "blacklist")
 			assert_eq(plan.downlink.path_ie, "dd15aa", "element")
+		end
+	},
+	{
+		-- vm2's cable moved to a switch with nothing behind it (lab,
+		-- 2026-12-28): link up, gateway gone, and the AP stayed off the
+		-- network for as long as that lasted.
+		name = "backhaul: a cable with link but no gateway behind it is held shut and the station takes over",
+		fn = function()
+			with_cable({gw = "192.0.2.1"}, function(net, st, tick)
+				assert_eq(tick(), "wired", "all well")
+				assert_eq(st.backhaul_gw, "192.0.2.1", "the gateway is remembered")
+				net.wire = false; backhaul.informed = false
+				tick()
+				assert_eq(net.flushed, 1, "forgets who was behind the socket, so a host found there is alive now")
+				now = now + backhaul.NO_GW_SECS - 1
+				tick()
+				assert_false(net.held, "59 s: patience")
+				now = now + 1
+				assert_eq(tick(), "wired", "held first, the station after DOWN_SECS")
+				assert_true(net.held, "nothing crosses the cable before the station comes up")
+				now = now + backhaul.DOWN_SECS
+				assert_eq(tick(), "wireless", "on the mesh")
+				assert_true(net.held, "and the cable stays shut")
+				assert_contains(net.rules, 'iifname "wan" drop', "in")
+				assert_contains(net.rules, 'iifname "wan.*" drop', "in, its VLANs")
+				assert_contains(net.rules, 'oifname "wan" drop', "out")
+				assert_contains(net.rules, 'oifname "wan.*" drop', "out, its VLANs")
+				net.air = true
+				for _ = 1, 30 do now = now + 10; assert_eq(tick(), "wireless", "stays there") end
+				assert_eq(net.sta_state, "3", "the station forwards")
+			end)
+		end
+	},
+	{
+		name = "backhaul: a working cable is never left: the controller answers, the gateway pings, or only its ARP does",
+		fn = function()
+			for _, case in ipairs({"informed", "ping", "arp"}) do
+				with_cable({gw = "192.0.2.1"}, function(net, st, tick)
+					tick()
+					backhaul.informed = case == "informed"
+					net.wire = case == "ping"
+					net.neigh = case == "arp"
+					for _ = 1, 100 do now = now + 10; assert_eq(tick(), "wired", case) end
+					assert_false(net.held, case .. ": cable never held")
+					if case == "informed" then assert_eq(net.pings, 0, "and nothing is asked while informs work") end
+				end)
+			end
+		end
+	},
+	{
+		-- A router reboot silences the gateway for every AP at once; the
+		-- would-be parent is then on the same cable network.
+		name = "backhaul: a sibling AP heard on the silent cable makes the switch wait SIBLING_SECS",
+		fn = function()
+			with_cable({gw = "192.0.2.1"}, function(net, st, tick)
+				st.backhaul_seen = {["00:00:5e:00:53:99"] = {id = "00:00:5e:00:53:01", t = now}}
+				net.fdb = {["00:00:5e:00:53:01"] = "wan"}
+				tick()
+				net.wire = false; backhaul.informed = false
+				tick()
+				now = now + backhaul.SIBLING_SECS - 1
+				tick()
+				assert_false(net.held, "a dead router, not a dead cable")
+				now = now + 1
+				tick()
+				assert_true(net.held, "but not for ever")
+			end)
+		end
+	},
+	{
+		name = "backhaul: on the mesh, a cable that comes back is the uplink only once the gateway answers through it",
+		fn = function()
+			with_cable({gw = "192.0.2.1", mode = "wireless", air = true}, function(net, st, tick)
+				net.link = false
+				tick()
+				assert_false(net.held, "cable out: nothing to hold")
+				net.link, net.wire = true, false
+				for _ = 1, 20 do
+					assert_eq(tick(), "wireless", "a dead cable changes nothing")
+					now = now + 10
+				end
+				assert_true(net.held, "held meanwhile")
+				assert_eq(net.sta_state, "3", "and the station forwards")
+				net.wire = true
+				net.order = {}
+				assert_eq(tick(), "wireless", "answered: held UP_SECS like any returning cable")
+				assert_eq(table.concat(net.order, ","), "station shut,cable open", "never both open")
+				now = now + backhaul.UP_SECS
+				assert_eq(tick(), "wired", "then wired")
+				assert_false(net.held, "cable open")
+			end)
+		end
+	},
+	{
+		name = "backhaul: a mesh that brings no gateway either gives the cable back, and the next try waits longer",
+		fn = function()
+			with_cable({gw = "192.0.2.1"}, function(net, st, tick)
+				tick()
+				net.wire = false; backhaul.informed = false
+				local tries, last, was = {}, now, false
+				for _ = 1, 1500 do
+					now = now + 10
+					tick()
+					if net.held and not was then tries[#tries + 1] = now - last end
+					if was and not net.held then last = now end
+					was = net.held
+				end
+				assert_true(#tries >= 3, "keeps trying")
+				assert_true(tries[2] >= backhaul.RETRY_SECS, "waits after a failed try")
+				assert_true(tries[3] >= 2 * backhaul.RETRY_SECS, "longer after the next")
+			end)
+		end
+	},
+	{
+		name = "backhaul: a cable that cannot be held is judged by its link alone, as before",
+		fn = function()
+			with_cable({gw = "192.0.2.1", nft_fails = true}, function(net, st, tick)
+				tick()
+				net.wire = false; backhaul.informed = false
+				for _ = 1, 30 do now = now + 10; assert_eq(tick(), "wired", "no station next to an open cable") end
+				assert_eq(#net.logs, 1, "said once")
+			end)
+		end
+	},
+	{
+		name = "backhaul: a hold left by an earlier run is removed, once",
+		fn = function()
+			with_cable({gw = "192.0.2.1"}, function(net, st, tick)
+				net.held, backhaul._held = true, nil
+				tick()
+				assert_false(net.held, "a wired AP's cable is open")
+				local n = net.nft
+				tick()
+				assert_eq(net.nft, n, "not on every heartbeat")
+			end)
 		end
 	},
 }

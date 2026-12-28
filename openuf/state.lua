@@ -155,6 +155,9 @@ local TYPED = {
 	-- the controller's priority-1 parent.
 	backhaul_mode             = "string",
 	backhaul_wired_port       = "string",
+	-- The gateway's address when last known: a boot onto a cable with nothing
+	-- behind it gets no route to read it from.
+	backhaul_gw               = "string",
 	backhaul_wired_phys       = "number",
 	backhaul_parent           = "string",
 	-- Multi-hop (backhaul.lua): the mesh downlinks heard, {bssid = {id, sta,

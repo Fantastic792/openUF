@@ -1793,6 +1793,8 @@ non-occupancy list) is waited for, with the time left logged; otherwise the BSS 
 `hostapd_cli -i <bss> chan_switch 5 <freq> sec_channel_offset=± center_freq1=<c>
 bandwidth=<w> ht|vht`, rebuilt from the live width so an 80 MHz cell comes back at 80 MHz. UCI
 is never written. The radio goes quiet for the CAC on arrival, which is why it runs at 02:00.
+The radio that carries a mesh child's uplink is skipped: it is on the parent's channel, and moving
+it took every SSID on it off the air until the next restart (VM lab, 2026-12-28).
 
 ```sh
 /usr/bin/syswrapper.sh dfs-reset               # ask for it now
@@ -2074,6 +2076,20 @@ child. The moment the socket's link is back the station is disabled again. The t
 are never up together: with STP off in every UniFi push, that would be a bridge loop. The
 mode in effect is `state.json` `backhaul_mode` (`wired`/`wireless`), and `logread` says
 `backhaul: wired uplink lost on <port> -- enabling the WDS station` and the reverse.
+
+**A cable with link but no gateway** (DSA boards; VM lab 2026-12-28, not on hardware yet). Link
+is not an uplink: a switch that lost its own uplink has it too. While informs are answered nothing
+is asked. Without an answer the gateway is pinged once per heartbeat (an ARP answer counts as
+well), and after 60 s of silence the station takes over; 10 minutes if a known sibling AP is still
+heard on that cable, since then it is more likely the router that is down. First the cable is
+**held**: nft table `bridge openuf_cable` drops everything between the bridges and that socket,
+because the cable may lead to the same LAN as the mesh. While held, one ARP request per heartbeat
+goes out of the socket and the table counts the gateway's replies; one reply gives the cable back.
+A cable that gets link while the AP is on the mesh has to prove itself the same way. If the mesh
+brings no gateway for 2 minutes either, the AP returns to the cable and tries again after 10
+minutes, then 20, up to an hour. Hosts behind a held cable are not served over the mesh. The
+gateway's address is `state.json` `backhaul_gw`; without one, or when nft refuses the table, the
+link alone decides. `logread | grep backhaul` tells each step. A swconfig board still goes by link.
 
 **More than one hop** (unit-tested, not yet run on hardware). A wireless child gets a downlink
 of its own too, so chains form by themselves. Each downlink beacons a second sibling element

@@ -110,18 +110,26 @@ function M._dfs_reset_radio(radio, ifname)
 end
 
 -- Serve a pending dfs-reset request. Returns how many radios were moved.
-function M._maybe_service_dfs_reset(cfg)
+function M._maybe_service_dfs_reset(cfg, st)
 	if not M._dfs_reset_requested() then return 0 end
 	local ufuci, rrm, si = M._ucihelper, M._rrmscan, M._sysinfo
 	if not (ufuci and rrm and si and si.phy_channels) then return 0 end
 	local ok_r, radios = pcall(ufuci.get_radio_table, cfg and cfg.uap and cfg.uap.hwassign)
 	if not ok_r or type(radios) ~= "table" then return 0 end
+	-- A mesh child's uplink radio is on its parent's channel, wherever that
+	-- goes, not pushed off its own: the switch back failed and took every SSID
+	-- on the radio off the air for good (lab, 2026-12-28; the same rule in
+	-- vulturm/openUF 8e86a1b).
+	local mesh_radio
+	if st and st.backhaul_mode == "wireless" and ufuci.backhaul_uplink_sections then
+		mesh_radio = (ufuci.backhaul_uplink_sections()[1] or {}).radio
+	end
 	local moved = 0
 	for _, radio in ipairs(radios) do
 		-- 5 GHz only, as the firmware's own list_first_vaps_ifs 5 does: no
 		-- other band has DFS, so no other band can have been pushed off a
 		-- channel by radar.
-		if radio.radio == "na" and not radio.disabled then
+		if radio.radio == "na" and not radio.disabled and radio.name ~= mesh_radio then
 			local ok_if, ifname = pcall(ufuci.get_ifname_for_radio, radio.name)
 			if ok_if and ifname then
 				local ok_m, what = pcall(M._dfs_reset_radio, radio, ifname)
@@ -883,7 +891,7 @@ M._FEATURES = {
 		forget_by = {none = "collector follows the live VAPs and tears its own nft table down"}},
 	-- The controller's nightly dfs-reset (syswrapper.sh dfs-reset): put a
 	-- radio a radar hit moved back on its configured DFS channel.
-	dfs_reset = {tick = function(st, cfg) pcall(M._maybe_service_dfs_reset, cfg) end,
+	dfs_reset = {tick = function(st, cfg) pcall(M._maybe_service_dfs_reset, cfg, st) end,
 		forget_by = {none = "one-shot request file from syswrapper"}},
 	-- Before the resyncs: opens their gates when the VAP set changed.
 	vap_watch = {tick = function() pcall(M._vap_watch, M._time()) end,

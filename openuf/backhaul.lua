@@ -35,7 +35,9 @@
 	                   describes and leaves to the device: wired first, the
 	                   station only while the wired uplink has no carrier --
 	                   never both, because that is a bridge loop and UniFi runs
-	                   with STP off. On a swconfig board the carrier is the
+	                   with STP off. On a DSA board a cable with link but no
+	                   gateway behind it is no uplink either (cable_leads()).
+	                   On a swconfig board the carrier is the
 	                   switch port's, not the CPU trunk's (see tick())
 	  uplink_report()  the `uplink` object a wireless child must report itself
 	                   (a wired one is synthesised by the gateway's LLDP)
@@ -45,6 +47,8 @@
 ]]--
 
 local M = {}
+local util = package.loaded["openuf.util"]
+	or assert(loadfile("util.lua") or loadfile("openuf/util.lua"))()
 
 -- Injectable seams (tests replace them).
 M._popen = function(cmd)
@@ -384,6 +388,8 @@ function M.wait_cap(st)
 	if M._switched_at and now - M._switched_at < M.SWITCH_FAST_S then
 		return M.FAST_RETRY_S
 	end
+	-- The gateway silent behind the cable, or the cable held.
+	if M._gw_since or M._held then return M.GW_POLL_S end
 	return nil
 end
 
@@ -692,6 +698,153 @@ function M.revive_silent_aps(sta_if)
 	return revived
 end
 
+-- ─── A cable with link and nothing behind it ────────────────────────────────
+--
+-- Link alone is not an uplink: a switch that lost its own uplink, or a socket
+-- in an empty VLAN, kept the AP off the network for as long as that lasted
+-- (lab, 2026-12-28). So the gateway is asked. DSA only: a swconfig board's
+-- sockets are one netdev, and holding it would cut every one of them.
+--
+-- The loop hazard: a silent gateway can also be one that is down while the
+-- LAN and the parent AP on it still run, and then cable and mesh lead to the
+-- same network with STP off. So before the station comes up the cable is
+-- HELD: nft table `bridge openuf_cable` drops everything between the bridges
+-- and that socket, both ways, its VLAN sub-devices too. What crosses only the
+-- switch chip is not touched. The price: hosts behind such a cable are not
+-- served over the mesh.
+--
+-- While held, `ping -I <socket>` makes the kernel ARP for the gateway out of
+-- the cable alone (the frame does not pass the bridge), and the table counts
+-- the replies before dropping them. A counted reply opens the cable; the
+-- forwarding database cannot answer this, it keeps the gateway on whichever
+-- port spoke last.
+--
+-- Found, with the loop case, by rbferreira (antoniocosta/unifi-openwrt PR #23);
+-- written fresh.
+M.CABLE_TABLE  = "bridge openuf_cable"
+M.NO_GW_SECS   = 60    -- gateway silent this long: the cable is dead
+M.SIBLING_SECS = 600   -- ... but a sibling AP is heard on it: more likely a router rebooting
+M.MESH_GIVEUP  = 120   -- the mesh brought no gateway either: give the cable back
+M.RETRY_SECS   = 600   -- then wait this long, doubling up to RETRY_MAX
+M.RETRY_MAX    = 3600
+M.GW_POLL_S    = 15    -- the longest wait between looks while the gateway is silent
+M.informed   = nil     -- did the last inform get an answer (hostwatch._backhaul_tick); nil: not known
+M._held      = nil     -- the cable is held; nil after a start: an earlier run may have left the table
+M._gw_since  = nil     -- the gateway silent since
+M._retry_at, M._retry_wait = 0, nil
+
+local function hold_cable(port, gw)
+	local base = port:match("^[^%.]+")
+	local pre, post = "add rule " .. M.CABLE_TABLE .. " pre ", "add rule " .. M.CABLE_TABLE .. " post "
+	local ok = util.nft_run(table.concat({
+		"add table " .. M.CABLE_TABLE, "delete table " .. M.CABLE_TABLE, "add table " .. M.CABLE_TABLE,
+		"add chain " .. M.CABLE_TABLE .. " pre { type filter hook prerouting priority -350; }",
+		"add chain " .. M.CABLE_TABLE .. " post { type filter hook postrouting priority -350; }",
+		pre .. ('iifname "%s" arp operation reply arp saddr ip %s counter drop'):format(port, gw),
+		pre .. ('iifname "%s" drop'):format(base), pre .. ('iifname "%s.*" drop'):format(base),
+		post .. ('oifname "%s" drop'):format(base), post .. ('oifname "%s.*" drop'):format(base),
+	}, "\n") .. "\n", M._exec, true)
+	if ok then
+		M._held = true
+		-- What was learnt behind it would keep unicast on the dead path.
+		M._write_file("/sys/class/net/" .. port .. "/brport/flush", "1")
+	elseif not M._hold_warned then
+		M._hold_warned = true
+		M._log("nft refused to hold the cable (kmod-nft-bridge?) -- its link alone decides")
+	end
+	return ok
+end
+
+function M.release_cable()
+	if M._held == false then return end
+	util.nft_apply(M.CABLE_TABLE, nil, M._exec)
+	M._held = false
+end
+
+-- Does the gateway answer over the uplink in use? One that drops pings still
+-- answers ARP: its neighbour entry then keeps an address.
+local function gateway_answers(gw, br)
+	if util.exec_ok(M._exec("ping -c 1 -W 1 " .. gw .. " >/dev/null 2>&1")) then return true end
+	return (M._popen("ip neigh show " .. gw .. " dev " .. br) or ""):find("lladdr", 1, true) ~= nil
+end
+
+local function gateway_answers_on(port, gw)
+	M._exec("ping -c 1 -W 1 -I " .. port .. " " .. gw .. " >/dev/null 2>&1")
+	local n = (M._popen("nft list table " .. M.CABLE_TABLE) or ""):match("arp operation reply.-packets (%d+)")
+	return (tonumber(n) or 0) > 0
+end
+
+local function sibling_heard(st, sysinfo, br, port)
+	local ok, fdb = pcall(sysinfo.bridge_fdb_ports, br)
+	for _, rec in pairs((ok and type(fdb) == "table" and type(st.backhaul_seen) == "table") and st.backhaul_seen or {}) do
+		if type(rec) == "table" and rec.id and fdb[rec.id] == port then return true end
+	end
+	return false
+end
+
+-- Whether a socket with link is the uplink. Called only while it has link;
+-- holds the cable itself, and leaves releasing it to tick(), which must shut
+-- the station first.
+function M.cable_leads(st, cfg, sysinfo, port, mode, now)
+	local br = M.lan_bridge(cfg, sysinfo)
+	if not (valid_ifname(br) and valid_ifname(port)) then return true end
+	if mode == "wireless" or not M.informed or not st.backhaul_gw then
+		local gw = (M._popen("ip -4 route show default") or ""):match("default via (%d+%.%d+%.%d+%.%d+) dev " .. br:gsub("%p", "%%%0"))
+		if gw and gw ~= st.backhaul_gw then
+			st.backhaul_gw = gw
+			M._dirty = true
+		end
+	end
+	local gw = st.backhaul_gw
+	if type(gw) ~= "string" or not gw:match("^%d+%.%d+%.%d+%.%d+$") then return true end
+
+	if M._held then
+		if gateway_answers_on(port, gw) then
+			M._log("the gateway answers through the cable on " .. port .. " again")
+			M._gw_since = nil
+			return true
+		end
+		if mode == "wireless" and (M.informed or gateway_answers(gw, br)) then
+			M._gw_since, M._retry_wait = nil, nil
+			return false
+		end
+		M._gw_since = M._gw_since or now
+		if now - M._gw_since < M.MESH_GIVEUP then return false end
+		M._retry_wait = math.min((M._retry_wait or M.RETRY_SECS / 2) * 2, M.RETRY_MAX)
+		M._retry_at, M._gw_since = now + M._retry_wait, nil
+		M._log(("no gateway over the mesh either -- back to the cable on %s, next try in %d s"):format(
+			port, M._retry_wait))
+		return true
+	end
+
+	if mode == "wireless" then
+		-- A cable just got link next to the station: it proves itself held.
+		if now < M._retry_at or not hold_cable(port, gw) then return true end
+		M._gw_since = nil
+		if gateway_answers_on(port, gw) then return true end
+		M._log("the cable on " .. port .. " has link but no gateway behind it -- staying on the mesh")
+		return false
+	end
+
+	if M.informed ~= false or gateway_answers(gw, br) then
+		M._gw_since = nil
+		if M.informed then M._retry_at, M._retry_wait = 0, nil end
+		return true
+	end
+	if not M._gw_since then
+		M._gw_since = now
+		-- Forgotten now, so a sibling found there later is alive.
+		M._write_file("/sys/class/net/" .. port .. "/brport/flush", "1")
+		return true
+	end
+	local need = sibling_heard(st, sysinfo, br, port) and M.SIBLING_SECS or M.NO_GW_SECS
+	if now - M._gw_since < need or now < M._retry_at then return true end
+	if not hold_cable(port, gw) then return true end
+	M._log(("no gateway behind the cable on %s for %d s -- holding it, trying the mesh"):format(port, now - M._gw_since))
+	M._gw_since = now
+	return false
+end
+
 -- One heartbeat of the policy. Needs ucihelper for the station sections and
 -- sysinfo for "which socket is the gateway behind". Persists the mode and the
 -- remembered wired socket in state so a restart does not flap the radio.
@@ -725,6 +878,7 @@ function M.tick(st, cfg, ufuci, sysinfo, state_mod)
 			M._dirty = true
 		end
 		M._down_since, M._watch = nil, nil
+		M.release_cable()
 		if ufuci.backhaul_downlink_sections and #ufuci.backhaul_downlink_sections() > 0 then
 			pcall(M.multihop_tick, st, ufuci, sysinfo, "wired", nil)
 			if not (cfg and cfg.vlan and cfg.vlan.ports) then
@@ -808,6 +962,13 @@ function M.tick(st, cfg, ufuci, sysinfo, state_mod)
 	end
 	if phys or wired_port then M._no_socket_since = nil end
 	local mode = (st.backhaul_mode == "wireless") and "wireless" or "wired"
+	local link = carrier
+	if wired_port and not phys and not swconfig and link == true then
+		local ok_c, leads = pcall(M.cable_leads, st, cfg, sysinfo, wired_port, mode, now)
+		if ok_c then carrier = leads else M._log("could not check the cable: " .. tostring(leads)) end
+	elseif link == false then
+		M._gw_since = nil
+	end
 	local pending = M._down_since
 	local new_mode, since = M.decide(carrier, mode, pending, now)
 	M._down_since = since
@@ -834,10 +995,13 @@ function M.tick(st, cfg, ufuci, sysinfo, state_mod)
 			end
 		end
 	end
+	-- After the station's port is shut, never before: both open is the loop.
+	-- A pulled cable stays held while on the mesh, for when it comes back.
+	if carrier == true or (link == false and mode == "wired" and not M._held) then M.release_cable() end
 	-- The idle loop reads a DSA socket's link between heartbeats; a swconfig
 	-- port's needs `swconfig dev <sw> show`, too heavy for once a second.
-	if not swconfig and wired_port and carrier ~= nil then
-		M._watch = {port = wired_port, carrier = carrier}
+	if not swconfig and wired_port and link ~= nil then
+		M._watch = {port = wired_port, carrier = link}
 	else
 		M._watch = nil
 	end

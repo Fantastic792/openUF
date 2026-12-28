@@ -63,6 +63,11 @@ M._l2guard_next = 0
 -- on a device whose push carried no uplink station.
 function M._backhaul_tick(st, cfg)
 	if not (M._backhaul and M._backhaul.tick) then return nil end
+	-- An answered inform proves the uplink; the gateway is asked only without one.
+	local s = M._status or {}
+	if s.last_ok or s.last_fail then
+		M._backhaul.informed = (s.last_ok or 0) > (s.last_fail or 0)
+	end
 	return M._backhaul.tick(st, cfg, M._ucihelper, M._sysinfo, M._state)
 end
 
