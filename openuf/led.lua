@@ -35,10 +35,11 @@ local LED_ROOT = "/sys/class/leds/"
 M._write_file = function(path, contents)
 	local f = io.open(path, "w")
 	if not f then return false end
-	f:write(contents)
-	f:close()
-	return true
+	local ok = f:write(contents)
+	return (f:close() and ok) and true or false   -- sysfs refuses a value at the flush
 end
+M._exec = os.execute
+M._popen = util.popen
 
 -- Injectable: file reader, for reading back an LED's current trigger.
 M._read_file = util.read_file
@@ -55,6 +56,18 @@ M._saved_trigger = {}
 local function active_trigger(path)
 	local s = M._read_file(path .. "/trigger")
 	return type(s) == "string" and s:match("%[(%S-)%]") or nil
+end
+
+-- An LED with a rule in /etc/config/system (a port light: trigger netdev on
+-- lan1): the kernel drops the port's name with the trigger, so writing
+-- "netdev" back alone leaves it dark for good. OpenWrt's led service writes
+-- the whole rule. (Seen in ipankajkumar93/flux net-led.uc.)
+local function apply_rule(led_path)
+	local name = led_path:match("([^/]+)$")
+	if not (name and name:match("^[%w:_%.%-]+$")) then return end
+	if (M._popen("uci -q show system") or ""):find(".sysfs='" .. name .. "'", 1, true) then
+		M._exec("/etc/init.d/led start '" .. name .. "' >/dev/null 2>&1")
+	end
 end
 
 -- Normalise dev.conf.led into a sysfs directory path, or nil if unusable.
@@ -125,6 +138,7 @@ function M.locate_stop(led, prev)
 	local restore = prev or M._saved_trigger[led_path]
 	if restore == "timer" then restore = nil end
 	M._write_file(led_path .. "/trigger", restore or "none")
+	if restore and restore ~= "none" then apply_rule(led_path) end
 	M._saved_trigger[led_path] = nil
 	return true
 end
@@ -194,7 +208,7 @@ local function siblings(led_path, enabled)
 				M._write_file(p .. "/brightness", "0")
 			elseif saved then
 				M._write_file(p .. "/trigger", saved.trigger)
-				if saved.trigger == "none" then M._write_file(p .. "/brightness", saved.brightness) end
+				if saved.trigger == "none" then M._write_file(p .. "/brightness", saved.brightness) else apply_rule(p) end
 				M._siblings[p] = nil
 			end
 		end
@@ -209,9 +223,13 @@ function M.set_enabled(led, enabled)
 	if cur and cur ~= "none" and cur ~= "timer" and not M._default_trigger[led_path] then
 		M._default_trigger[led_path] = cur
 	end
-	M._write_file(led_path .. "/trigger",
-		enabled and M._default_trigger[led_path] or "none")
+	local want = enabled and M._default_trigger[led_path] or "none"
+	-- On, and already doing the board's own thing: writing the trigger again
+	-- would only make it forget its settings.
+	if want ~= "none" and cur == want then return true end
+	M._write_file(led_path .. "/trigger", want)
 	M._write_file(led_path .. "/brightness", enabled and full_brightness(led_path) or "0")
+	if want ~= "none" then apply_rule(led_path) end
 	return true
 end
 
@@ -241,40 +259,76 @@ function M.look(st, status)
 	return "blue"
 end
 
--- The look last written. In memory: a restart writes it again.
-M._shown = nil
+local function reads(path, want)
+	return tostring(M._read_file(path) or ""):match("%d+") == want
+end
 
--- Puts the look on the LED: its colour's parts lit (steady, or the timer
--- blink), every other part dark. Writes nothing while the look is unchanged,
--- since rewriting a timer trigger restarts the blink. Takes the parts over
--- from OpenWrt's own triggers (the JioRouter's red "running" light) until
--- the next boot.
-function M.show(colors, look)
-	local L = M.LOOKS[look]
-	if type(colors) ~= "table" or not L then return false end
+-- One LED steady at a brightness, or blinking; writes only what sysfs does not
+-- already say. True when every write went through.
+local function steady(p, brightness)
+	local ok = true
+	if active_trigger(p) ~= "none" then ok = M._write_file(p .. "/trigger", "none") end
+	if not reads(p .. "/brightness", brightness) then
+		ok = M._write_file(p .. "/brightness", brightness) and ok
+	end
+	return ok
+end
+
+local function blink(p, on, off)
+	local ok = true
+	if active_trigger(p) ~= "timer" then ok = M._write_file(p .. "/trigger", "timer") end
+	if not reads(p .. "/delay_on", on) then ok = M._write_file(p .. "/delay_on", on) and ok end
+	if not reads(p .. "/delay_off", off) then ok = M._write_file(p .. "/delay_off", off) and ok end
+	return ok
+end
+
+-- Every LED part a colour table names, sorted; nil when it is not one.
+local function parts_of(colors)
+	if type(colors) ~= "table" then return nil end
 	local parts, seen = {}, {}
 	for _, list in pairs(colors) do
-		if type(list) ~= "table" then return false end
+		if type(list) ~= "table" then return nil end
 		for _, n in ipairs(list) do
 			if not seen[n] then seen[n] = true; parts[#parts + 1] = n end
 		end
 	end
-	if M._shown == look then return true end
 	table.sort(parts)
-	local lit = {}
+	return parts
+end
+
+-- Puts the look on the LED: its colour's parts lit (steady, or the timer
+-- blink), every other part dark. Compared with sysfs on every heartbeat, not
+-- with what was last written: a light something else changed, or a write that
+-- failed, is put right on the next one (after ipankajkumar93/flux net-led.uc).
+-- What already fits is not written, since rewriting a timer restarts the
+-- blink. Takes the parts over from OpenWrt's own triggers (the JioRouter's red
+-- "running" light) until give_back or the next boot.
+function M.show(colors, look)
+	local L, parts = M.LOOKS[look], parts_of(colors)
+	if not (L and parts) then return false end
+	local lit, ok = {}, true
 	for _, n in ipairs(L.color and colors[L.color] or {}) do lit[n] = true end
 	for _, n in ipairs(parts) do
 		local p = _resolve(n)
 		if p and lit[n] and L.on then
-			M._write_file(p .. "/trigger", "timer")
-			M._write_file(p .. "/delay_on", L.on)
-			M._write_file(p .. "/delay_off", L.off)
+			ok = blink(p, L.on, L.off) and ok
 		elseif p then
-			M._write_file(p .. "/trigger", "none")
-			M._write_file(p .. "/brightness", lit[n] and full_brightness(p) or "0")
+			ok = steady(p, lit[n] and full_brightness(p) or "0") and ok
 		end
 	end
-	M._shown = look
+	return ok
+end
+
+-- openUF stops: its look would go on saying "adopted". The parts go dark and
+-- OpenWrt lights its own running LED, as at the end of a boot; an LED with a
+-- rule in /etc/config/system gets that back. False on a board without status
+-- colours, whose LED openUF does not hold.
+function M.give_back(colors)
+	local parts = parts_of(colors)
+	if not parts then return false end
+	for _, n in ipairs(parts) do steady(_resolve(n), "0") end
+	M._exec("sh -c '. /etc/diag.sh; set_state done' >/dev/null 2>&1")
+	for _, n in ipairs(parts) do apply_rule(_resolve(n)) end
 	return true
 end
 

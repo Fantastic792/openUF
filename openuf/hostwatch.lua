@@ -793,9 +793,9 @@ function M._uplinkmon_resync(st, cfg)
 end
 
 -- The firmware's /var/run/ntp.ready, which its ntpclient writes once it has
--- set the clock. OpenWrt's ntpd leaves no such mark, so openUF writes its
--- own once a controller answer's server_time_in_utc agrees with the local
--- clock. Under /var/run like the firmware's: it outlives a restart of
+-- set the clock. openUF's own is written by whichever comes first: OpenWrt's
+-- ntpd (etc/hotplug.d/ntp/90-openuf), or a controller answer whose
+-- server_time_in_utc agrees with the local clock. Under /var/run like the firmware's: it outlives a restart of
 -- openUF, not a reboot.
 M.CLOCK_OK_FILE = "/var/run/openuf.clock-ok"
 M.CLOCK_MAX_SKEW = 60

@@ -9151,6 +9151,19 @@ return {
 				files = {}
 				inform._clock_ok = false
 				assert_false(inform._clock_trusted(), "after a reboot: unknown again")
+				-- OpenWrt's ntpd says the time is right: no controller needed. The
+				-- hook runs as hotplug-call runs it, sourced by sh.
+				local mark = os.tmpname(); os.remove(mark)
+				local f = assert(io.open("openuf/etc/hotplug.d/ntp/90-openuf")); local hook = f:read("*a"); f:close()
+				assert_true(hook:find(inform.CLOCK_OK_FILE, 1, true) ~= nil, "the hook writes the daemon's mark")
+				local tmp = os.tmpname()
+				f = assert(io.open(tmp, "w")); f:write((hook:gsub("/var/run/openuf%.clock%-ok", mark))); f:close()
+				local function there() local h = io.open(mark); if h then h:close() end; return h ~= nil end
+				os.execute("ACTION=unsync sh " .. tmp)
+				assert_false(there(), "unsync is no proof")
+				os.execute("ACTION=stratum sh " .. tmp)
+				assert_true(there(), "stratum is what OpenWrt's own dnsmasq hook trusts")
+				os.remove(mark); os.remove(tmp)
 			end)
 			inform._time, inform._read_file, inform._touch, inform._run_cmd, io.stderr =
 				orig.time, orig.read, orig.touch, orig.run, orig.stderr
