@@ -309,6 +309,7 @@ meet it.
   old Off and push it.
 - **Per-port VLANs:** turn on **Port VLAN** in the device's settings first, then set a
   port's Native VLAN. On DSA boards (most WiFi 6 routers) only the native VLAN is applied.
+- **Turning a LAN port off** from the controller also needs **Port VLAN** on (1.0.10 alpha 3).
 - **WPA-Enterprise (802.1X)** works with a RADIUS profile on the WLAN. Use one port and one
   shared secret for all of a profile's servers (OpenWrt has one of each per WLAN), plain RADIUS
   rather than RadSec, and a full `wpad` build. A RADIUS-assigned VLAN only works for VLANs the
@@ -410,6 +411,12 @@ Proven in the VM lab only, which has no switch chip; not verified on a router:
 - A wired device on a LAN port with its own VLAN got an address but could not reach anything.
 - A client with a Virtual Network Override could wait minutes for an address after moving here
   from another AP.
+
+**New in 1.0.10 alpha 3** ([release notes](docs/release-notes/1.0.10_alpha3.md)), not in 1.0.9.
+Proven in the VM lab only; not verified on a router:
+
+- A LAN port can be turned off and on from the controller. Before, a port turned off there kept
+  working.
 
 **New in 1.0.9** ([release notes](docs/release-notes/1.0.9.md)):
 
