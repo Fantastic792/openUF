@@ -687,7 +687,7 @@ the LAN to a guessed socket. Two more DSA differences:
 - Per-port VLAN assignment is a **bridge move**, never `bridge-vlan`: `switchvlan.dsa_apply`
   takes the assigned socket out of `br-lan` and puts it into that VLAN's `br-openuf<id>`
   bridge — the same L2 a tagged SSID on that VLAN already uses. `br-lan` keeps the uplink
-  and the management address and nothing ever runs with `vlan_filtering`, so a wrong answer
+  and the management address and never runs with `vlan_filtering`, so a wrong answer
   cannot strand the AP. Native VLAN only; a tagged-only port is refused out loud.
 
   **openUF turns MAC learning off on every socket it moves**, with a `config device`
@@ -715,6 +715,18 @@ the LAN to a guessed socket. Two more DSA differences:
   wired client under the right **network** (it keeps a host only where the network's VLAN
   equals the row's `vlan`, defaulting to 1). Both are rebuilt from UCI at startup, since
   nftables keeps nothing across a reboot.
+
+  **The VLAN bridge is VLAN-aware** (`vlan_filtering '1'` on `openuf_brdev<vid>`, only while
+  it holds a socket). That is the same one-table hazard the other way round: the uplink files
+  the gateway in the table, and every unicast frame the attached device sends to it was dropped
+  in hardware, while its DHCP broadcasts got through. A VLAN-aware socket looks frames up under
+  VLAN 1, where the uplink never learns. There are no `bridge-vlan` sections, so netifd keeps
+  VLAN 1 on every member. **`br-lan` also holds a host entry per device on that VLAN**
+  (`<mac> dev br-lan master br-lan permanent` in `bridge fdb show`; `/tmp/openuf-hostfdb`
+  lists the ones openUF added), or the gateway's traffic for them floods the other sockets.
+  They go within a heartbeat of the device leaving, and when openUF stops. To check a port,
+  ping the device from another network; in `ethtool -S <socket>`, `RxFiltering` rising with
+  `RxUnicast` means the switch still drops its frames.
 
   ⚠️ All of the above is upstream's work, verified on a Xiaomi AX3000T against a UCG Ultra.
   The JioRouter boards' mt7531 is the same driver family, but this tree has not exercised
@@ -1809,6 +1821,12 @@ network; the controller refuses a VLAN-only one.
 - **The file is written before anything points hostapd at it.** An `accept_mac_file=` that
   hostapd cannot read, or a malformed line, takes the whole WLAN off the air. So the option
   is only written once the file is, and every address is validated when the push is parsed.
+
+- **A client that roams in loses its old bridge entries first.** While it was on another AP its
+  address was learned on this AP's uplink, and the DHCP answer followed that entry back out of
+  the cable. When a listed client authenticates or associates, the event collector deletes
+  every other entry for it (`ucihelper.mac_vlan_fdb_shell`). No collector (802.11k enrichment
+  and connection tracking both off), no clean-up: the entry then ages out in minutes.
 
 ⚠️ jonasevcik's lab captured the push on a live controller with a gateway, and confirmed the
 accept file, the `wifi-vlan` section and live hostapd on two APs. The capture used a

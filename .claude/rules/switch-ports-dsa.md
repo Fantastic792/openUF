@@ -67,3 +67,9 @@ Landmines moved from CLAUDE.md; they load when a matching file is touched.
   on a VLAN it holds no address on. **None of this has run on a JioRouter yet.** The
   uplink socket stays silent, gateway included: one known MAC alone on a port lands in
   `downlink_table` and inverts the topology (feature 39 in PROTOCOL-VALIDATION.md).
+- **A VLAN bridge that holds a socket is VLAN-aware, br-lan never is** (`dsa_apply`,
+  jonasevcik 82bf451). Without it the socket's unicast to the gateway hits the uplink's VID-0
+  entry and the ASIC drops it; DHCP still works, so it looks fine. The price is a flood toward
+  that VLAN's hosts, paid by `reconcile_host_fdb`: one `self local` entry on br-lan per live
+  host, ledger `/tmp/openuf-hostfdb`, only for maps with `uplink_detect = "fdb"`. A VM lab
+  cannot show the drop (no ASIC); it can show the config, the entries and the clean-up.

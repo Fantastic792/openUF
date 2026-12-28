@@ -404,6 +404,13 @@ than a few hours. The upstream projects' results for some of these are
 - LuCI's Overview prints only the status LED's name, not what the LED is doing. Until then
   trust the openUF device page.
 
+**Fixed in 1.0.10 alpha 2** ([release notes](docs/release-notes/1.0.10_alpha2.md)), still in 1.0.9.
+Proven in the VM lab only, which has no switch chip; not verified on a router:
+
+- A wired device on a LAN port with its own VLAN got an address but could not reach anything.
+- A client with a Virtual Network Override could wait minutes for an address after moving here
+  from another AP.
+
 **New in 1.0.9** ([release notes](docs/release-notes/1.0.9.md)):
 
 Confirmed:
