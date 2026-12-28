@@ -325,6 +325,9 @@ meet it.
   on the controller within about 25 s, then returns to the cable within a second of it
   coming back. A cabled AP keeps its mesh station even though the controller only sends it
   the mesh name and key.
+- A cable that has link but no gateway behind it counts as no cable (1.0.10 alpha 4; not on
+  routers with an OpenWrt "swconfig" switch). While the AP is on the mesh that cable is held
+  shut against loops, so devices behind it are not connected through the mesh.
 - The Uplink Connectivity Monitor is on by default in new sites. An AP with no way out takes
   its SSIDs off the air after about 50 s, so clients move elsewhere.
 
@@ -417,6 +420,13 @@ Proven in the VM lab only; not verified on a router:
 
 - A LAN port can be turned off and on from the controller. Before, a port turned off there kept
   working.
+
+**Fixed in 1.0.10 alpha 4** ([release notes](docs/release-notes/1.0.10_alpha4.md)), still in 1.0.9.
+Proven in the VM lab only; not verified on a router:
+
+- An AP whose cable has link but no network behind it stayed cut off. It now goes to the mesh
+  after about two minutes, and back when the cable works again.
+- The controller's nightly radar clean-up could take all 5 GHz SSIDs of a meshed AP off the air.
 
 **New in 1.0.9** ([release notes](docs/release-notes/1.0.9.md)):
 
