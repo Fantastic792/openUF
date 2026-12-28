@@ -254,8 +254,10 @@ because that turns a missing feature into a silently broken one.
 **Where it comes from**
 3. Only from a `feat/` or `fix/` branch with the current `beta` merged in first, so alpha testers
    never lose fixes that beta has.
-4. One alpha at a time. A new alpha only after the last alpha's feature is merged into `beta` or
-   dropped by the owner. Otherwise the new build silently removes that feature from testers.
+4. Alphas of one version are cumulative (owner, 2026-12-28): `alpha<M+1>` is built on top of
+   `alpha<M>`, so testers never lose a fix, and its release notes list the earlier alphas' fixes
+   too. Nothing from the alpha phase is merged into `beta` until the alphas are complete and
+   everything in them is tested.
 5. An alpha must not change the config or state format in a way the next beta cannot read:
    testers move from the alpha to the next beta automatically.
 
