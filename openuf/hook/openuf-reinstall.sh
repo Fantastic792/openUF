@@ -16,8 +16,8 @@
 	}
 	log "a firmware update left openUF out: installing it again"
 	until apk update && add_all; do
-		log "no feed or no package yet, next try in a minute"
-		sleep 60
+		log "no feed or no package yet, next try in 20 s"
+		sleep 20   # the first try is before the network is up
 	done
 	rm -f /etc/openuf/reinstall /etc/uci-defaults/99-openuf-reinstall
 	# openUF refused to start if it was unpacked before the full wpad: this

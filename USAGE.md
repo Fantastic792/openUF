@@ -386,7 +386,7 @@ if you also delete `/etc/openuf/`; leaving it costs nothing either way.
 A plain OpenWrt image has no openUF in it. Installed from the package feed (OpenWrt 25.12 and
 later), openUF puts itself back: before the flash it saves its package names, the feed line and
 the feed key with the settings, and the first boot installs them again, the full wpad included,
-trying every minute until the feed answers. The AP needs internet through its cable for that,
+trying every 20 seconds until the feed answers. The AP needs internet through its cable for that,
 and its WLANs are missing until it is done: one to two minutes in the VM lab.
 `logread | grep openuf-reinstall` shows it. The settings and the adoption stay.
 
