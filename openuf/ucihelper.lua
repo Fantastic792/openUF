@@ -913,6 +913,30 @@ function M.mac_vlan_path(section)
 	return MACVLAN_DIR .. "/macvlan-" .. section
 end
 
+-- Shell for the event collector's on_auth hook, with the station's MAC in the
+-- named variable: a client with a Virtual Network Override that arrives here
+-- gets every old bridge/switch entry for its address deleted.
+--
+-- While it was on another AP, its frames were learned on this AP's uplink.
+-- Here it lands on a dynamic-VLAN netdev in another bridge, so its own frames
+-- do not displace that entry, and the DHCP answer goes back out of the cable:
+-- the client sits on 169.254 until the entry ages out (minutes; seen by
+-- beimeowbei/openUF-mt7531 on a Buffalo WSR-3200AX4S, c903263).
+--
+-- Kept: `permanent` (the AP's own) and the AP interface it is joining. A mesh
+-- child's port (`<ap>.sta<n>`) is an old place like any other. Each entry needs
+-- its own vlan and master/self in the delete, or it stays.
+function M.mac_vlan_fdb_shell(var)
+	local m = "$" .. var
+	return 'grep -qs "^' .. m .. ' " ' .. MACVLAN_DIR .. "/macvlan-* && "
+		.. 'bridge fdb show 2>/dev/null | grep "^' .. m .. ' " | grep -v permanent'
+		.. " | while read -r _ _ d r; do"
+		.. ' case "$d" in *.sta*) ;; wl*|*-ap[0-9]*) continue ;; esac;'
+		.. ' v=; case "$r" in *"vlan "*) v=${r#*vlan }; v="vlan ${v%% *}" ;; esac;'
+		.. ' k=master; case " $r " in *" self "*) k=self ;; esac;'
+		.. " bridge fdb del " .. m .. ' dev "$d" $k $v 2>/dev/null; done'
+end
+
 -- Decide what (if anything) this VAP's accept file will hold, before the
 -- wifi-iface section exists. Returns nil when there is nothing to write, or
 --   {path =, entries = {{mac=, vid=}, ...}, mode = "raw" | "macfile"}

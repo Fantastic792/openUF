@@ -8778,7 +8778,10 @@ return {
 			inform._rrm_collector_next = 0
 			inform._assoc_installed = false
 			local st = {notif_assoc_stat = true}
+			local o_uh = inform._ucihelper
+			inform._ucihelper = dofile("openuf/ucihelper.lua")
 			inform._rrm_tick({config = {rrm_enrichment = false}}, st)
+			inform._ucihelper = o_uh
 			local seq = table.concat(calls, ",")
 
 			-- Then the controller stops asking: table and hook go away.
@@ -8794,6 +8797,8 @@ return {
 			assert_true(ensure_opts and type(ensure_opts.on_auth) == "string"
 				and ensure_opts.on_auth:find("destroy element", 1, true) ~= nil,
 				"the collector carries the auth hook")
+			assert_true(ensure_opts.on_auth:find("bridge fdb del", 1, true) ~= nil,
+				"and clears an override client's old entries")
 			assert_eq(seq2, "stop,teardown", "neither consumer wants it: collector stopped, table removed")
 		end
 	},

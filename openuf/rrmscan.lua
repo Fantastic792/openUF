@@ -536,7 +536,8 @@ end
 -- opts.on_auth, when given, is a shell fragment run the moment an "auth"
 -- line arrives, with the station's MAC in $m. It exists for work that cannot
 -- wait for the next drain (see assoctrack.forget_shell). The MAC is checked
--- for shape before it reaches the fragment.
+-- for shape before it reaches the fragment. Also on "assoc": a fast roam over
+-- the DS has no auth here, and assoc is still ahead of the first data frame.
 M.COLLECTOR_SCRIPT = "/tmp/openuf-collect.sh"
 
 function M.collector_script(opts)
@@ -565,7 +566,7 @@ function M.collector_script(opts)
 	lines[#lines + 1] = "	read -r u _ < /proc/uptime"
 	if opts.on_auth then
 		lines[#lines + 1] = "	case \"$l\" in"
-		lines[#lines + 1] = "	*'{ \"auth\": {\"address\":\"'*)"
+		lines[#lines + 1] = "	*'{ \"auth\": {\"address\":\"'*|*'{ \"assoc\": {\"address\":\"'*)"
 		lines[#lines + 1] = "		m=${l#*'\"address\":\"'}; m=${m%%'\"'*}"
 		lines[#lines + 1] = "		case \"$m\" in"
 		lines[#lines + 1] = "		[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:"

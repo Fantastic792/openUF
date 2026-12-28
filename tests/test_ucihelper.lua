@@ -6499,4 +6499,39 @@ Wiphy phy1
 			end)
 		end
 	},
+	{
+		name = "ucihelper: mac_vlan_fdb_shell clears an override client's old entries, and only those",
+		fn = function()
+			local dir = os.tmpname(); os.remove(dir); os.execute("mkdir -p " .. dir)
+			local function put(name, body)
+				local f = assert(io.open(dir .. "/" .. name, "w")); f:write(body); f:close()
+			end
+			put("macvlan-openuf_x", "\n# note\n00:00:5e:00:53:01 88\n")
+			put("show", table.concat({
+				"00:00:5e:00:53:01 dev wan vlan 88 master br-lan ",
+				"00:00:5e:00:53:01 dev wan self ",
+				"00:00:5e:00:53:01 dev phy1-ap3.sta1 master br-lan ",
+				"00:00:5e:00:53:01 dev phy1-ap0-88 master br-openuf88 ",
+				"00:00:5e:00:53:01 dev lan2 master br-lan permanent",
+				"00:00:5e:00:53:02 dev wan master br-lan ",
+			}, "\n") .. "\n")
+			put("bridge", '#!/bin/sh\n[ "$2" = show ] && cat ' .. dir .. '/show || echo "$*" >> ' .. dir .. "/log\n")
+			os.execute("chmod +x " .. dir .. "/bridge")
+			local sh = ucihelper.mac_vlan_fdb_shell("m"):gsub("/etc/openuf", dir)
+			local function run(mac)
+				os.remove(dir .. "/log")
+				put("run", "PATH=" .. dir .. ":$PATH; m=" .. mac .. "; " .. sh .. "\n")
+				os.execute("sh " .. dir .. "/run")
+				local f = io.open(dir .. "/log"); if not f then return "" end
+				local s = f:read("*a"); f:close(); return s
+			end
+			local log, other = run("00:00:5e:00:53:01"), run("00:00:5e:00:53:02")
+			os.execute("rm -r " .. dir)
+			assert_eq(log, "fdb del 00:00:5e:00:53:01 dev wan master vlan 88\n"
+				.. "fdb del 00:00:5e:00:53:01 dev wan self\n"
+				.. "fdb del 00:00:5e:00:53:01 dev phy1-ap3.sta1 master\n",
+				"uplink, switch and mesh child; not its own AP interface or a permanent one")
+			assert_eq(other, "", "a client without an override is left alone")
+		end
+	},
 }

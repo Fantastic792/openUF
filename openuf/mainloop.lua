@@ -204,8 +204,14 @@ function M._rrm_tick(cfg, st)
 		-- only: the radar event comes off the control socket, so a DFS-only
 		-- site pays for the monitors and not for the subscriber.
 		if rrm_on or assoc_on then
-			pcall(rrm.collector_ensure,
-				assoc_on and {on_auth = M._assoctrack.forget_shell("m"), fdb = true} or nil)
+			-- The override's stale entries go whichever of the two wants the
+			-- collector; a client not in an accept file costs one grep.
+			local on_auth = M._ucihelper and M._ucihelper.mac_vlan_fdb_shell("m") or nil
+			if assoc_on then
+				local forget = M._assoctrack.forget_shell("m")
+				on_auth = on_auth and (forget .. "; " .. on_auth) or forget
+			end
+			pcall(rrm.collector_ensure, {on_auth = on_auth, fdb = assoc_on or nil})
 			-- A collector is wanted again, so whatever the latch learned about
 			-- there not being one no longer holds.
 			M._collector_reaped = false
