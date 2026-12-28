@@ -571,7 +571,52 @@ end
 -- Runs only after an inform the controller answered.
 M.REPLAY_DELAYS = {30, 120, 600}
 local replay
+
+-- LuCI's "Save & Apply" waits for the browser to confirm (90 s). When it does
+-- not -- the change cost that browser its WiFi -- rpcd puts the whole old
+-- config file back, and with it goes any push that landed in between, while
+-- both sides go on reporting its cfgversion (lab 2026-12-29; the hazard is
+-- named in ipankajkumar93/flux auto-channel.uc). So a push that lands during
+-- that wait is kept, and applied again when exactly rpcd's copy is back. The
+-- controller cannot be asked: 10.6.106 takes over any version a connected AP
+-- reports. rpcd can leave its copy behind after a confirmed apply, hence the
+-- look at the content and the limit. In memory only, like the replay's copy.
+M.LUCI_CONFIGS = {"wireless", "network", "dhcp", "firewall", "system", "usteer"}
+M.LUCI_UNDO_SECS = 600
+local undo
+local function undo_arm(sys_raw, now)
+	undo = nil
+	if type(sys_raw) ~= "string" then return end
+	local old
+	for _, c in ipairs(M.LUCI_CONFIGS) do
+		local snap = M._read_file("/var/run/rpcd/snapshot-files/" .. c)
+		if snap and snap ~= M._read_file("/etc/config/" .. c) then
+			old = old or {}
+			old[c] = snap
+		end
+	end
+	undo = old and {sys = sys_raw, old = old, t = now}
+end
+local function undo_tick(st, cfg, now)
+	local w = undo
+	if not w then return false end
+	if now < w.t or now - w.t > M.LUCI_UNDO_SECS then undo = nil; return false end
+	for c, snap in pairs(w.old) do
+		if M._read_file("/etc/config/" .. c) == snap then
+			undo = nil
+			io.stderr:write("openuf: an unconfirmed LuCI change put the old /etc/config/" .. c
+				.. " back over the controller's settings -- applying them again\n")
+			local ok, err = pcall(M.handle_response, cjson.encode({_type = "setparam",
+				system_cfg = w.sys, cfgversion = st.cfgversion}), st, cfg)
+			if not ok then io.stderr:write("inform: that failed: " .. tostring(err) .. " -- " .. M.PUSH_HINT .. "\n") end
+			return true
+		end
+	end
+	return false
+end
+
 function M._push_replay_arm(sys_raw, failed, now, cfgversion)
+	undo_arm(sys_raw, now)
 	replay = nil
 	if type(sys_raw) ~= "string" or type(failed) ~= "table" or #failed == 0 then return end
 	local only = {}
@@ -586,6 +631,7 @@ function M._push_replay_cfgversion(v)
 end
 
 function M._push_replay_tick(st, cfg, now)
+	if undo_tick(st, cfg, now) then return true end
 	local r = replay
 	if not r or now < r.due then return false end
 	r.n = r.n + 1
@@ -989,6 +1035,9 @@ M._FEATURES = {
 	-- (acsguard.lua); a minute gate inside.
 	acsguard = {tick = function() pcall(M._acsguard_resync) end,
 		forget_by = {none = "its pin is a wireless option ucihelper.forget puts back to auto"}},
+	-- An SSID that should be on the air and is not: said in the log.
+	airwatch = {tick = function(st) pcall(M._airwatch, st) end,
+		forget_by = {none = "only logs; its memory follows the live SSIDs"}},
 	rrbguard = {tick = function() pcall(M._rrbguard_tick) end,
 		forget_by = {none = "watches hostapd's own socket; no controller setting"}},
 	-- An AP's disabled router services kept stopped (hostwatch._apguard_resync).
@@ -1117,7 +1166,7 @@ end
 M._FEATURE_ORDER = {
 	tick = {"stun", "neighbours", "scan_job", "rrm", "dfs_reset", "vap_watch", "l2guard",
 		"bcfilt", "backhaul", "uplinkmon", "meshvlan", "guest", "guest_wg", "das", "hairpin",
-		"usteer", "block", "sched", "rrbguard", "acsguard", "apguard", "net_info", "ledstatus"},
+		"usteer", "block", "sched", "rrbguard", "acsguard", "airwatch", "apguard", "net_info", "ledstatus"},
 	tick_late = {"shaper"},
 	forget = {"meshvlan", "switchvlan", "usteer", "ucihelper", "l2guard", "guest", "cron",
 		"snmp", "airtime", "led", "block", "shaper"},

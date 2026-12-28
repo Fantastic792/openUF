@@ -650,7 +650,7 @@ def check_stun(r, sec, dev):
 
 def check_rest(r, sec):
     r.group("other features (selfcheck)")
-    for g in ("deps", "daemon", "ppsk", "owe", "schedule", "speed", "blocker", "l2guard", "airtime"):
+    for g in ("deps", "daemon", "ppsk", "owe", "schedule", "speed", "blocker", "l2guard", "airtime", "air", "roam"):
         relay(r, ["%s %s: %s" % (l.split(" ", 1)[0], g, l.split(" ", 1)[1].strip())
                   if " " in l else l for l in selfcheck_group(sec, g)])
 

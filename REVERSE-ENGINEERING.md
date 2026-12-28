@@ -130,10 +130,11 @@ report, at no cost to the AP; `neighbour_scan_interval = 300` makes the AP sweep
 that cadence (off by default: each scan stalls clients for a moment). The 13-neighbour
 figure below was measured right after a manual `iw scan`.
 
-To force a re-push when the controller has gone quiet, blank `cfgversion` in
-`/etc/openuf/state.json` and restart. **Note:** this stopped working reliably part-way
-through the earlier validation sessions — the controller sometimes answers only `noop`
-regardless. When that happens, verify the code path with a synthetic wire payload against
+To force a re-push when the controller has gone quiet, stop openUF, set `cfgversion` to
+`"0"` in `/etc/openuf/state.json` and start it: one full push follows within a heartbeat.
+Do **not** blank it: the controller (10.6.106) takes the empty version over as its own and
+answers `noop`, and then pushes on every inform until a WLAN or device setting changes
+(lab, 2026-12-29). Should it stay quiet all the same, verify the code path with a synthetic wire payload against
 the test suite instead of fighting the controller.
 
 ### SSH helper

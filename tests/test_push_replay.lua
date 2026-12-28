@@ -279,4 +279,45 @@ return {
 			end)
 		end
 	},
+	{
+		name = "push replay: a push undone by LuCI's unconfirmed apply is applied again, once",
+		fn = function()
+			local M = dofile("openuf/inform.lua")
+			local files, sent = {}, {}
+			local C, S = "/etc/config/wireless", "/var/run/rpcd/snapshot-files/wireless"
+			M._read_file = function(p) return files[p] end
+			M.handle_response = function(raw) sent[#sent + 1] = require("cjson").decode(raw); return true end
+			local real = io.stderr
+			io.stderr = {write = function() end}
+			local st = {adopted = true, cfgversion = "v2"}
+			local ok, err = pcall(function()
+				local tick = M._push_replay_tick
+				files = {[C] = "pushed"}
+				M._push_replay_arm("sys1", {}, 0); files[C] = "before"
+				tick(st, CFG, 10); assert_eq(#sent, 0, "no apply was open: somebody's own change")
+				files = {[C] = "pushed", [S] = "before"}
+				M._push_replay_arm("sys2", {}, 20); tick(st, CFG, 30)
+				assert_eq(#sent, 0, "waiting for the confirm")
+				files = {[C] = "before"}
+				assert_true(tick(st, CFG, 40), "undone")
+				assert_eq(#sent, 1); assert_eq(sent[1].system_cfg, "sys2"); assert_eq(sent[1].cfgversion, "v2")
+				tick(st, CFG, 50); assert_eq(#sent, 1, "once")
+				-- Two pushes in one wait: the undo goes back to the same file.
+				files = {[C] = "pushed", [S] = "before"}
+				M._push_replay_arm("sys3", {}, 60); files[C] = "twice"; M._push_replay_arm("sys4", {}, 70)
+				files[C] = "before"; tick(st, CFG, 80)
+				assert_eq(sent[2].system_cfg, "sys4", "the newer push")
+				-- Confirmed: rpcd may leave its copy behind, and nothing comes back.
+				files = {[C] = "pushed", [S] = "before"}
+				M._push_replay_arm("sys5", {}, 100); tick(st, CFG, 701)
+				files[C] = "before"; tick(st, CFG, 702)
+				assert_eq(#sent, 2, "ten minutes later it is somebody's own change")
+				files[C] = "pushed"; M._push_replay_arm("sys6", {}, 710); M._push_replay_arm(nil)
+				files[C] = "before"; tick(st, CFG, 720)
+				assert_eq(#sent, 2, "forgotten with the controller")
+			end)
+			io.stderr = real
+			if not ok then error(err, 0) end
+		end
+	},
 }

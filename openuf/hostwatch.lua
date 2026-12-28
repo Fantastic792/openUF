@@ -659,7 +659,7 @@ function M._migrate_legacy_rrb(st, cfg)
 	local ok, present = pcall(M._ucihelper.legacy_ft_veth_present)
 	if not (ok and present) then return false end
 	if st.adopted and st.cfgversion ~= "" then
-		st.cfgversion = ""
+		st.cfgversion = M.ASK_AGAIN
 		M._state.save(st)
 		io.stderr:write("openuf: this device still carries the veth of openUF's former built-in "
 			.. "802.11r translator; the controller is asked to push the WLANs again, after which "
@@ -731,7 +731,16 @@ function M._acsguard_resync()
 	M._acs_last = now
 	local ok, failing = pcall(ufuci.acs_failing)
 	if not ok or type(failing) ~= "table" then return false end
-	local pins = ag.decide(failing, M._acs_since, now)
+	-- The radio serves nobody, so a sweep of its band disturbs nobody. The
+	-- kernel's cache is empty by now (scan results live 30 s), and hostapd may
+	-- have left the netdev down, where iw refuses to scan.
+	local pins = ag.decide(failing, M._acs_since, now, function(r)
+		if not r.ifname then return nil end
+		ufuci._popen("ip link set dev " .. r.ifname .. " up 2>/dev/null")
+		if not M._force_scan(ufuci, r.ifname, "acsguard") then return nil end
+		local ok_scan, near = pcall(M._sysinfo.scan_table, r.ifname)
+		return ok_scan and near or nil
+	end)
 	for _, p in ipairs(pins) do
 		io.stderr:write(string.format("acsguard: %s has had no channel for %d s on Auto"
 			.. " (hostapd's channel selection failed) -- channel %d until the controller"
@@ -739,6 +748,48 @@ function M._acsguard_resync()
 		pcall(ufuci.acs_pin, p.name, p.channel)
 	end
 	return #pins > 0
+end
+
+-- Once a minute: an SSID that should be on the air and is not. netifd calls the
+-- radio "up" and the controller shows nothing wrong, so it is said here: once,
+-- after AIR_WAIT seconds, and once more when it is back. Only said: what is
+-- wrong (a channel the country does not allow, a refused option) is the
+-- owner's to choose. A radio on Auto also gets a channel, see above.
+M.AIR_WAIT = 60
+M._air_since, M._air_last = {}, nil
+function M._airwatch(st)
+	local ufuci = M._ucihelper
+	if not (ufuci and ufuci.silent_vaps) then return false end
+	local now = M._time()
+	if M._air_last and now >= M._air_last and now - M._air_last < 60 then return false end
+	M._air_last = now
+	local ok, silent = pcall(ufuci.silent_vaps)
+	if not ok or type(silent) ~= "table" then return false end
+	-- Taken down by openUF itself.
+	local held = {}
+	for _, k in ipairs({"sched_vaps_down", "uplinkmon_down", "guest_vaps_down"}) do
+		for _, n in ipairs(st[k] or {}) do held[n] = true end
+	end
+	local seen = {}
+	for _, v in ipairs(silent) do
+		if not held[v.ifname or ""] then
+			local key = v.radio .. " " .. v.ssid
+			local rec = M._air_since[key] or {t = now}
+			M._air_since[key], seen[key] = rec, true
+			if not rec.said and now - rec.t >= M.AIR_WAIT then
+				rec.said = true
+				io.stderr:write(string.format("openuf: SSID \"%s\" is not on the air: %s (channel %s) did not"
+					.. " start it -- `logread | grep hostapd` says why\n", v.ssid, v.radio, v.channel))
+			end
+		end
+	end
+	for key, rec in pairs(M._air_since) do
+		if not seen[key] then
+			M._air_since[key] = nil
+			if rec.said then io.stderr:write("openuf: back on the air: " .. key .. "\n") end
+		end
+	end
+	return true
 end
 
 function M._uplinkmon_resync(st, cfg)

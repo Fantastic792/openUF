@@ -264,6 +264,11 @@ M._run_cmd = util.capture
 
 -- Injectable: sysfs reader for the per-netdev link attributes below.
 M._read_file = util.read_file
+-- The cfgversion that makes the controller push again, at a start only: while
+-- an AP is connected the controller (10.6.106) takes over whatever version it
+-- reports, and pushes nothing. Not "": an empty one it takes over makes it push
+-- on every inform later. "0" at a start gave exactly one push (lab, 2026-12-29).
+M.ASK_AGAIN = "0"
 
 -- Negotiated link speed in Mbit/s for a netdev, or nil when the kernel can't
 -- report one (interface down, or a virtual device with no PHY -- reading
@@ -5887,7 +5892,7 @@ function M._reconcile_plugins(st, cfg)
 	local ok, fp = pcall(plugins.fingerprint, cfg)
 	if not ok then return end
 	if fp ~= (st.plugins_fp or "") then
-		if st.adopted and st.cfgversion ~= "" then st.cfgversion = "" end
+		if st.adopted and st.cfgversion ~= "" then st.cfgversion = M.ASK_AGAIN end
 		st.plugins_fp = fp
 		M._state.save(st)
 	end

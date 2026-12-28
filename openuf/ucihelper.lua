@@ -3694,6 +3694,44 @@ end
 -- wireless backhaul -- is not a VAP and is left out: l2guard's tag-drop on
 -- an uplink would cut the AP off. Empty when wireless is not up or ubus
 -- cannot be asked; callers treat that as "nothing to protect yet".
+-- A netdev hostapd runs has a live channel; one it gave up on has none, though
+-- netifd goes on calling the radio "up".
+local function on_air(ifname)
+	return (M._popen("iw dev " .. ifname .. " info 2>/dev/null") or ""):match("channel%s+%d+") ~= nil
+end
+
+-- The SSIDs of enabled radios that are not on the air, as {ssid, radio,
+-- channel, ifname (nil when there is no netdev)}: a channel the country does
+-- not allow, an option hostapd refuses. Listening for radar is waiting, not
+-- failing. A radio with a station on it (the mesh uplink) follows its parent
+-- and is skipped.
+function M.silent_vaps()
+	local out, radios = {}, {}
+	local status = wireless_status()
+	for radio, entry in pairs(type(status) == "table" and status or {}) do
+		if type(entry) == "table" and not entry.disabled and not entry.pending
+				and type(entry.interfaces) == "table" then radios[#radios + 1] = radio end
+	end
+	table.sort(radios)
+	local cursor = get_uci().cursor()
+	for _, radio in ipairs(radios) do
+		local silent, sta = {}, false
+		for _, i in ipairs(status[radio].interfaces) do
+			local c = type(i.config) == "table" and i.config or {}
+			local dev = util.valid_ifname(i.ifname) and i.ifname or nil
+			if c.mode == "sta" then
+				sta = true
+			elseif (c.mode == nil or c.mode == "ap") and not (dev and (on_air(dev)
+					or (M._popen("hostapd_cli -i " .. dev .. " status 2>/dev/null") or ""):find("state=DFS", 1, true))) then
+				silent[#silent + 1] = {ssid = c.ssid or "?", radio = radio, ifname = dev,
+					channel = cursor:get("wireless", radio, "channel") or "?"}
+			end
+		end
+		for _, v in ipairs(sta and {} or silent) do out[#out + 1] = v end
+	end
+	return out
+end
+
 -- Radios on Auto whose AP interfaces have no live channel: hostapd's channel
 -- selection gave up (acsguard.lua). A radio with a station on it (the mesh
 -- uplink) runs on its parent's channel and is skipped, as is one with no AP
@@ -3711,25 +3749,25 @@ function M.acs_failing()
 		local hw = cursor:get("wireless", radio, "hwmode")
 		if (ch == "auto" or ch == "0") and (sb or hw) and type(entry) == "table"
 				and cursor:get("wireless", radio, "disabled") ~= "1" then
-			local ap, sta, live = 0, false, false
+			local ap, sta, live, ifname, ssids = 0, false, false, nil, {}
 			for _, i in ipairs(type(entry.interfaces) == "table" and entry.interfaces or {}) do
 				local mode = type(i.config) == "table" and i.config.mode or nil
 				if mode == "sta" then
 					sta = true
 				elseif mode == nil or mode == "ap" then
 					ap = ap + 1
-					-- Interpolated into a shell command line.
-					if not live and type(i.ifname) == "string" and i.ifname:match("^[%w%-%._]+$")
-							and (M._popen("iw dev " .. i.ifname .. " info 2>/dev/null") or "")
-								:match("channel%s+%d+") then
-						live = true
+					if type(i.config) == "table" and i.config.ssid then ssids[i.config.ssid] = true end
+					if util.valid_ifname(i.ifname) then
+						ifname = ifname or i.ifname
+						live = live or on_air(i.ifname)
 					end
 				end
 			end
 			if ap > 0 and not sta and not live then
 				local band = band_for_device({band = sb, hwmode = hw})
 				local caps = M.phy_caps()[band]
-				out[#out + 1] = {name = radio, band = band, legal = caps and caps.channels,
+				out[#out + 1] = {name = radio, band = band, ifname = ifname, ssids = ssids,
+					legal = caps and caps.channels,
 					chanlist = cursor:get("wireless", radio, "chanlist")}
 			end
 		end

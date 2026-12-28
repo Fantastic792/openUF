@@ -4842,7 +4842,7 @@ Wiphy phy2
 				ucihelper._popen = function(cmd)
 					if cmd:find("^ubus") then
 						return '{"radio0":{"up":true,"interfaces":[{"section":"a","ifname":"phy0-ap0","config":{"mode":"ap"}}]},'
-							.. '"radio1":{"up":true,"interfaces":[{"section":"b","ifname":"phy1-ap0","config":{"mode":"ap"}}]},'
+							.. '"radio1":{"up":true,"interfaces":[{"section":"b","ifname":"phy1-ap0","config":{"mode":"ap","ssid":"Mine"}}]},'
 							.. '"radio2":{"up":true,"interfaces":[{"section":"c","ifname":"phy2-ap0","config":{"mode":"ap"}},'
 							.. '{"section":"d","ifname":"phy2-sta0","config":{"mode":"sta"}}]}}'
 					end
@@ -4857,8 +4857,41 @@ Wiphy phy2
 				assert_eq(#out, 1, "radio0 has a channel, radio2 carries the uplink")
 				assert_eq(out[1].name, "radio1"); assert_eq(out[1].band, "na")
 				assert_true(type(out[1].legal) == "table" and #out[1].legal > 0, "legal channels read")
+				assert_eq(out[1].ifname, "phy1-ap0", "the netdev to scan with")
+				assert_true(out[1].ssids.Mine, "the AP's own names")
 				cursor:set("wireless", "radio1", "channel", "36")
 				assert_eq(#ucihelper.acs_failing(), 0, "a fixed channel is not ACS")
+			end)
+		end
+	},
+	{
+		name = "ucihelper: silent_vaps names the SSIDs of an enabled radio that have no channel",
+		fn = function()
+			with_ucihelper(function()
+				seed_radios({"radio0", "radio1", "radio2", "radio3"})
+				ucihelper._uci.cursor():set("wireless", "radio1", "channel", "52")
+				local dfs = false
+				ucihelper._popen = function(cmd)
+					if cmd:find("^ubus") then
+						return '{"radio0":{"up":true,"interfaces":[{"section":"a","ifname":"phy0-ap0","config":{"mode":"ap","ssid":"On"}}]},'
+							.. '"radio1":{"up":true,"interfaces":[{"section":"b","ifname":"phy1-ap0","config":{"mode":"ap","ssid":"Home"}},'
+							.. '{"section":"e","config":{"mode":"ap","ssid":"NoDev"}}]},'
+							.. '"radio2":{"up":false,"disabled":true,"interfaces":[{"section":"c","config":{"mode":"ap","ssid":"Off"}}]},'
+							.. '"radio3":{"up":true,"interfaces":[{"section":"d","ifname":"phy3-ap0","config":{"mode":"ap","ssid":"Child"}},'
+							.. '{"section":"s","ifname":"phy3-sta0","config":{"mode":"sta"}}]}}'
+					end
+					if cmd:find("iw dev phy0-ap0", 1, true) then return "\tchannel 6 (2437 MHz), width: 20 MHz\n" end
+					if cmd:find("hostapd_cli -i phy1-ap0", 1, true) and dfs then return "state=DFS\n" end
+					return ""
+				end
+				ucihelper.end_pass()
+				local out = ucihelper.silent_vaps()
+				assert_eq(#out, 2, "not the live one, not the radio that is off, not the mesh child's")
+				assert_eq(out[1].ssid .. " " .. out[1].radio .. " " .. out[1].channel .. " " .. out[1].ifname, "Home radio1 52 phy1-ap0")
+				assert_eq(out[2].ssid, "NoDev", "no netdev at all")
+				dfs = true
+				out = ucihelper.silent_vaps()
+				assert_eq(#out, 1, "listening for radar (up to 10 minutes) is not a failure")
 			end)
 		end
 	},

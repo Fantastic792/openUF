@@ -425,7 +425,7 @@ return {
 
 			fp = "a:2"
 			inform._reconcile_plugins(s, {})
-			assert_eq(s.cfgversion, "", "changed -> controller must push again")
+			assert_eq(s.cfgversion, "0", "changed -> controller must push again")
 			assert_eq(s.plugins_fp, "a:2", "recorded")
 			assert_eq(saved, 1, "saved")
 
@@ -503,7 +503,7 @@ return {
 
 			local s = st({adopted = true})
 			assert_true(inform._migrate_legacy_rrb(s, {}), "found")
-			assert_eq(s.cfgversion, "", "the controller is asked to push the WLANs again")
+			assert_eq(s.cfgversion, "0", "the controller is asked to push the WLANs again")
 			assert_eq(saved, 1, "saved")
 
 			s = st({adopted = false})

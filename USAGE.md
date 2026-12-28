@@ -2365,7 +2365,8 @@ that `iw dev` lists the guest SSID and a `vwire-…` BSS separately.
 controller turned on is actually in place: PPSK VLAN netdevs bridged, OWE in hostapd, schedule
 holds, speed-limit qdiscs, blocker and hardening tables, the mesh station (4-address, joined,
 pin and blacklist), the uplink monitor, the guest portal's tables and listener, the AP-name
-element, and Airtime Fairness. It is read-only: it never writes or reloads anything and sends
+element, Airtime Fairness, every SSID really on the air (`air`), and usteer hearing the other
+APs and knowing every SSID's name (`roam`). It is read-only: it never writes or reloads anything and sends
 at most one ping.
 
     sh tools/selfcheck.sh                 # from the source tree install.sh was run from
@@ -2530,6 +2531,9 @@ grep -o '"mac":"[^"]*"' /etc/openuf/state.json # openUF's identity
 | Every client is rejected on a MAC-authenticated WLAN | The RADIUS server is being asked in a format it does not know. OpenWrt's hostapd sends the MAC as twelve lower-case hex digits with no separators
   (`00005e005301`, seen in a FreeRADIUS log, 2026-10-29) as both User-Name and User-Password; the controller's `radius.macacl.format` (and `emptypassword`) only reach UniFi's own patched hostapd and are ignored here. List the MACs on the server in that form; the profile's MAC format setting has no effect here |
 | CoA/Disconnect from the RADIUS server does nothing | Check `grep radius_das /var/run/hostapd-phy*.conf`: the line must read `radius_das_client=<server ip> <secret>` with a `radius_das_port`. If both are missing, the WLAN's profile has no accounting server or "RADIUS DAS" is off — the controller sends the keys only then. If the line reads `radius_das_client=127.0.0.1 ...`, the request goes through openUF's relay on udp/3799: the server must send from an address in one of the profile's accounting servers, `logread | grep "RADIUS DAS"` shows a port it could not bind, and the AP's firewall must accept udp/3799 from the server's zone. Otherwise (no relay) the server must send to the WLAN's own `radius_das_port` from its **first accounting server** address, the only one hostapd accepts |
+| An SSID is missing though the controller shows the AP as fine | openUF looks once a minute: `logread \| grep "on the air"` names each SSID that did not start, its radio and channel (after one to two minutes), and says when it is back. `logread \| grep hostapd` has the reason, for example a channel the country does not allow. openUF does not pick another channel by itself, except on a radio set to Auto, which gets the least busy one |
+| A setting from the controller disappeared after a change in LuCI | LuCI puts the old config file back when *Save & Apply* is not confirmed within 90 s, and a push that landed meanwhile goes with it. openUF notices and applies that push again: `logread \| grep "unconfirmed LuCI"` |
+| Clients are not steered on 5 GHz of a meshed AP | usteer missed the names of SSIDs that started late. openUF restarts it within about three minutes: `logread \| grep "usteer has no name"`; `sh tools/selfcheck.sh roam` checks it |
 | Band Steering has no effect | `usteer` not installed or not running — `/etc/init.d/usteer status` |
 | Clients are steered 2.4 → 5 GHz with Band Steering off | `ubus call usteer get_config` must show `band_steering_interval: 0`. Any other value means usteer's default applies, and it steers. openUF writes the 0 on the next WiFi config push. Force Provision if it is missing |
 | Log says `device Band Steering mode "equal" is not supported` | The AP's own Band Steering is set to Balance. usteer can only balance by rejecting associations, so openUF does not map it. Use Prefer 5G or the per-WLAN toggle |

@@ -158,12 +158,40 @@ end
 -- usteerd can hang after a few radio restarts: full CPU, no ubus answer, nothing
 -- steered, and procd sees a live process (vulturm/openUF 547561e). Called once a
 -- minute and after a push; the second miss in a row restarts it. No process at all is procd's job.
+-- It also reads an SSID's name once, when hostapd registers it. A BSS that waits
+-- then -- every 5 GHz one of a mesh child, for its parent -- stays nameless, so
+-- nobody is steered on it and the other APs never hear of it (lab, 2026-12-29;
+-- found by ipankajkumar93/flux, roam-names.uc). Two looks in a row, since usteer
+-- fills its list a moment after a start; three restarts without a cure at most.
+M._popen = util.popen
+M._nameless, M._name_tries = 0, 0
+local function ubus_json(call)
+	local ok, t = pcall(function() return require("cjson").decode(M._popen("ubus -t 3 call " .. call .. " 2>/dev/null")) end)
+	return ok and type(t) == "table" and t or {}
+end
+local function names_missing()
+	for path, node in pairs(ubus_json("usteer local_info")) do
+		if type(node) == "table" and node.ssid == "" and path:match("^hostapd%.[%w%-%._]+$") then
+			local ap = ubus_json(path .. " get_status")
+			if ap.status == "ENABLED" and (ap.ssid or "") ~= "" then return true end
+		end
+	end
+	return false
+end
+
 M._unanswered = 0
 function M.watchdog()
 	if not M.filter_wanted() or util.exec_ok(M._run_cmd("! pidof usteerd >/dev/null"
 		.. " || ubus -t 3 call usteer get_config >/dev/null 2>&1")) then
 		M._unanswered = 0
-		return false
+		if not M.filter_wanted() then return false end
+		if not names_missing() then M._nameless, M._name_tries = 0, 0; return false end
+		M._nameless = M._nameless + 1
+		if M._nameless < 2 or M._name_tries >= 3 then return false end
+		M._nameless, M._name_tries = 0, M._name_tries + 1
+		io.stderr:write("openuf: usteer has no name for an SSID that started late -- restarting it\n")
+		M._run_cmd("/etc/init.d/usteer restart 2>/dev/null")
+		return true
 	end
 	M._unanswered = M._unanswered + 1
 	if M._unanswered < 2 then return false end
