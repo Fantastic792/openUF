@@ -798,5 +798,10 @@ done
 check "every shipped hook keeps the header its --help prints (bad:${_bad:- none})" test -z "$_bad"
 check "the header check saw the four hooks that print one (saw $_seen)" test "$_seen" -ge 4
 
+# ── release notes: full links only ──────────────────────────────────────────
+# GitHub copies the notes onto the release page, where a relative link is a 404.
+_rel=$(grep -nE '\]\(' docs/release-notes/*.md | grep -vE '\]\((https?://|#)' | cut -d: -f1,2 | tr '\n' ' ')
+check "release notes have no relative links (bad: ${_rel:-none})" test -z "$_rel"
+
 echo "test-packaging: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
