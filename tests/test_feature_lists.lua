@@ -100,6 +100,7 @@ local FORGET_EXEMPT = {
 	rrmscan    = "collector for the live VAPs; holds no controller setting",
 	roamassist = "works off the live VAPs; holds no controller setting",
 	rrbguard   = "repairs hostapd's socket; holds no controller setting",
+	selfupdate = "updates openUF's own packages; its state field goes with the reset",
 	-- Not verified on a mesh child (audit 2026-11-10, finding 14).
 	backhaul   = "its state fields go with the reset, its openuf_ wifi-ifaces with ucihelper.forget",
 }

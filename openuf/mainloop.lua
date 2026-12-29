@@ -985,6 +985,15 @@ M._FEATURES = {
 	-- Not verified on a mesh child: what a Forget does to its own uplink.
 	backhaul = {tick = function(st, cfg) pcall(M._backhaul_tick, st, cfg) end,
 		forget_by = {state = {"backhaul_ul", "backhaul_parent", "backhaul_auto"}}},
+	-- openUF's own update from the controller's Update button (selfupdate.lua):
+	-- before build_json, which reports the version it may lower.
+	selfupdate = {tick = function(st, cfg)
+			pcall(function()
+				local now = M._upgraded_version(st, cfg) or M._last_version
+				if M._selfupdate and M._selfupdate.tick(st, cfg, now, M._time()) then M._state.save(st) end
+			end)
+		end,
+		forget_by = {state = {"version_held"}}},
 	uplinkmon = {tick = function(st, cfg) pcall(M._uplinkmon_resync, st, cfg) end,
 		forget_by = {state = {"uplinkmon_enabled", "uplinkmon_host", "uplinkmon_down"}}},
 	meshvlan = {tick = function(st, cfg) pcall(M._meshvlan_resync, st, cfg) end,
@@ -1166,7 +1175,8 @@ end
 M._FEATURE_ORDER = {
 	tick = {"stun", "neighbours", "scan_job", "rrm", "dfs_reset", "vap_watch", "l2guard",
 		"bcfilt", "backhaul", "uplinkmon", "meshvlan", "guest", "guest_wg", "das", "hairpin",
-		"usteer", "block", "sched", "rrbguard", "acsguard", "airwatch", "apguard", "net_info", "ledstatus"},
+		"usteer", "block", "sched", "rrbguard", "acsguard", "airwatch", "apguard", "net_info", "ledstatus",
+		"selfupdate"},
 	tick_late = {"shaper"},
 	forget = {"meshvlan", "switchvlan", "usteer", "ucihelper", "l2guard", "guest", "cron",
 		"snmp", "airtime", "led", "block", "shaper"},

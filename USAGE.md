@@ -816,6 +816,15 @@ click Update.  The controller then re-provisions the device, as after a real AP'
 radio reload, a second or two without WiFi.  Only if the controller rejects the device outright
 ("firmware too old") does `fw.ver` need a hand edit.
 
+With `controller_updates` on (off by default) the same button updates openUF itself, on OpenWrt 25.12
+with openUF from the package feed. Once a day the AP looks in its feed. While a newer openUF is there it
+reports its firmware version one build lower, so the controller offers an update; the `upgrade` command
+then installs openUF's own packages (never the address in the command) and the real version is
+reported again once the new openUF runs. `hook/openuf-autoupdate.sh` refuses an update that would remove
+or change any other package, and puts the old files back when the new daemon does not run within 2
+minutes or gets no answer from the controller within 10. A version is tried once
+(`/etc/openuf/update-failed`); the log is `/tmp/openuf-update.log`.
+
 ```lua
 uap = {
     platform = "U6IW",
@@ -877,7 +886,7 @@ address; see § 2, "The device page".
 |---|---|
 | `modelmap` | `auto` (the shipped profile that declares this board), a profile name from `/usr/lib/openuf/modelmap/`, or `custom` (the `device`, `port`, `vlan`, `swport` and `radio` sections) |
 | `ufmodel` | `auto` (the profile's own identity), a name from `/usr/lib/openuf/ufmodel/`, or `custom` (the `identity` section) |
-| `inform_url`, `use_only_unifi_wlan`, `keep_wlan_section` (a list), `l2_announce`, `neighbour_scan_interval`, `rrm_enrichment`, `rrm_request_interval`, `assoc_tracker`, `roam_assist_diff_db`, `country_override`, `bootstrap_adopt_user`, `debug_dump_file`, `debug_dump_requests`, `debug_dump_max_bytes`, `state_file`, `unhandled_file` | The `conf.lua` option of the same name, below. Booleans are `1`/`0`; an empty string clears an optional one |
+| `inform_url`, `use_only_unifi_wlan`, `keep_wlan_section` (a list), `l2_announce`, `neighbour_scan_interval`, `rrm_enrichment`, `rrm_request_interval`, `assoc_tracker`, `roam_assist_diff_db`, `controller_updates`, `country_override`, `bootstrap_adopt_user`, `debug_dump_file`, `debug_dump_requests`, `debug_dump_max_bytes`, `state_file`, `unhandled_file` | The `conf.lua` option of the same name, below. Booleans are `1`/`0`; an empty string clears an optional one |
 
 A custom hardware profile is the modelmap's fields as UCI sections -- one `port` section
 per RJ45 socket (`idx`, then `ifname` on DSA or `swport` on swconfig), a `vlan` section

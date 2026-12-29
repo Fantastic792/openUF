@@ -66,6 +66,7 @@ local guestportal = _require_sibling("guestportal")
 local das       = _require_sibling("das")
 local snmp      = _require_sibling("snmp")
 local hangwatch = _require_sibling("hangwatch")
+local selfupdate = _require_sibling("selfupdate")
 
 local M = {}
 local util = package.loaded["openuf.util"]
@@ -112,6 +113,7 @@ M._guestportal = guestportal
 M._das       = das
 M._snmp      = snmp
 M._hangwatch = hangwatch
+M._selfupdate = selfupdate
 
 -- In-memory only: 802.11k beacon-report neighbours, keyed by BSSID, plus the
 -- flat list build_json merges from. Clients report asynchronously and only
@@ -5683,6 +5685,17 @@ function M.handle_response(json_str, st, cfg)
 		-- A version that will not be reported (option off, not bare
 		-- M.m.p.build) is stored only, as before: no stages, no follow-up.
 		local version = tostring(resp.version or "")
+		-- A newer openUF in the router's feed, and the owner lets this button
+		-- install it (selfupdate.lua): the version moves once that one runs.
+		local ours = M._selfupdate and M._selfupdate.accept(st, cfg, version)
+		if ours ~= nil and M._selfupdate then
+			if ours then
+				M._state.save(st)
+				M.queue_event({event_string = "Upgrade", up_type = "UpgradeReady", up_stage = "FWDownloading"})
+				M.queue_event({event_string = "Upgrade", up_type = "UpgradeReady", up_stage = "FWCheckOK"})
+			end
+			return false
+		end
 		st.upgrade_requested_version = version
 		st.upgrade_requested_url     = tostring(resp.url or "")
 		st.upgrade_accepted_uptime   = M._uptime() or 0

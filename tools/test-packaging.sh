@@ -113,6 +113,10 @@ rm -f "$CH/repositories.d/openuf.list"
 check "channel: no openUF feed is an error" sh -c '! OPENUF_APK_ETC="$1" sh openuf/hook/openuf-channel.sh 2>/dev/null' _ "$CH"
 rm -rf "$CH"
 
+# The controller's Update button (option controller_updates).
+AU=$(sh tools/test-autoupdate.sh); echo "$AU"
+check "autoupdate: every case passes" sh -c 'echo "$1" | grep -q ^PASS && ! echo "$1" | grep -q ^FAIL' _ "$AU"
+
 # Which gh-pages feeds a release tag fills (the Release workflow's feed job).
 # The alpha test comes first: 1.0.9_beta8_alpha1 contains "_beta" too.
 fd() { sh tools/feed-dirs.sh "$1"; }

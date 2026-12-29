@@ -583,6 +583,7 @@
 			groups.push(h('div', { class: 'group card' },
 				h('div', { class: 'group-title' }, 'Updates'),
 				row('Release channel', 'Alpha builds test new features and may break things. Going back keeps the installed build until a newer one comes out on that channel.', ch, { inline: true }),
+				row('Update from the controller', 'The controller\'s Update button, and its automatic updates, install a newer openUF here. The controller shows a UniFi version number. An update that does not work is undone.', toggle('controller_updates', '0', ro), { inline: true }),
 				row('Check for updates', 'Asks the package feed now instead of waiting for the daily check.',
 					h('button', { class: 'btn', onclick: async (ev) => {
 						ev.target.disabled = true;

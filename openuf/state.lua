@@ -90,6 +90,8 @@ local TYPED = {
 	upgrade_requested_url     = "string",
 	upgrade_accepted_uptime   = "number",
 	upgrade_accepted_boot     = "string",
+	-- The version to report again once no openUF update is waiting (selfupdate.lua).
+	version_held              = "string",
 	blocked_stas              = "table",
 	-- Identity, re-derived at startup by inform's _populate_net_info. Kept
 	-- so the PREVIOUS run's values are readable at that moment: M.run

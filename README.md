@@ -224,6 +224,13 @@ at once, switch the channel, run `apk update`, then install the build that feed 
 `apk search openuf` shows it (each feed keeps only its newest build), for example
 `apk add openuf=1.0.9_beta7-r1 luci-app-openuf=1.0.9_beta7-r1`.
 
+**Updating all APs from the controller.** From 1.0.10 alpha 6, off by default. Turn it on for each AP
+(**Local Settings → Updates → Update from the controller**, or `controller_updates` in
+`/etc/config/openuf`). When a newer openUF is on that AP's channel, the controller offers an update and
+its **Update** button installs it. A version that does not run, or that the controller does not
+answer, is undone by itself. The controller shows a UniFi version number, not openUF's, and its
+automatic updates (on by default in UniFi, 03:00) count as a click.
+
 **On 1.0.9 beta 6 or older and want betas?** Those versions have no channel switch yet, so
 move the router to the beta feed once over SSH, then upgrade:
 
@@ -440,6 +447,12 @@ Proven in the VM lab only (the LED ones by unit tests); not verified on a router
 - A WLAN schedule did nothing after a reboot until the controller answered.
 - A radio whose automatic channel choice failed got the first channel, not the least busy one.
 - The status LED did not repair itself, lost its port rule, and stayed "adopted" after a stop.
+
+**New in 1.0.10 alpha 6** ([release notes](docs/release-notes/1.0.10_alpha6.md)). Proven in the VM lab
+only; not verified on a router:
+
+- The controller's **Update** button can update openUF itself (off by default; see *Updating all APs
+  from the controller*).
 
 **New in 1.0.9** ([release notes](docs/release-notes/1.0.9.md)):
 

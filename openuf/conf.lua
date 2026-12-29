@@ -201,6 +201,13 @@ config = {
 	-- this up.
 	report_upgraded_version = true,
 
+	-- true: the controller's Update button updates openUF itself, from this
+	-- router's own package feed (selfupdate.lua). The controller shows its own
+	-- firmware numbers, not openUF's. Its automatic updates count as a click, so
+	-- a bad openUF release would reach every AP in one night: off by default.
+	-- Needs report_upgraded_version, OpenWrt 25.12 and openUF from the feed.
+	controller_updates = false,
+
 	-- WiFi Connectivity (controller: Insights -> AirView -> Connectivity): report
 	-- each client connection's Association / Authentication / DHCP / DNS stages,
 	-- the way a UniFi AP does, when the controller asks for them (it does). Reads

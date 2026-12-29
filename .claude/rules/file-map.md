@@ -37,6 +37,8 @@ openuf/
   minrssi.lua       Minimum RSSI: refusal margin, 30 s hold before the kick
   loadbalance.lua   Load balance: the most idle stations above a radio's cap
   wlansched.lua     WiFi Blackout Schedule: the firmware's schedule lines, netdev down/up
+  selfupdate.lua    the controller's Update button updating openUF itself (controller_updates, off by
+                    default); hook/openuf-autoupdate.sh does the dry run, install and rollback
   stun.lua          the STUN client whose mapped address the controller wakes
   rrbguard.lua      repairs hostapd's stale 802.11r key-exchange socket (wpad restart)
   rulesync.lua      guest portal, blocked stations, rate limits, per-VAP rules (installs onto inform.lua's M)
