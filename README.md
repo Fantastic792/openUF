@@ -32,7 +32,7 @@
 
 ---
 
-**Status: beta.** openUF runs every day on two routers here and passes 1,636 unit tests and
+**Status: beta.** openUF runs every day on two routers here and passes 1,701 unit tests and
 an automated two-AP lab suite. It is still young: read [Known issues](#known-issues) before
 you put it in front of people who depend on the WiFi. Not affiliated with Ubiquiti.
 
@@ -95,7 +95,7 @@ here (some have upstream's own results, [see below](#inherited-results-not-verif
   drawing by KD Puvvadi)
 - 🧪 UniFi's status colours on a JioRouter AX6000's LED: white until adopted, blue when
   adopted, blue blinking off every 5 s when the controller cannot be reached, rapid blue
-  blinking for Locate (alpha; not verified on the router yet)
+  blinking for Locate (not verified on the router yet)
 - 🧪 Release channels (stable, beta, alpha) and "update available" on the device page;
   ⚪ *Install update…* from the page (needs a newer release to test)
 
@@ -136,6 +136,50 @@ here (some have upstream's own results, [see below](#inherited-results-not-verif
 **Install**
 - ✅ Pure Lua 5.1, no toolchain: one command installs it on OpenWrt 25.12 as packages or as
   files; ⚪ OpenWrt 24.10 with `opkg`
+
+### Experimental (Alpha)
+
+New in the 1.0.10 alpha builds and **not in the stable release**. They work in our VM lab at most, none is
+verified on a router yet, and they may break things. To try them, switch an AP you can reach by cable to
+the alpha channel ([how](#install)): the newest alpha holds everything below. Please
+[tell us](https://github.com/Fantastic792/openUF/issues/new) what happened. Who found or wrote what is in the
+[release notes](docs/release-notes/1.0.10_alpha6.md).
+
+**Management and updates**
+- 🧪 Experimental (Alpha): the controller's **Update** button updates openUF itself, on every AP from one
+  place; a version that does not work is undone. Off by default *(alpha 6)*
+- 🧪 Experimental (Alpha): openUF installs itself again after an OpenWrt update (25.12, from our feed) *(alpha 5)*
+- 🧪 Experimental (Alpha): a controller change that LuCI's unconfirmed *Save & Apply* undid is applied again
+  *(alpha 5)*
+- ⚪ Experimental (Alpha): WiFi settings that could not be saved are tried again; damaged or wrongly
+  encrypted controller replies are refused *(alpha 1)*
+- 🧪 Experimental (Alpha): adoption and WPA2/WPA3 networks on OpenWrt 24.10 *(alpha 1)*
+
+**LAN ports**
+- 🧪 Experimental (Alpha): turn a LAN port off and on from the controller *(alpha 3)*
+- 🧪 Experimental (Alpha): a device on a LAN port with its own VLAN reaches its gateway *(alpha 2)*
+
+**WiFi and roaming**
+- 🧪 Experimental (Alpha): Client Isolation together with Multicast Enhancement or Proxy ARP *(alpha 1)*
+- 🧪 Experimental (Alpha): Transmit Power back to Auto from a Custom value *(alpha 1)*
+- 🧪 Experimental (Alpha): a client with a Virtual Network Override gets its address right after it roams
+  here *(alpha 2)*
+- 🧪 Experimental (Alpha): usteer (band steering, roaming help) is restarted when it hangs, and learns the
+  5 GHz networks of a meshed AP *(alpha 1, 5)*
+- 🧪 Experimental (Alpha): the log and `selfcheck.sh` name a WiFi network that did not start; a radio whose
+  Auto channel failed gets the least busy one *(alpha 5)*
+- 🧪 Experimental (Alpha): WiFi schedules work after a reboot while the controller is away *(alpha 5)*
+
+**Mesh**
+- 🧪 Experimental (Alpha): fallback to the mesh when the cable has link but no network behind it *(alpha 4)*
+- 🧪 Experimental (Alpha): a meshed AP moves to the parent with the faster way to the wire; the speed gain
+  is not measured *(alpha 5)*
+- 🧪 Experimental (Alpha): the controller's nightly radar clean-up leaves a meshed AP's uplink radio
+  alone *(alpha 4)*
+
+**Status LED**
+- ⚪ Experimental (Alpha): LuCI's Overview shows what the LED does; the colour repairs itself, a port light
+  keeps its rule, and the light goes back to OpenWrt when openUF stops *(alpha 1, 5)*
 
 ## How it works
 
