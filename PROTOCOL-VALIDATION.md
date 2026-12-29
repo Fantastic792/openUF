@@ -2209,7 +2209,8 @@ Per `scan_table[]` entry — the consumer DTO `com.ubnt.service.aO.bLwwMKkr` (li
 
 | Field | Notes |
 |---|---|
-| `mac`, `bssid`, `essid`, `channel`, `freq`, `signal`, `rssi`, `security` | |
+| `mac`, `bssid`, `essid`, `channel`, `freq`, `signal`, `security` | |
+| `rssi`, `noise` | `rssi` is dB over a fixed −96 floor (signal −55 → 41), `noise` is −96. From vulturm/openUF `7b4baf0`; openUF sent dBm in `rssi` until 1.0.10 alpha 7 |
 | `radio`, `radio_name` | |
 | **`band`** | A field **distinct from `radio`** but taking the identical enum values. The Environment tab's list selector applies an *unconditional* filter upstream of every visible sidebar filter: `A.filter(A=>!!T.R?.[A?.band]?.[A?.bw>0?A.bw:m.L?.[A?.band]])`. `T.R[undefined]` is `undefined`, so an entry without `band` fails silently for every row — indistinguishable from "no data", regardless of filter state. |
 | **`bw`** | Channel width MHz. The "Ch. Width" cell reads it directly and renders nothing when falsy: `renderCell:({bw:A})=>A?…:null`. Parsed from `iw`'s `BSS operating channel width: N MHz` (only present for HE/VHT-capable neighbours), defaulting to `20` — legacy-safe and valid on both bands. |

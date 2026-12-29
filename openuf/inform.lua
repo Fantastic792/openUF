@@ -1325,7 +1325,6 @@ function M.build_json(st, cfg, ufhw)
 							band       = radio.radio,
 							channel    = net.channel,
 							freq       = net.freq,
-							rssi       = net.signal,
 							signal     = net.signal,
 							-- The Environment tab's "Ch. Width" column reads
 							-- this directly and renders nothing at all when
@@ -1390,6 +1389,12 @@ function M.build_json(st, cfg, ufhw)
 								skip       = rrm_skip,
 								site_ssids = rrm_site,
 							})
+					end
+					-- As UniFi firmware sends it here: dB over a fixed -96
+					-- floor, not the dBm of `signal` (vulturm/openUF 7b4baf0).
+					for _, e in ipairs(scan_table) do
+						e.rssi  = M._satisfaction.snr(e.signal)
+						e.noise = M._satisfaction.NOISE_FLOOR_MIN
 					end
 					scan_radio_table[#scan_radio_table + 1] = {
 						radio      = radio.radio,

@@ -32,7 +32,7 @@
 
 ---
 
-**Status: beta.** openUF runs every day on two routers here and passes 1,701 unit tests and
+**Status: beta.** openUF runs every day on two routers here and passes 1,703 unit tests and
 an automated two-AP lab suite. It is still young: read [Known issues](#known-issues) before
 you put it in front of people who depend on the WiFi. Not affiliated with Ubiquiti.
 
@@ -169,6 +169,10 @@ the alpha channel ([how](#install)): the newest alpha holds everything below. Pl
 - 🧪 Experimental (Alpha): the log and `selfcheck.sh` name a WiFi network that did not start; a radio whose
   Auto channel failed gets the least busy one *(alpha 5)*
 - 🧪 Experimental (Alpha): WiFi schedules work after a reboot while the controller is away *(alpha 5)*
+- 🧪 Experimental (Alpha): a radio on Auto that had to take a stand-in channel tries Auto again when the width,
+  the country or the blocked channels change *(alpha 7)*
+- ⚪ Experimental (Alpha): the signal strength of neighbour networks goes to the controller in UniFi's own unit
+  *(alpha 7)*
 
 **Mesh**
 - 🧪 Experimental (Alpha): fallback to the mesh when the cable has link but no network behind it *(alpha 4)*
@@ -178,6 +182,8 @@ the alpha channel ([how](#install)): the newest alpha holds everything below. Pl
   alone *(alpha 4)*
 
 **Status LED**
+- ⚪ Experimental (Alpha): all colours of the LED come back after LED off, also when openUF restarted in between
+  *(alpha 7)*
 - ⚪ Experimental (Alpha): LuCI's Overview shows what the LED does; the colour repairs itself, a port light
   keeps its rule, and the light goes back to OpenWrt when openUF stops *(alpha 1, 5)*
 

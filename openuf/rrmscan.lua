@@ -864,8 +864,7 @@ function M.merge_into(entries, neighbours, opts)
 				band       = opts.radio,
 				channel    = n.channel,
 				freq       = M.freq_of_channel(n.channel),
-				rssi       = n.signal,
-				signal     = n.signal,
+				signal     = n.signal,   -- inform.lua adds rssi to every row
 				-- What the report proved (parse_report), and nothing more.
 				--
 				-- bw falls back to 20 because every AP occupies at least its
