@@ -1372,6 +1372,7 @@ function M.run(cfg, ufhw)
 				.. tostring(err_u) .. "\n")
 		end
 	end
+	if M._led then M._led._file = "/tmp/openuf-led-off" end
 	-- The model name ("U6IW"), for the beacon's AP name when the controller
 	-- pushes no device name (handle_response gets no ufhw).
 	M._model = ufhw and ufhw.uap and ufhw.uap.model or M._model

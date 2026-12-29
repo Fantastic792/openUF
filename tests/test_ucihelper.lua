@@ -4915,6 +4915,49 @@ Wiphy phy2
 				pcall(ucihelper.forget)
 				assert_eq(db.wireless.radio1.channel, "auto", "forget: back on Auto")
 				assert_nil(db.wireless.radio1.openuf_acspin, "stamp gone")
+				assert_nil(db.wireless.radio1.openuf_acspin_for, "both")
+			end)
+		end
+	},
+	{
+		name = "ucihelper: an ACS pin ends when width, country or blacklist change what Auto can do",
+		fn = function()
+			with_ucihelper(function(db)
+				seed_radios({"radio1"})
+				local cursor = ucihelper._uci.cursor()
+				cursor:set("wireless", "radio1", "band", "5g")
+				local r = db.wireless.radio1
+				local policy = {na = {acs_exclude_dfs = true}}
+				local function push(width, country, opts)
+					ucihelper.rf_config("radio1", width, "auto", nil, nil, nil, nil, nil, country, policy, opts or {})
+				end
+				local function pin()
+					push("VHT40", "IN")
+					ucihelper.acs_pin("radio1", 36)
+					push("VHT40", "IN")
+					assert_eq(r.channel, "36", "the same settings again: pin holds")
+				end
+				pin()
+				push("VHT80", "IN")
+				assert_eq(r.channel, "auto", "another width: Auto gets a new try")
+				assert_nil(r.openuf_acspin, "pin gone")
+				assert_nil(r.openuf_acspin_for, "and its stamp")
+				assert_eq(r.acs_exclude_dfs, "1", "with the board's Auto rules")
+				pin()
+				push("VHT40", "US")
+				assert_eq(r.channel, "auto", "another country")
+				pin()
+				push("VHT40", "IN", {acs_blacklist = {149}})
+				assert_eq(r.channel, "36", "a blacklist without the pinned channel")
+				push("VHT40", "IN", {acs_blacklist = {36}})
+				assert_eq(r.channel, "auto", "the site blocks the pinned channel")
+				-- Pinned by 1.0.9, which left no stamp.
+				ucihelper.acs_pin("radio1", 36)
+				cursor:delete("wireless", "radio1", "openuf_acspin_for")
+				push("VHT40", "IN")
+				assert_eq(r.channel, "36", "an old pin holds")
+				push("VHT80", "IN")
+				assert_eq(r.channel, "auto", "and ends at the next change")
 			end)
 		end
 	},

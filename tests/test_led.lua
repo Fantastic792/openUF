@@ -80,6 +80,27 @@ end
 
 return {
 	{
+		name = "led: a restart while the LED is off still brings the other colours back",
+		fn = function()
+			local file = os.tmpname()
+			os.remove(file)
+			led._file = file
+			local ok, err = pcall(with_sysfs, {}, function(fs)
+				led.set_enabled("green:status", false)
+				assert_eq(fs.leds["red:status"].b, "0", "dark")
+				led._siblings, led._siblings_read = {}, nil     -- the daemon restarts
+				led.set_enabled("green:status", false)          -- its boot row
+				led.set_enabled("green:status", true)
+				assert_eq(fs.leds["red:status"].b, "1", "red back on")
+				assert_eq(fs.leds["blue:status"].b, "0", "blue stays as it was")
+				assert_nil(io.open(file), "nothing left to remember")
+			end)
+			led._file, led._siblings_read = nil, nil
+			os.remove(file)
+			if not ok then error(err, 0) end
+		end
+	},
+	{
 		name = "led: LED off also darkens the other colours of the same LED, on puts them back",
 		fn = function()
 			-- JioRouter AX6000: one LED, three colours. openUF owns green;

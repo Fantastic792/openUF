@@ -186,11 +186,35 @@ end
 -- vendor prefix and function), each with the state it had before LED off.
 -- A board whose running LED is another colour of the one lamp (JioRouter
 -- AX6000: red) otherwise stays lit through the controller's LED off.
--- shortcut: in memory only, so a restart while off restores them as off;
--- persist like Locate's snapshot if that matters.
+-- Also kept in M._file, under /tmp: a restart while off would else remember
+-- them as off. A reboot loses it, and then the kernel has relit them.
 M._siblings = {}
+M._file = nil   -- set by mainloop.run; nil keeps them in memory only
+
+local function siblings_read()
+	if M._siblings_read or not M._file then return end
+	M._siblings_read = true
+	local f = io.open(M._file)
+	if not f then return end
+	for line in f:lines() do
+		local p, trigger, brightness = line:match("^(%S+) (%S+) (%d+)$")
+		if p and not M._siblings[p] then M._siblings[p] = {trigger = trigger, brightness = brightness} end
+	end
+	f:close()
+end
+
+local function siblings_write()
+	if not M._file then return end
+	if not next(M._siblings) then os.remove(M._file); return end
+	local f = io.open(M._file, "w")
+	if not f then return end
+	for p, s in pairs(M._siblings) do f:write(p, " ", s.trigger, " ", s.brightness, "\n") end
+	f:close()
+end
 
 local function siblings(led_path, enabled)
+	siblings_read()
+	local changed = false
 	local name = led_path:match("([^/]+)$")
 	local head, fn = name:match("^(.-)[^:]+:([^:]+)$")
 	if not fn then return end
@@ -203,6 +227,7 @@ local function siblings(led_path, enabled)
 					local b = M._read_file(p .. "/brightness")
 					M._siblings[p] = {trigger = active_trigger(p) or "none",
 						brightness = type(b) == "string" and b:match("%d+") or "0"}
+					changed = true
 				end
 				M._write_file(p .. "/trigger", "none")
 				M._write_file(p .. "/brightness", "0")
@@ -210,9 +235,11 @@ local function siblings(led_path, enabled)
 				M._write_file(p .. "/trigger", saved.trigger)
 				if saved.trigger == "none" then M._write_file(p .. "/brightness", saved.brightness) else apply_rule(p) end
 				M._siblings[p] = nil
+				changed = true
 			end
 		end
 	end
+	if changed then siblings_write() end
 end
 
 function M.set_enabled(led, enabled)

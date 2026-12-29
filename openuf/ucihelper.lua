@@ -1640,6 +1640,11 @@ end
 
 -- ─── Radio configuration ─────────────────────────────────────────────────────
 
+-- What ACS had to work with when a pin was set: width and country.
+local function acspin_for(cursor, radio)
+	return tostring(cursor:get("wireless", radio, "htmode")) .. " " .. tostring(cursor:get("wireless", radio, "country"))
+end
+
 -- Configure a radio's channel, mode, and TX power.
 -- radio:  UCI radio name, e.g. "radio0"
 -- htmode: UCI/OpenWrt htmode string ("HT20", "HT40", "VHT80", "HE80", ...), or
@@ -1817,12 +1822,15 @@ function M.rf_config(radio, htmode, chan, txpwr, minrssi_enabled, minrssi_raw, r
 	end
 	-- A channel acs_pin set after ACS gave up holds while the controller still
 	-- asks for Auto, or ACS would fail the same way after every push; a fixed
-	-- channel from the controller ends the pin.
+	-- channel from the controller ends the pin, and so does a change that
+	-- gives ACS another chance (below, once the width is known).
 	local acspin = cursor:get("wireless", radio, "openuf_acspin")
 	if acspin and (chan == "auto" or tostring(chan) == "0") then
 		chan = acspin
 	elseif acspin and chan then
 		cursor:delete("wireless", radio, "openuf_acspin")
+		cursor:delete("wireless", radio, "openuf_acspin_for")
+		acspin = nil
 	end
 	if chan then
 		cursor:set("wireless", radio, "channel", tostring(chan))
@@ -1839,30 +1847,33 @@ function M.rf_config(radio, htmode, chan, txpwr, minrssi_enabled, minrssi_raw, r
 	})
 	local policy = (type(radio_policy) == "table" and band and radio_policy[band]) or nil
 
-	-- What "Auto" means on this board. Read back from UCI rather than from
-	-- `chan`, so a push that omits the channel entirely still gets the policy
-	-- applied to the auto that is already configured.
-	local eff_chan = cursor:get("wireless", radio, "channel")
-	if tostring(eff_chan) == "auto" or tostring(eff_chan) == "0" then
-		if policy and policy.acs_exclude_dfs then
-			cursor:set("wireless", radio, "acs_exclude_dfs", "1")
+	local function auto_policy()
+		-- What "Auto" means on this board. Read back from UCI rather than from
+		-- `chan`, so a push that omits the channel entirely still gets the policy
+		-- applied to the auto that is already configured.
+		local eff_chan = cursor:get("wireless", radio, "channel")
+		if tostring(eff_chan) == "auto" or tostring(eff_chan) == "0" then
+			if policy and policy.acs_exclude_dfs then
+				cursor:set("wireless", radio, "acs_exclude_dfs", "1")
+			else
+				cursor:delete("wireless", radio, "acs_exclude_dfs")
+			end
+			if policy and type(policy.channels) == "table" and #policy.channels > 0 then
+				local list = {}
+				for _, c in ipairs(policy.channels) do list[#list + 1] = tostring(c) end
+				cursor:set("wireless", radio, "channels", list)
+			else
+				cursor:delete("wireless", radio, "channels")
+			end
 		else
+			-- A concrete channel was chosen: neither option means anything to
+			-- hostapd then (both are ACS inputs), and leaving them behind would
+			-- resurrect the restriction the next time Auto is selected.
 			cursor:delete("wireless", radio, "acs_exclude_dfs")
-		end
-		if policy and type(policy.channels) == "table" and #policy.channels > 0 then
-			local list = {}
-			for _, c in ipairs(policy.channels) do list[#list + 1] = tostring(c) end
-			cursor:set("wireless", radio, "channels", list)
-		else
 			cursor:delete("wireless", radio, "channels")
 		end
-	else
-		-- A concrete channel was chosen: neither option means anything to
-		-- hostapd then (both are ACS inputs), and leaving them behind would
-		-- resurrect the restriction the next time Auto is selected.
-		cursor:delete("wireless", radio, "acs_exclude_dfs")
-		cursor:delete("wireless", radio, "channels")
 	end
+	auto_policy()
 
 	if htmode then
 		local want = htmode
@@ -1935,6 +1946,24 @@ function M.rf_config(radio, htmode, chan, txpwr, minrssi_enabled, minrssi_raw, r
 				radio, requested, clamped))
 		end
 		cursor:set("wireless", radio, "htmode", clamped)
+	end
+	if acspin then
+		-- ACS failed for one width and country. With another one it may work,
+		-- and the site may have blocked the pinned channel since: back to Auto.
+		-- acsguard pins again if ACS still fails. An old pin has no stamp yet.
+		local pinned_for = cursor:get("wireless", radio, "openuf_acspin_for")
+		local now_for, blocked = acspin_for(cursor, radio), false
+		for _, c in ipairs(acs_blacklist or {}) do blocked = blocked or tostring(c) == acspin end
+		if blocked or (pinned_for and pinned_for ~= now_for) then
+			io.stderr:write(string.format("openuf: %s: channel %s was a stand-in for Auto -- trying Auto again\n",
+				radio, acspin))
+			cursor:set("wireless", radio, "channel", "auto")
+			cursor:delete("wireless", radio, "openuf_acspin")
+			cursor:delete("wireless", radio, "openuf_acspin_for")
+			auto_policy()
+		elseif not pinned_for then
+			cursor:set("wireless", radio, "openuf_acspin_for", now_for)
+		end
 	end
 	if txpwr == "low" or txpwr == "medium" then
 		-- shortcut: max - 12 / max - 6 dB is a guess. Stock (REVERSE-ENGINEERING.md,
@@ -3364,6 +3393,7 @@ function M.forget()
 		if s.openuf_acspin then
 			cursor:set("wireless", name, "channel", "auto")
 			cursor:delete("wireless", name, "openuf_acspin")
+			cursor:delete("wireless", name, "openuf_acspin_for")
 		end
 		for _, opt in ipairs(FORGET_RADIO_OPTS) do
 			if s[opt] ~= nil then cursor:delete("wireless", name, opt) end
@@ -3782,6 +3812,7 @@ function M.acs_pin(radio, ch)
 	local cursor = get_uci().cursor()
 	cursor:set("wireless", radio, "channel", tostring(ch))
 	cursor:set("wireless", radio, "openuf_acspin", tostring(ch))
+	cursor:set("wireless", radio, "openuf_acspin_for", acspin_for(cursor, radio))
 	cursor:commit("wireless")
 	M._run_cmd("wifi reload")
 	M._ws_cache = nil
