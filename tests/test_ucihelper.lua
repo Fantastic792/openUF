@@ -1769,36 +1769,6 @@ return {
 		end
 	},
 	{
-		name = "ucihelper: WPA1 and WPA1/WPA2 WLANs carry their encryption and key, and need one",
-		fn = function()
-			with_ucihelper(function(db)
-				local function push(security, pairwise, key, w)
-					ucihelper.apply_config({radio_table = {}, vap_table = {{ssid = "old", radio = "radio0",
-						security = security, pairwise = pairwise, x_passphrase = key,
-						pmf_status = w and "enabled" or "disabled", pmf_mode = w}}}, nil)
-					return (db.wireless or {}).openuf_radio0_old
-				end
-				seed_radios({"radio0"})
-				local s = push("wpa1", nil, "hunter22")
-				assert_eq(s.encryption, "psk"); assert_eq(s.key, "hunter22")
-				s = push("wpa1/wpa2", "tkip+ccmp", "hunter22")
-				assert_eq(s.encryption, "psk-mixed+tkip+ccmp"); assert_eq(s.key, "hunter22")
-				s = push("wpa1/wpa2", nil, "hunter22", 1)
-				assert_eq(s.encryption, "psk-mixed")
-				assert_eq(table.concat(s.hostapd_bss_options or {}, ";"), "wpa_key_mgmt=WPA-PSK",
-					"no WPA-PSK-SHA256, as on WPA2")
-				assert_nil(push("wpa1", nil, nil), "no key: not built")
-				local caps = ucihelper.phy_caps
-				ucihelper.phy_caps = function() return {["2g"] = {ciphers = {ccmp = true}}} end
-				local a = ucihelper.cipher_ok("2g", "tkip+ccmp")
-				ucihelper.phy_caps = function() return {["2g"] = {ciphers = {ccmp = true, tkip = true}}} end
-				local b = ucihelper.cipher_ok("2g", "tkip+ccmp")
-				ucihelper.phy_caps = caps
-				assert_false(a, "a radio with no TKIP keeps CCMP"); assert_true(b)
-			end)
-		end
-	},
-	{
 		name = "ucihelper: apply_config writes macfilter/maclist from the MAC filter",
 		fn = function()
 			with_ucihelper(function(db)

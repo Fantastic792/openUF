@@ -32,7 +32,7 @@
 
 ---
 
-**Status: beta.** openUF runs every day on two routers here and passes 1,722 unit tests and
+**Status: beta.** openUF runs every day on two routers here and passes 1,721 unit tests and
 an automated two-AP lab suite. It is still young: read [Known issues](#known-issues) before
 you put it in front of people who depend on the WiFi. Not affiliated with Ubiquiti.
 
@@ -509,7 +509,7 @@ Proven in the VM lab only (the LED ones by unit tests); not verified on a router
 at most; not verified on a router:
 
 - **Security:** a WiFi set to WPA1 came up with no password, and one set to WPA1 / WPA2 as WPA3 only.
-  Both are what they say now.
+  Both run as WPA2 now.
 - The controller shows each WiFi client's IP address and VLAN.
 - A MAC filter or *Lock to AP* change no longer throws every client off that WiFi.
 - The mesh takes over 11 to 12 s after the cable goes, not 15 to 22.
