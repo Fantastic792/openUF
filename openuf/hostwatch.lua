@@ -719,17 +719,26 @@ end
 -- SSID back on the air while the uplink is dead, nor the uplink returning
 -- one the schedule has off. conf.lua's uplink_monitor (true/false) overrides
 -- the controller's switch; uplink_monitor_host names the host to ping.
+-- The netdevs openUF itself holds down: off the air, but not broken.
+local function held_down(st)
+	local held = {}
+	for _, k in ipairs({"sched_vaps_down", "uplinkmon_down", "guest_vaps_down"}) do
+		for _, n in ipairs(st[k] or {}) do held[n] = true end
+	end
+	return held
+end
+
 -- Once a minute: a radio on Auto whose hostapd channel selection gave up gets
 -- a channel (acsguard.lua). The since-times live in memory, not state.json: a
 -- restart only starts the minute over.
 M._acs_since, M._acs_last = {}, nil
-function M._acsguard_resync()
+function M._acsguard_resync(st)
 	local ag, ufuci = M._acsguard, M._ucihelper
 	if not (ag and ufuci and ufuci.acs_failing and ufuci.acs_pin) then return false end
 	local now = M._time()
 	if M._acs_last and now - M._acs_last < 60 then return false end
 	M._acs_last = now
-	local ok, failing = pcall(ufuci.acs_failing)
+	local ok, failing = pcall(ufuci.acs_failing, held_down(st))
 	if not ok or type(failing) ~= "table" then return false end
 	-- The radio serves nobody, so a sweep of its band disturbs nobody. The
 	-- kernel's cache is empty by now (scan results live 30 s), and hostapd may
@@ -765,11 +774,7 @@ function M._airwatch(st)
 	M._air_last = now
 	local ok, silent = pcall(ufuci.silent_vaps)
 	if not ok or type(silent) ~= "table" then return false end
-	-- Taken down by openUF itself.
-	local held = {}
-	for _, k in ipairs({"sched_vaps_down", "uplinkmon_down", "guest_vaps_down"}) do
-		for _, n in ipairs(st[k] or {}) do held[n] = true end
-	end
+	local held = held_down(st)
 	local seen = {}
 	for _, v in ipairs(silent) do
 		if not held[v.ifname or ""] then

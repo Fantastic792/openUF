@@ -32,7 +32,7 @@
 
 ---
 
-**Status: beta.** openUF runs every day on two routers here and passes 1,724 unit tests and
+**Status: beta.** openUF runs every day on two routers here and passes 1,725 unit tests and
 an automated two-AP lab suite. It is still young: read [Known issues](#known-issues) before
 you put it in front of people who depend on the WiFi. Not affiliated with Ubiquiti.
 
@@ -170,7 +170,8 @@ the alpha channel ([how](#install)): the newest alpha holds everything below. Pl
   5 GHz networks of a meshed AP *(alpha 1, 5)*
 - 🧪 Experimental (Alpha): the log and `selfcheck.sh` name a WiFi network that did not start; a radio whose
   Auto channel failed gets the least busy one *(alpha 5)*
-- 🧪 Experimental (Alpha): WiFi schedules work after a reboot while the controller is away *(alpha 5)*
+- 🧪 Experimental (Alpha): WiFi schedules work after a reboot while the controller is away, and nothing
+  switches the WiFi back on inside the off time *(alpha 5, 7)*
 - 🧪 Experimental (Alpha): a radio on Auto that had to take a stand-in channel tries Auto again when the width,
   the country or the blocked channels change *(alpha 7)*
 - 🧪 Experimental (Alpha): the controller shows the IP address and VLAN of every WiFi client, also on a

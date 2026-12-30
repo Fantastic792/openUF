@@ -1068,7 +1068,7 @@ M._FEATURES = {
 		forget_by = {state = {"sched_vaps_down"}}},
 	-- A radio on Auto whose hostapd channel selection gave up gets a channel
 	-- (acsguard.lua); a minute gate inside.
-	acsguard = {tick = function() pcall(M._acsguard_resync) end,
+	acsguard = {tick = function(st) pcall(M._acsguard_resync, st) end,
 		forget_by = {none = "its pin is a wireless option ucihelper.forget puts back to auto"}},
 	-- An SSID that should be on the air and is not: said in the log.
 	airwatch = {tick = function(st) pcall(M._airwatch, st) end,

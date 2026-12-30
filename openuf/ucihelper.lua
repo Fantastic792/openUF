@@ -3772,7 +3772,8 @@ end
 -- interface or no band/hwmode in UCI ("auto" is no channel number to guess a
 -- band from). One `iw dev` fork per radio on Auto per call; the first live
 -- channel ends the look.
-function M.acs_failing()
+-- held: set of netdevs openUF took down itself, which say nothing about ACS.
+function M.acs_failing(held)
 	local status = wireless_status()
 	local out = {}
 	if type(status) ~= "table" then return out end
@@ -3789,9 +3790,10 @@ function M.acs_failing()
 				if mode == "sta" then
 					sta = true
 				elseif mode == nil or mode == "ap" then
-					ap = ap + 1
 					if type(i.config) == "table" and i.config.ssid then ssids[i.config.ssid] = true end
-					if util.valid_ifname(i.ifname) then
+					local on_purpose = held and held[i.ifname or ""]
+					if not on_purpose then ap = ap + 1 end
+					if util.valid_ifname(i.ifname) and not on_purpose then
 						ifname = ifname or i.ifname
 						live = live or on_air(i.ifname)
 					end

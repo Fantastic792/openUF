@@ -84,10 +84,10 @@ return {
 			local real, log = io.stderr, {}
 			io.stderr = {write = function(_, ...) for _, s in ipairs({...}) do log[#log + 1] = s end end}
 			local ok, err = pcall(function()
-				inform._acsguard_resync()
-				t = 1030; inform._acsguard_resync()
+				inform._acsguard_resync({})
+				t = 1030; inform._acsguard_resync({})
 				assert_eq(looks, 1, "30 s later: not looked again")
-				t = 1060; inform._acsguard_resync()
+				t = 1060; inform._acsguard_resync({})
 			end)
 			io.stderr = real
 			inform._ucihelper, inform._time = orig.uci, orig.time
@@ -97,6 +97,22 @@ return {
 			assert_eq(looks, 2, "looked twice")
 			assert_eq(table.concat(pins, ","), "radio0=6", "channel 1 is taken: 6")
 			assert_true(table.concat(log):find("acsguard: radio0", 1, true) ~= nil, "logged")
+		end
+	},
+	{
+		-- Seen on two 6401s (2026-12-30): a minute after the WiFi schedule
+		-- took the SSIDs down, 2.4 GHz was brought up, scanned and pinned.
+		name = "inform: _acsguard_resync leaves out the SSIDs openUF itself holds down",
+		fn = function()
+			local held, orig = nil, inform._ucihelper
+			inform._ucihelper = {acs_pin = function() end, acs_failing = function(h) held = h; return {} end}
+			inform._acs_last = nil
+			local ok, err = pcall(inform._acsguard_resync, {sched_vaps_down = {"phy0-ap0"},
+				uplinkmon_down = {"phy1-ap0"}, guest_vaps_down = {"phy1-ap1"}})
+			inform._ucihelper, inform._acs_last = orig, nil
+			if not ok then error(err, 0) end
+			assert_true(held ~= nil, "a set is passed")
+			for _, n in ipairs({"phy0-ap0", "phy1-ap0", "phy1-ap1"}) do assert_true(held[n], n) end
 		end
 	},
 	{

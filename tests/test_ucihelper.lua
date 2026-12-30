@@ -4905,6 +4905,8 @@ Wiphy phy2
 				assert_true(type(out[1].legal) == "table" and #out[1].legal > 0, "legal channels read")
 				assert_eq(out[1].ifname, "phy1-ap0", "the netdev to scan with")
 				assert_true(out[1].ssids.Mine, "the AP's own names")
+				assert_eq(#ucihelper.acs_failing({["phy1-ap0"] = true}), 0, "taken down on purpose is not a failure")
+				assert_eq(#ucihelper.acs_failing({["phy0-ap0"] = true}), 1, "another radio's hold does not excuse it")
 				cursor:set("wireless", "radio1", "channel", "36")
 				assert_eq(#ucihelper.acs_failing(), 0, "a fixed channel is not ACS")
 			end)
