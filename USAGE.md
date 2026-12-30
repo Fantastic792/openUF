@@ -1888,7 +1888,7 @@ The control has three positions and **the wire never names the mode**. Both keys
 | Mode | Keys that arrive | What openUF does |
 |---|---|---|
 | Off | nothing | nothing; the table is left empty |
-| Conservative | `wireless.<n>.multicast.suppressor=enabled` **only** | rate-limits group-addressed frames leaving that VAP: `limit rate over 100/second burst 50 packets drop` |
+| Conservative | `wireless.<n>.multicast.suppressor=enabled` **only** | rate-limits group-addressed frames leaving that VAP: `limit rate over 100/second burst 50 packets drop`. ARP, IPv6 neighbour discovery and DHCP have the same ceiling each, of their own, so a flood of other traffic does not keep a client from getting an address |
 | Aggressive | that key **plus** `wireless.<n>.bcfilt.status`, `bcfilt.bypass_types=ARP\|NSNA\|DHCPV4\|DHCPV6` and the `bcfilt.<k>.mac` allow-list | drops group-addressed frames leaving that VAP unless the *sender's* MAC is allow-listed, after letting the four bypass types through |
 | (older controller) | `bcfilt.status` with no suppressor key | the pre-2026-10 behaviour, unchanged — see the warning below |
 

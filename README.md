@@ -32,7 +32,7 @@
 
 ---
 
-**Status: beta.** openUF runs every day on two routers here and passes 1,721 unit tests and
+**Status: beta.** openUF runs every day on two routers here and passes 1,722 unit tests and
 an automated two-AP lab suite. It is still young: read [Known issues](#known-issues) before
 you put it in front of people who depend on the WiFi. Not affiliated with Ubiquiti.
 
@@ -364,7 +364,7 @@ meet it.
   controller's channel width* (off by default).
 - **Multicast Suppression** (the old multicast and broadcast blocker): *Aggressive* blocks
   group traffic toward clients except ARP, neighbour discovery and DHCP, and except
-  senders on its allow-list; *Conservative* only rate-limits it (100 packets/s, openUF's own
+  senders on its allow-list; *Conservative* only rate-limits it (100 packets/s, and the same again for each of ARP, neighbour discovery and DHCP; openUF's own
   figure). A controller too old to send the ARP/DHCP bypass gets the strict blocker: then put
   your DHCP server's MAC on the allow-list, or wireless clients get no address.
 - **Band steering** comes from the network's toggle or the device's own setting (Off /

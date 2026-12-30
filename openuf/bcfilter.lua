@@ -26,7 +26,9 @@
 	  own UI says gateways need not be added by hand.
 	- Conservative: the suppressor key alone, with no bcfilt block. A rate
 	  ceiling, not a block. The controller sends no number with it, so the rate
-	  below is openUF's own choice, documented as such in USAGE.md.
+	  below is openUF's own choice, documented as such in USAGE.md. The same four
+	  frame types get a ceiling each, so a flood of other traffic cannot starve a
+	  client of its address, and an ARP storm is still capped.
 	- Off, or an older controller: nothing arrives and nothing is enforced.
 
 	One case is deliberately left as it was. A controller that sends
@@ -161,10 +163,15 @@ function M.reconcile(rules)
 			-- controller sends bcfilt.bypass_types for. The plain blocker (an
 			-- older controller, or the mode left Off) still drops ARP and DHCP,
 			-- exactly as it did before -- see the header.
+			--
+			-- Conservative takes all four, each up to the rate; what is over
+			-- it falls through to the shared ceiling.
 			for _, tok in ipairs(BYPASS_ORDER) do
-				if bypass[tok] then
+				if bypass[tok] or rule.limit then
 					stmts[#stmts + 1] = "add rule " .. T .. " bcfilt oifname \""
-						.. rule.ifname .. "\" " .. BYPASS_MATCH[tok] .. " accept"
+						.. rule.ifname .. "\" " .. BYPASS_MATCH[tok]
+						.. (rule.limit and " limit rate " .. LIMIT_RATE .. " burst " .. LIMIT_BURST or "")
+						.. " accept"
 				end
 			end
 			-- Matches group-addressed frames leaving via this VAP (the LAN->WLAN
