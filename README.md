@@ -32,7 +32,7 @@
 
 ---
 
-**Status: beta.** openUF runs every day on two routers here and passes 1,723 unit tests and
+**Status: beta.** openUF runs every day on two routers here and passes 1,724 unit tests and
 an automated two-AP lab suite. It is still young: read [Known issues](#known-issues) before
 you put it in front of people who depend on the WiFi. Not affiliated with Ubiquiti.
 

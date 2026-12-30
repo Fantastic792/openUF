@@ -3657,10 +3657,14 @@ function M._parse_wifi_system_cfg(sys_raw)
 				end
 			end
 			table.sort(macs)
-			mac_filter_by_dev[e.devname] = {
-				policy = e["acl.policy"],
-				macs   = macs,
-			}
+			local policy = e["acl.policy"]
+			if policy == "allow" or policy == "deny" then
+				mac_filter_by_dev[e.devname] = {policy = policy, macs = macs}
+			else
+				-- OpenWrt 25.12 drops the whole radio on any other macfilter.
+				io.stderr:write(("inform: macacl: unknown policy %q on %s -- no MAC filter there\n")
+					:format(tostring(policy), e.devname))
+			end
 		end
 	end
 

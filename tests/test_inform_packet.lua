@@ -2803,6 +2803,29 @@ return {
 		end
 	},
 	{
+		-- It went into UCI macfilter as it came, and OpenWrt 25.12 drops the
+		-- whole radio for any value but allow or deny.
+		name = "inform packet: a MAC filter policy other than allow or deny is no filter, and logged",
+		fn = function()
+			local vap_table
+			local out = with_stderr(function()
+				vap_table = select(2, inform._parse_wifi_system_cfg(table.concat({
+					"aaa.1.ssid=openuf-test", "aaa.1.wpa=2",
+					"wireless.1.ssid=openuf-test", "wireless.1.parent=radio0",
+					"wireless.1.devname=ath0",
+					"macacl.status=enabled",
+					"macacl.1.devname=ath0", "macacl.1.status=enabled",
+					"macacl.1.acl.status=enabled", "macacl.1.acl.policy=disable",
+					"macacl.1.acl.1.mac=02:11:22:33:44:55",
+					"macacl.1.acl.1.status=enabled", "macacl.1.acl.1.type=user",
+				}, "\n") .. "\n"))
+			end)
+			assert_eq(#vap_table, 1, "the WLAN stays")
+			assert_nil(vap_table[1].mac_filter_policy, "no filter")
+			assert_contains(out, 'policy "disable"', "and the log says so")
+		end
+	},
+	{
 		name = "inform packet: _parse_wifi_system_cfg ignores wireless.<n>.mac_acl decoys",
 		fn = function()
 			-- These keys are present on the real wire with the control OFF and
