@@ -2705,8 +2705,9 @@ return {
 				assert_eq(s.radius_acct_interim_interval, "600", "interim interval")
 				assert_eq(s.nas_identifier, "ap-office", "NAS id")
 				assert_eq(s.dynamic_vlan, "2", "dynamic VLAN")
+				assert_eq(s.eap_reauth_period, "0", "no full login again every hour")
 				-- Nothing invented: the wire carries none of these.
-				for _, k in ipairs({"ownip", "dynamic_own_ip_addr", "eap_reauth_period",
+				for _, k in ipairs({"ownip", "dynamic_own_ip_addr",
 						"radius_request_cui", "radius_das_client", "radius_das_port",
 						"eap_server", "ieee8021x", "wpa_key_mgmt"}) do
 					assert_nil(s[k], k .. " is not written")
@@ -5255,6 +5256,8 @@ Wiphy phy2
 					"and the order the WLANs arrive in makes no difference")
 				assert_eq(db.wireless.radio3.ieee80211d, "0",
 					"nobody asked: written off, so the applied state is visible")
+				assert_eq(db.wireless.radio0.country3, "0x04", "the global operating classes")
+				assert_nil(db.wireless.radio2.country3, "left alone with it")
 				assert_nil(db.wireless.radio2.ieee80211d,
 					"a radio no WLAN carried the key for is left alone")
 			end)

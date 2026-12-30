@@ -2047,6 +2047,11 @@ function M.rf_config(radio, htmode, chan, txpwr, minrssi_enabled, minrssi_raw, r
 		-- openUF left at 0.
 		cursor:set("wireless", radio, "ieee80211d",
 			(country_beacon or five) and "1" or "0")
+		-- The country string's third octet, as UniFi writes it: the element
+		-- names the global operating classes (802.11 table E-4). With hostapd's
+		-- default a UniFi neighbour lists this BSS under the country's own
+		-- class (vulturm/openUF b24a3b6). Unused while the element is off.
+		cursor:set("wireless", radio, "country3", "0x04")
 		if five and not country_beacon and not M._warned_11d then
 			M._warned_11d = true
 			io.stderr:write("openuf: " .. tostring(radio) .. ": Country IE off is"
@@ -2788,10 +2793,10 @@ function M.apply_config(resp, cfg, opts)
 			-- silently authenticated against the wrong secret.
 			--
 			-- Nothing here is invented: no ownip/dynamic_own_ip_addr,
-			-- eap_reauth_period, radius_request_cui, eap_server, ieee8021x or
-			-- wpa_key_mgmt. The wire carries none of them, and a consumer keyed
-			-- on a producer that does not exist is this codebase's recurring
-			-- defect. (radius_das_* IS on the wire -- see below.)
+			-- radius_request_cui, eap_server, ieee8021x or wpa_key_mgmt. The
+			-- wire carries none of them, and a consumer keyed on a producer that
+			-- does not exist is this codebase's recurring defect. (radius_das_*
+			-- IS on the wire, and eap_reauth_period is a constant -- see below.)
 			--
 			-- The AUTHENTICATION servers reach hostapd one of two ways. ap.uc
 			-- calls iface_authentication_server() only from its EAP branch (and
@@ -2801,6 +2806,10 @@ function M.apply_config(resp, cfg, opts)
 			-- iface_accounting_server() IS called unconditionally, so the
 			-- accounting servers always go through UCI.
 			local eap_bss = EAP_ENC[SECURITY_MAP[vap.security] or ""] or false
+			-- hostapd's default is 3600: a full login at the RADIUS server for
+			-- every client, every hour. UniFi firmware writes 0 (vulturm/openUF
+			-- 761a245, read off a U7 Lite and a U7 In-Wall).
+			if eap_bss then extra.eap_reauth_period = "0" end
 			if vap.radius then
 				local function servers(list, kind, addr_opt, port_opt, secret_opt, raw)
 					local first = list and list[1]

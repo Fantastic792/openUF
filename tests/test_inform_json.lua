@@ -494,6 +494,18 @@ return {
 		end
 	},
 	{
+		-- The controller compares it with its firmware catalog by equality: an
+		-- older one shows an update offer that never goes away.
+		name = "ufmodel: both U6 identities are on the catalog's build of 2026-12-07",
+		fn = function()
+			for _, m in ipairs({"u6iw", "u6mp"}) do
+				local fw = dofile("openuf/ufmodel/" .. m .. ".lua").fw
+				assert_eq(fw.ver, "8.8.16.20189", m)
+				assert_eq(fw.buildtime, "261123.0858", m .. ": that build's stamp")
+			end
+		end
+	},
+	{
 		name = "inform json: version is the bare fw.ver, no model prefix",
 		fn = function()
 			-- Not model-prefixed: the controller compares this against its
