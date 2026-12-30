@@ -2851,16 +2851,22 @@ local function _wire_mac_vlans(a)
 	return #out > 0 and out or nil
 end
 
+-- The <k> that pat captures from the keys of a, in number order. Strings, as
+-- they came: a number would look "01" up again as "1".
+local function _wire_indices(a, pat)
+	local idxs = {}
+	for k in pairs(a) do
+		idxs[#idxs + 1] = k:match(pat)
+	end
+	table.sort(idxs, function(x, y) return tonumber(x) < tonumber(y) end)
+	return idxs
+end
+
 -- aaa.<n>.sae.groups.<k>.group, in index order, as hostapd's space-separated
 -- sae_groups; nil unless sae.has_groups is on and every entry is a number.
 local function _wire_sae_groups(a)
 	if not _wire_bool(a["sae.has_groups"]) then return nil end
-	local idxs = {}
-	for k in pairs(a) do
-		local i = k:match("^sae%.groups%.(%d+)%.group$")
-		if i then idxs[#idxs + 1] = tonumber(i) end
-	end
-	table.sort(idxs)
+	local idxs = _wire_indices(a, "^sae%.groups%.(%d+)%.group$")
 	local out = {}
 	for _, i in ipairs(idxs) do
 		local g = a["sae.groups." .. i .. ".group"]
@@ -2929,12 +2935,7 @@ end
 
 local function _wire_radius(a)
 	local function servers(kind, default_port)
-		local idxs = {}
-		for k in pairs(a) do
-			local i = k:match("^radius%." .. kind .. "%.(%d+)%.ip$")
-			if i then idxs[#idxs + 1] = tonumber(i) end
-		end
-		table.sort(idxs)
+		local idxs = _wire_indices(a, "^radius%." .. kind .. "%.(%d+)%.ip$")
 		local out = {}
 		for _, i in ipairs(idxs) do
 			local pfx = "radius." .. kind .. "." .. i .. "."
@@ -2956,7 +2957,7 @@ local function _wire_radius(a)
 				why = "missing or oversized shared secret"
 			end
 			if why then
-				io.stderr:write(("inform: dropping RADIUS %s server %d -- %s\n")
+				io.stderr:write(("inform: dropping RADIUS %s server %s -- %s\n")
 					:format(kind, i, why))
 			else
 				out[#out + 1] = {ip = ip, port = port, secret = secret}
@@ -3393,12 +3394,7 @@ end
 -- takes one client, so relaying would cut that server off; the direct path
 -- stays. Their .secret is not read: hostapd checks das.secret.
 local function _wire_dad_clients(a)
-	local idxs = {}
-	for k in pairs(a) do
-		local i = k:match("^radius%.dad%.client%.(%d+)%.cidr$")
-		if i then idxs[#idxs + 1] = tonumber(i) end
-	end
-	table.sort(idxs)
+	local idxs = _wire_indices(a, "^radius%.dad%.client%.(%d+)%.cidr$")
 	local out = {}
 	for _, i in ipairs(idxs) do
 		local c = a["radius.dad.client." .. i .. ".cidr"]
@@ -4057,12 +4053,7 @@ function M._parse_wifi_system_cfg(sys_raw)
 			local ppsk
 			if _wire_bool(a["wpa.psk_file.status"]) and security ~= "open"
 					and security ~= "owe" and not is_enterprise then
-				local idxs = {}
-				for k in pairs(a) do
-					local i = k:match("^wpa%.psk_file%.(%d+)%.psk$")
-					if i then idxs[#idxs + 1] = tonumber(i) end
-				end
-				table.sort(idxs)
+				local idxs = _wire_indices(a, "^wpa%.psk_file%.(%d+)%.psk$")
 				for _, i in ipairs(idxs) do
 					local key = a["wpa.psk_file." .. i .. ".psk"]
 					local vid_raw = a["wpa.psk_file." .. i .. ".vlanid"]
@@ -4077,7 +4068,7 @@ function M._parse_wifi_system_cfg(sys_raw)
 						ppsk = ppsk or {}
 						ppsk[#ppsk + 1] = {key = key, vid = vid}
 					else
-						io.stderr:write(("inform: WLAN %q: skipping private pre-shared key %d "
+						io.stderr:write(("inform: WLAN %q: skipping private pre-shared key %s "
 							.. "(%s)\n"):format(w.ssid, i,
 							key_ok and ("bad VLAN id " .. tostring(vid_raw))
 								or "passphrase is not 8-63 characters or 64 hex digits"))
@@ -4092,12 +4083,7 @@ function M._parse_wifi_system_cfg(sys_raw)
 			-- lines (6.8.2 ubntbox); OpenWrt's wifi-station writes the same
 			-- key to the SAE and the PSK file, so they join the private keys.
 			if security ~= "open" and security ~= "owe" then
-				local idxs = {}
-				for k in pairs(a) do
-					local i = k:match("^sae%.psk%.(%d+)%.psk$")
-					if i then idxs[#idxs + 1] = tonumber(i) end
-				end
-				table.sort(idxs)
+				local idxs = _wire_indices(a, "^sae%.psk%.(%d+)%.psk$")
 				for _, i in ipairs(idxs) do
 					local pre = "sae.psk." .. i .. "."
 					local key = a[pre .. "psk"]
@@ -4121,7 +4107,7 @@ function M._parse_wifi_system_cfg(sys_raw)
 								ppsk[#ppsk + 1] = {key = key, vid = vid, mac = mac}
 							end
 						else
-							io.stderr:write(("inform: WLAN %q: skipping SAE key %d (%s)\n")
+							io.stderr:write(("inform: WLAN %q: skipping SAE key %s (%s)\n")
 								:format(w.ssid, i, not key_ok
 									and "passphrase is not 8-63 characters or 64 hex digits"
 									or (not vid_ok and "bad VLAN id " .. tostring(vid_raw)

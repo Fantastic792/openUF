@@ -2408,6 +2408,31 @@ return {
 		end
 	},
 	{
+		-- "01" was turned into the number 1 and looked up as "1": nil, and
+		-- the Lua error failed the whole push.
+		name = "inform packet: an index with a leading zero finds its own key again",
+		fn = function()
+			local base = "aaa.1.ssid=openuf-test\naaa.1.wpa=2\n"
+				.. "wireless.1.ssid=openuf-test\nwireless.1.parent=radio0\n"
+			local _, v = inform._parse_wifi_system_cfg(base
+				.. "aaa.1.sae.has_groups=enabled\n"
+				.. "aaa.1.sae.groups.10.group=21\naaa.1.sae.groups.02.group=20\n"
+				.. "aaa.1.sae.groups.1.group=19\n"
+				.. "aaa.1.wpa.psk_file.status=enabled\naaa.1.wpa.psk_file.01.psk=privatekey1\n"
+				.. "aaa.1.sae.psk.02.psk=stationkey1\n")
+			assert_eq(v[1].sae_groups, "19 20 21", "in number order")
+			assert_eq(v[1].ppsk[1].key, "privatekey1", "private key")
+			assert_eq(v[1].ppsk[2].key, "stationkey1", "SAE key")
+			local _, e = inform._parse_wifi_system_cfg("aaa.1.ssid=openuf-test\naaa.1.wpa=2\n"
+				.. "aaa.1.wpa.key.1.mgmt=WPA-EAP\n"
+				.. "aaa.1.radius.auth.01.ip=192.0.2.11\naaa.1.radius.auth.01.port=1812\n"
+				.. "aaa.1.radius.auth.01.secret=c\n"
+				.. "aaa.1.radius.dad.client.01.cidr=192.0.2.11/32\n"
+				.. "wireless.1.ssid=openuf-test\nwireless.1.parent=radio0\n")
+			assert_eq(e[1].radius.auth[1].ip, "192.0.2.11", "RADIUS server")
+		end
+	},
+	{
 		name = "inform packet: _parse_wifi_system_cfg parses aaa.<n>.wpa.group_rekey",
 		fn = function()
 			local base = "aaa.1.ssid=openuf-test\naaa.1.wpa=2\n"
