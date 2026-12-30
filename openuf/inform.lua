@@ -5150,10 +5150,10 @@ function M.handle_response(json_str, st, cfg)
 						-- no luasec, so switching to that https URL is fatal).
 						-- An http(s) URL only, as syswrapper set-inform checks:
 						-- anything else would end the inform loop on the next tick.
-						if v ~= "" and v:match("^https?://%S+$") then
+						local _, new = util.parse_url(v)
+						if new and v:match("^https?://%S+$") then
 							-- Moved to another name: the address that has just
 							-- answered is the one to try if it does not resolve.
-							local _, new = util.parse_url(v)
 							local ip = v ~= st.inform_url and M.inform_ip(st.inform_url)
 							if ip and new and not new:find(":", 1, true) and not new:match("^[%d.]+$") then
 								M._known_addr = new .. " " .. ip

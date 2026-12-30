@@ -451,6 +451,8 @@ return {
 			local out = with_stderr(function()
 				inform.handle_response('{"_type":"setparam","mgmt_cfg":"inform_url=unifi:8080\\n"}', st)
 				inform.handle_response('{"_type":"setparam","mgmt_cfg":"inform_url=http://x/a b\\n"}', st)
+				-- No host: every later inform would end in "invalid URL".
+				inform.handle_response('{"_type":"setparam","mgmt_cfg":"inform_url=http:///inform\\n"}', st)
 			end)
 			assert_eq(st.inform_url, "http://192.0.2.10:8080/inform", "the working URL is kept")
 			assert_contains(out, "not an http(s) URL", "and the refusal is logged")
