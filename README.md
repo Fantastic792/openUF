@@ -343,8 +343,9 @@ meet it.
   *Pending*.
 - After a **Forget**, wait for the AP to report in once before sending `set-inform` again;
   one sent too early is overwritten (see [Known issues](#known-issues)).
-- **Name each device** in the controller. The name is what the beacon advertises; a device
-  never named advertises `openUF`.
+- **Name each device** in the controller. The name is what the beacon advertises when
+  *Show Access Point Name in Beacon* is on; a device never named advertises its model,
+  such as `U6IW`.
 
 **WiFi settings**
 - **Minimum RSSI** goes up to -67 dBm in the UI. openUF disconnects a client after 30 s
@@ -649,9 +650,10 @@ Experimental, needs testing on the device:
   asks the controller for its whole configuration, and that push reloads its WiFi: clients
   drop once. It stops once the APs have seen each other. openUF also takes another openUF AP
   for a UniFi AP.
-- **AP name and hostname.** A device not named in the controller beacons `openUF`, because
-  the controller sends no name for it. WiFiman shows the router's hostname, which openUF does
-  not yet set from the controller's name.
+- **AP name and hostname.** With *Show Access Point Name in Beacon* on, a device not named in
+  the controller beacons its model (such as `U6IW`), where a UniFi AP sends no name. WiFiman
+  shows the router's hostname; openUF now sets it from the controller's name, which is not yet
+  checked on a router.
 - **Silent disconnects.** Minimum RSSI and load balance disconnect clients without a log line.
 - **Re-adoption.** After a Forget, a `set-inform` sent while the reset's own one is pending
   is overwritten, and the `ubnt` account is locked only when openUF next restarts.
