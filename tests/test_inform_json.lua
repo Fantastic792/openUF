@@ -8,6 +8,9 @@ dofile("openuf/lib/lib.lua")
 local cjson  = require("cjson")
 local state  = dofile("openuf/state.lua")
 local inform = dofile("openuf/inform.lua")
+-- staip.lua runs nft; a test must never touch the host's tables.
+inform._staip._exec = function() return 0 end
+inform._staip._popen = function() return "" end
 -- the kick lines (one per kick) would fill the suite output
 inform._minrssi._log = function() end
 inform._loadbalance._log = function() end
@@ -491,6 +494,41 @@ return {
 			local d = build()
 			assert_eq(d.model,    "U6IW", "model")
 			assert_eq(d.platform, "U6IW", "platform")
+		end
+	},
+	{
+		-- As a U7's mca-dump: ip, and vlan_id 1 on the native network. On a
+		-- tagged SSID the AP's own ARP table can never name the client.
+		name = "inform json: a client carries its ip and vlan_id, a backhaul station neither",
+		fn = function()
+			local o_ip, o_bridge, o_arp = inform._staip.ip, inform._sysinfo.bridge_of, inform._sysinfo._ip_by_mac
+			local function sta(patch)
+				return build({with_uci = true, with_clients = true, vap_patch = patch}).vap_table[1].sta_table[1]
+			end
+			local ok, err = pcall(function()
+				inform._staip.ip = function() return "192.0.2.19" end
+				inform._sysinfo.bridge_of = function() return "br-openuf20" end
+				local s = sta()
+				assert_eq(s.ip, "192.0.2.19", "the address staip learned")
+				assert_eq(s.vlan_id, 20, "the VLAN of br-openuf20")
+				assert_true(inform._staip_devs.wlan0, "its netdev is one staip listens on")
+				inform._sysinfo.bridge_of = function() return "br-lan" end
+				assert_eq(sta().vlan_id, 1, "any other bridge is the native network")
+				s = sta(function(v) v[1].usage = "uplink" end)
+				assert_nil(s.ip, "the mesh parent is no client")
+				assert_nil(s.vlan_id, "nor on a VLAN")
+				assert_nil(inform._staip_devs.wlan0, "and its netdev is not listened on")
+				inform._sysinfo.bridge_of = function() return nil end
+				inform._staip.ip = function() return nil end
+				inform._sysinfo._ip_by_mac = function() return {["aa:bb:cc:dd:ee:ff"] = "192.0.2.9"} end
+				s = sta()
+				assert_eq(s.ip, "192.0.2.9", "not learned yet: the AP's own ARP table")
+				assert_nil(s.vlan_id, "in no bridge: none claimed")
+				inform._sysinfo._ip_by_mac = function() return {} end
+				assert_nil(sta().ip, "unknown: left out, not guessed")
+			end)
+			inform._staip.ip, inform._sysinfo.bridge_of, inform._sysinfo._ip_by_mac = o_ip, o_bridge, o_arp
+			if not ok then error(err, 0) end
 		end
 	},
 	{

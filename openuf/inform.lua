@@ -53,6 +53,7 @@ local airtime   = _require_sibling("airtime")
 local backhaul  = _require_sibling("backhaul")
 local meshvlan  = _require_sibling("meshvlan")
 local assoctrack = _require_sibling("assoctrack")
+local staip      = _require_sibling("staip")
 local satisfaction = _require_sibling("satisfaction")
 local minrssi   = _require_sibling("minrssi")
 local loadbalance = _require_sibling("loadbalance")
@@ -106,6 +107,7 @@ M._airtime    = airtime
 M._backhaul   = backhaul
 M._meshvlan   = meshvlan
 M._assoctrack = assoctrack
+M._staip      = staip
 M._satisfaction = satisfaction
 M._stun      = stun
 M._rrbguard  = rrbguard
@@ -847,6 +849,22 @@ function M._host_fdb_want(uplink_bridge, sta_where, moved_socks, self_macs)
 	return want
 end
 
+-- A client's address: what its own ARP said (staip.lua), else the AP's table.
+function M._sta_ip(mac)
+	local ip = M._staip.ip(mac)
+	if ip then return ip end
+	local ok, arp = pcall(M._sysinfo._ip_by_mac)
+	return ok and type(mac) == "string" and arp[mac:lower()] or nil
+end
+
+-- The VLAN of the bridge a client's netdev is in: br-openuf<vid>'s, or 1 for
+-- any other bridge (the native network). nil when it is in none.
+function M._sta_vlan(dev)
+	local ok, br = pcall(M._sysinfo.bridge_of, dev)
+	if not (ok and type(br) == "string") then return nil end
+	return tonumber(br:match("^br%-openuf(%d+)$")) or 1
+end
+
 -- Build the inform JSON payload.
 -- st: current state table
 -- cfg: device configuration (from conf.lua)
@@ -1437,6 +1455,8 @@ function M.build_json(st, cfg, ufhw)
 		local minrssi_obs = {}
 		-- Load balance: every station on a radio that has it on.
 		local lb_obs = {}
+		-- The netdevs whose ARP staip.lua learns client addresses from.
+		local staip_devs = {}
 		-- Every station, for the roam reports' view of who is here
 		-- (assoctrack.observe).
 		local here_obs = {}
@@ -1562,6 +1582,9 @@ function M.build_json(st, cfg, ufhw)
 				end
 			end
 			local is_backhaul_vap = (vap.usage == "uplink" or vap.usage == "downlink")
+			if not is_backhaul_vap then
+				for _, dev in ipairs(ok_if and ifnames or {}) do staip_devs[dev] = true end
+			end
 			-- Per-VAP traffic/retry counters ("Air Stats" in the controller
 			-- UI) -- confirmed real field names via the decompiled vap-stats
 			-- DTO (cVbZoFIZsWYaVCquTr$QCtdvLKOBb): rx_bytes/rx_packets/
@@ -1693,6 +1716,9 @@ function M.build_json(st, cfg, ufhw)
 					-- BSS; serialno names the parent device, which is how the
 					-- controller attributes the wireless uplink (nil otherwise).
 					serialno = sta.serialno,
+					-- As a U7 sends them, clients only. vlan_id 1 = native network.
+					ip         = not is_backhaul_vap and M._sta_ip(sta.mac) or nil,
+					vlan_id    = not is_backhaul_vap and M._sta_vlan(sta_dev[sta_i]) or nil,
 					active     = true,
 					mac        = sta.mac,
 					-- Guest portal state; see M._guest_sta_authorized.
@@ -1919,6 +1945,7 @@ function M.build_json(st, cfg, ufhw)
 				 end})
 		end
 		if M._assoctrack then pcall(M._assoctrack.observe, here_obs, uptime) end
+		M._staip_devs = staip_devs
 		-- Each radio's WiFi Experience, beside its channel utilisation in
 		-- athstats: the controller builds radio_table_stats' satisfaction
 		-- from athstats.satisfaction (default -1, devmgr), and the firmware

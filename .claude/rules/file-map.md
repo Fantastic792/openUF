@@ -34,6 +34,7 @@ openuf/
                     assoctrack reads too
   satisfaction.lua  WiFi Experience: the UniFi firmware's formula (libubnt 4.0.15)
   assoctrack.lua    AirView Connectivity stages and Roaming reports as notif informs
+  staip.lua         each WiFi client's IPv4 address, learned from its ARP (nft `bridge openuf_staip`)
   minrssi.lua       Minimum RSSI: refusal margin, 30 s hold before the kick
   loadbalance.lua   Load balance: the most idle stations above a radio's cap
   wlansched.lua     WiFi Blackout Schedule: the firmware's schedule lines, netdev down/up

@@ -1056,6 +1056,9 @@ M._FEATURES = {
 	-- _refresh_net_info: a DHCP lease that arrived after the daemon did).
 	net_info = {tick = function(st, cfg) pcall(M._refresh_net_info, st, cfg) end,
 		forget_by = {none = "reads the address; changes nothing"}},
+	-- Client addresses from their ARP, on the VAPs build_json just listed.
+	staip = {tick_late = function() pcall(M._staip.tick, M._time(), M._staip_devs) end,
+		forget = function() pcall(M._staip.teardown) end},
 	-- On the stations build_json just listed.
 	shaper = {tick_late = function(st)
 			local ok_sh, err_sh = pcall(M._shaper_resync, st)
@@ -1177,9 +1180,9 @@ M._FEATURE_ORDER = {
 		"bcfilt", "backhaul", "uplinkmon", "meshvlan", "guest", "guest_wg", "das", "hairpin",
 		"usteer", "block", "sched", "rrbguard", "acsguard", "airwatch", "apguard", "net_info", "ledstatus",
 		"selfupdate"},
-	tick_late = {"shaper"},
+	tick_late = {"shaper", "staip"},
 	forget = {"meshvlan", "switchvlan", "usteer", "ucihelper", "l2guard", "guest", "cron",
-		"snmp", "airtime", "led", "block", "shaper"},
+		"snmp", "airtime", "led", "block", "shaper", "staip"},
 	boot = {"block", "bcfilt", "locate", "led", "ledstatus", "airtime", "switchvlan", "l2guard",
 		"meshvlan", "guest"},
 }
