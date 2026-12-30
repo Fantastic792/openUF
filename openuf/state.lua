@@ -386,20 +386,13 @@ local function flush(path)
 end
 
 M.last_written = nil
-function M.save(st)
-	local seen = M._seen[M._state_file]
-	if seen ~= nil then
-		local now = read_raw(M._state_file)
-		if now and now ~= seen then
-			io.stderr:write("state: " .. M._state_file .. " was changed by another "
-				.. "process -- not overwriting it\n")
-			return false
-		end
-	end
-	local tmp = M._state_file .. ".tmp"
+-- body into path through a temp file, never leaving a short or readable one
+-- behind. lock sets the temp file's mode. Raises when it cannot.
+local function replace_file(path, body, lock)
+	local tmp = path .. ".tmp"
 	local f = io.open(tmp, "w")
 	if not f then
-		local dir = M._state_file:match("^(.*)/[^/]+$")
+		local dir = path:match("^(.*)/[^/]+$")
 		if dir then os.execute("mkdir -p " .. util.shq(dir, true)) end
 		f = io.open(tmp, "w")
 		if not f then
@@ -408,8 +401,7 @@ function M.save(st)
 	end
 	-- The mode goes on the EMPTY file: the body holds the authkey, and a file
 	-- made with the writer's umask (0644) must never hold it, even briefly.
-	protect(tmp)
-	local body = cjson.encode(st)
+	lock(tmp)
 	-- A full overlay fails the write or the close, not the open. Renaming that
 	-- short file over the good one cost the adoption on the next start (the
 	-- load falls back to defaults), so the old file stays until a write lands.
@@ -421,15 +413,50 @@ function M.save(st)
 			.. " -- keeping the previous state file")
 	end
 	flush(tmp)
-	local ok, err = os.rename(tmp, M._state_file)
+	local ok, err = os.rename(tmp, path)
 	if not ok then
 		os.remove(tmp)
-		error("state.save: cannot replace " .. M._state_file .. ": " .. tostring(err))
+		error("state.save: cannot replace " .. path .. ": " .. tostring(err))
 	end
+end
+
+function M.save(st)
+	local seen = M._seen[M._state_file]
+	if seen ~= nil then
+		local now = read_raw(M._state_file)
+		if now and now ~= seen then
+			io.stderr:write("state: " .. M._state_file .. " was changed by another "
+				.. "process -- not overwriting it\n")
+			return false
+		end
+	end
+	local body = cjson.encode(st)
+	replace_file(M._state_file, body, protect)
 	M.last_written = body
 	M._seen[M._state_file] = body
 	return true
 end
+
+-- The controller's last configuration (system_cfg), next to the state file,
+-- with the cfgversion it was applied under in the first line. The controller
+-- does not send it again while the AP is connected, so what has to be built
+-- anew from it (inform._ask_again) takes it from here. Owner-only: it holds
+-- the WiFi keys, as /etc/config/wireless does.
+function M.push_file() return (M._state_file:match("^.*/") or "") .. "last-push" end
+
+function M.keep_push(version, sys)
+	local body = tostring(version) .. "\n" .. sys
+	if read_raw(M.push_file()) == body then return end
+	replace_file(M.push_file(), body, function(p) M._execute("chmod 600 " .. util.shq(p, true)) end)
+end
+
+-- The kept system_cfg when it is the one of this version, else nil.
+function M.kept_push(version)
+	local v, sys = (read_raw(M.push_file()) or ""):match("^([^\n]*)\n(.*)$")
+	return v == version and sys or nil
+end
+
+function M.drop_push() os.remove(M.push_file()) end
 
 -- Reset state to defaults and persist immediately. Returns the fresh table
 -- and whether it reached the disk: the in-memory defaults are right either

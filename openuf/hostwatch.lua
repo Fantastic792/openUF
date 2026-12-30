@@ -654,15 +654,15 @@ end
 -- 802.11r translator. A device upgraded from such a build still has those
 -- WLAN options and the veth sections; the sections may only go once the
 -- WLANs no longer name the veth (ucihelper.remove_legacy_ft_veth, after the
--- reload of a push), so the controller is asked to push again, once.
+-- reload of a push), so the last push is applied again, once.
 function M._migrate_legacy_rrb(st, cfg)
 	local ok, present = pcall(M._ucihelper.legacy_ft_veth_present)
 	if not (ok and present) then return false end
 	if st.adopted and st.cfgversion ~= "" then
-		st.cfgversion = M.ASK_AGAIN
+		M._ask_again(st)
 		M._state.save(st)
 		io.stderr:write("openuf: this device still carries the veth of openUF's former built-in "
-			.. "802.11r translator; the controller is asked to push the WLANs again, after which "
+			.. "802.11r translator; the WLANs are written again, after which "
 			.. "the veth is removed (the translator is a separate install now, see USAGE.md)\n")
 	end
 	return true

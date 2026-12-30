@@ -82,6 +82,46 @@ end
 
 return {
 	{
+		name = "push replay: the last push is kept on disk, owner-only, and only for its version",
+		fn = function()
+			local h = fresh()
+			local inform, state = h.inform, h.inform._state
+			quiet(h, function()
+				local st = {adopted = true, cfgversion = ""}
+				inform.handle_response(push("v1"), st, CFG)
+				assert_eq(state.kept_push("v1"), SYS, "the push, unchanged")
+				assert_nil(state.kept_push("v0"), "another version's copy is not this configuration")
+				assert_eq(state.push_file(), "/tmp/last-push", "next to the state file")
+				local f = io.popen("ls -l " .. state.push_file()); local ls = f:read("*l"); f:close()
+				assert_contains(ls, "-rw-------", "it holds the WiFi keys")
+				inform.handle_response('{"_type":"setparam","mgmt_cfg":"cfgversion=v2\\n"}', st, CFG)
+				assert_eq(state.kept_push("v2"), SYS, "a version sent alone moves the copy along")
+				h.wifi_boom = true
+				inform.handle_response(push("v3", SYS .. "aaa.2.ssid=b\n"), st, CFG)
+				assert_nil(state.kept_push(st.cfgversion), "a failed push is not offered as applied")
+				inform._forget_controller({}, CFG, {})
+				assert_nil(io.open(state.push_file()), "a Forget removes it")
+			end)
+		end
+	},
+	{
+		name = "push replay: M.run applies a queued copy once, without the controller",
+		fn = function()
+			local h = fresh()
+			local inform = h.inform
+			quiet(h, function()
+				local st = {adopted = true, cfgversion = "v1"}
+				inform._apply_again = SYS
+				inform._run_apply_again(st, CFG)
+				assert_eq(h.reloads, 1, "the WLANs are written again")
+				assert_eq(st.cfgversion, "v1", "under the same version")
+				inform._run_apply_again(st, CFG)
+				assert_eq(h.reloads, 1, "once")
+			end)
+			os.remove(inform._state.push_file())
+		end
+	},
+	{
 		name = "test_replay_schedule",
 		fn = function()
 			local h = fresh()

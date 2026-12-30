@@ -1109,8 +1109,8 @@ root**: list only code you have read.
 Off by default. A plugin is `/etc/openuf/plugins/<name>.lua`, loaded only when named in
 `config.plugins` (`conf.lua`), `list plugin 'name'` in `openuf.main` (the LuCI settings page has
 the list; `openuf probe status` and the overview show each one's load state) or on a line of `/etc/openuf/plugins.enabled` (the file an installer
-should edit). A changed plugin set or plugin file makes openUF ask the controller for a fresh push
-at the next start; Force Provision does the same at once. Failures are logged
+should edit). A changed plugin set or plugin file makes openUF write the WLANs again from the
+last push at the next start. Failures are logged
 (`logread | grep "openuf: plugin"`) and skipped, and the push goes on. The contract, the `ctx`
 reference, uninstall order, versioning and testing are in [docs/PLUGINS.md](docs/PLUGINS.md).
 
@@ -1592,7 +1592,7 @@ stale-socket check covers it the same way.
 
 **Upgrading from a tree that carried the translator built in** (openUF 0.2.x, 2026-10-25 to
 2026-11-02): the package upgrade removes the `openuf-rrb` service; the WLANs still point
-hostapd at its veth until the controller pushes again, which openUF asks for at its first start
+hostapd at its veth until the next change made in the controller
 (the veth sections `openuf_ftveth`/`ftlink`/`ftpeer` are removed right after that push, never
 before: a BSS whose `ft_iface` vanishes fails). Then run the install above. The
 `unifi_ft_interop` option and the `openuf.rrb` section are gone and ignored.

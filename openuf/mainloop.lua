@@ -615,8 +615,32 @@ local function undo_tick(st, cfg, now)
 	return false
 end
 
+-- Something the WLANs are built with changed while openUF was down (a plugin):
+-- they have to be written again from the last push. From the kept copy, at
+-- this start (_run_apply_again); without a copy of the running version the
+-- controller is asked, which works only if it has seen the AP go away.
+function M._ask_again(st)
+	if not st.adopted or st.cfgversion == "" then return end
+	M._apply_again = M._state.kept_push(st.cfgversion)
+	if not M._apply_again then st.cfgversion = M.ASK_AGAIN end
+end
+
+function M._run_apply_again(st, cfg)
+	local sys = M._apply_again
+	if not sys then return end
+	M._apply_again = nil
+	io.stderr:write("openuf: applying the controller's last configuration again\n")
+	local ok, err = pcall(M.handle_response, cjson.encode({_type = "setparam",
+		system_cfg = sys, cfgversion = st.cfgversion}), st, cfg)
+	if not ok then io.stderr:write("inform: that failed: " .. tostring(err) .. " -- " .. M.PUSH_HINT .. "\n") end
+end
+
 function M._push_replay_arm(sys_raw, failed, now, cfgversion)
 	undo_arm(sys_raw, now)
+	if type(sys_raw) == "string" and cfgversion then
+		local ok, err = pcall(M._state.keep_push, cfgversion, sys_raw)
+		if not ok then io.stderr:write("inform: the push is not kept: " .. tostring(err) .. "\n") end
+	end
 	replay = nil
 	if type(sys_raw) ~= "string" or type(failed) ~= "table" or #failed == 0 then return end
 	local only = {}
@@ -626,8 +650,10 @@ function M._push_replay_arm(sys_raw, failed, now, cfgversion)
 end
 
 -- A later setparam that carries only a cfgversion: the replay must not write the older one back.
-function M._push_replay_cfgversion(v)
+function M._push_replay_cfgversion(v, old)
 	if replay then replay.cfgversion = v end
+	local sys = M._state.kept_push(old)
+	if sys then pcall(M._state.keep_push, v, sys) end
 end
 
 function M._push_replay_tick(st, cfg, now)
@@ -1426,6 +1452,7 @@ function M.run(cfg, ufhw)
 	-- (M._FEATURES): blocklist, blocker rules, locate teardown, LED, airtime,
 	-- switch counters and MAC taps, l2guard, mesh VLAN ports, guest portal.
 	M._run_features("boot", st, cfg)
+	M._run_apply_again(st, cfg)
 
 	local socket = require("socket")
 	local ctx = {

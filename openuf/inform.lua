@@ -5622,9 +5622,10 @@ function M.handle_response(json_str, st, cfg)
 		if not pending_cfgversion and type(resp.cfgversion) == "string" and resp.cfgversion ~= "" then
 			pending_cfgversion = resp.cfgversion
 		end
+		local old_cfgversion = st.cfgversion
 		if pending_cfgversion and wifi_applied then st.cfgversion = pending_cfgversion end
 		if type(sys_raw) ~= "string" and pending_cfgversion and wifi_applied and M._push_replay_cfgversion then
-			M._push_replay_cfgversion(pending_cfgversion)
+			M._push_replay_cfgversion(pending_cfgversion, old_cfgversion)
 		end
 		if type(sys_raw) == "string" then
 			if only then
@@ -5928,16 +5929,16 @@ function M.handle_response(json_str, st, cfg)
 end
 
 -- The WLAN options the controller last pushed were built with the plugins
--- then enabled. When that set (or a plugin's source) has changed since, forget
--- cfgversion so the controller pushes again, instead of waiting for a Force
--- Provision. A device that has never been pushed to has nothing stale.
+-- then enabled. When that set (or a plugin's source) has changed since, write
+-- them again (_ask_again), instead of waiting for a change in the controller.
+-- A device that has never been pushed to has nothing stale.
 function M._reconcile_plugins(st, cfg)
 	local plugins = M._plugins
 	if not plugins then return end
 	local ok, fp = pcall(plugins.fingerprint, cfg)
 	if not ok then return end
 	if fp ~= (st.plugins_fp or "") then
-		if st.adopted and st.cfgversion ~= "" then st.cfgversion = M.ASK_AGAIN end
+		M._ask_again(st)
 		st.plugins_fp = fp
 		M._state.save(st)
 	end
@@ -6317,6 +6318,7 @@ function M._forget_controller(prev, cfg, st)
 	prev = prev or {}
 	-- A replay copy holds the old site's WLANs: never put it back.
 	if M._push_replay_arm then M._push_replay_arm(nil) end
+	if M._state.drop_push then M._state.drop_push() end
 	M._controller_interval = nil
 	-- Each feature's teardown, in the forget order (mainloop.lua M._FEATURES).
 	M._run_features("forget", prev, cfg, st)

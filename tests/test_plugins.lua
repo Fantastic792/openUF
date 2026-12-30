@@ -438,6 +438,13 @@ return {
 			local none = st({adopted = true})
 			inform._reconcile_plugins(none, {})
 			assert_eq(none.cfgversion, "v1", "no plugins ever -> untouched")
+
+			-- With a copy of the last push the controller is not needed.
+			inform._state.kept_push = function(v) return v == "v1" and "aaa.1.ssid=x\n" or nil end
+			s = st({adopted = true, plugins_fp = "a:1"})
+			inform._reconcile_plugins(s, {})
+			assert_eq(s.cfgversion, "v1", "a copy of that version: applied here instead")
+			assert_eq(inform._apply_again, "aaa.1.ssid=x\n", "queued for M.run")
 			inform._state, inform._plugins = orig_state, orig_plugins
 		end
 	},

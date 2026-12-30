@@ -79,14 +79,14 @@ Nothing in the plugin directory loads unless named. Three sources, merged (dupli
 teardown of its own options. A restart alone does not push, because the controller answers noop
 while the config version matches. openUF therefore remembers a fingerprint of the requested names
 and of each plugin file's content in `state.json`; at startup, if it has changed since the last
-push, openUF forgets its config version and the controller pushes again. Force Provision in the
-controller makes it immediate, and is the fallback. The cost: a changed plugin set makes one
-extra push, and the push reloads hostapd's settings (not a restart; verified on a real AP).
+push, openUF writes the WLANs again from its copy of the last push. Without
+such a copy (before the first push after an upgrade) the next change in the controller applies it.
+The cost: a changed plugin set writes the WLANs once more, which reloads hostapd's settings (not a restart; verified on a real AP).
 
 **Uninstall order** (matters when the options refer to something the plugin installed, like a veth):
 
 1. Remove the name from `plugins.enabled` (and `conf.lua` / UCI), restart openUF.
-2. Wait for the re-push, or Force Provision.
+2. The WLANs are written again at that start.
 3. Confirm the option is gone: `uci show wireless | grep <option>`.
 4. Only then remove what the plugin installed outside UCI. That part is the plugin's own job
    (rrb-unifi-setup's `uninstall` does exactly this).

@@ -91,7 +91,6 @@ end
 -- Modules inform.lua loads that can run a command, and are NOT named in
 -- _forget_controller: why a Forget may leave them alone.
 local FORGET_EXEMPT = {
-	state      = "the reset runs before _forget_controller (prev is the state before it)",
 	unhandled  = "its only command is a mkdir; the ledger is the device's own record",
 	netconfig  = "the management address is kept on purpose (comment above _forget_controller)",
 	wlansched  = "the reset empties the down-lists and ucihelper.forget removes the VAPs",
