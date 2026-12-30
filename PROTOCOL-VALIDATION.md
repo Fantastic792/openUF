@@ -733,7 +733,7 @@ sent, and a client joined.
 |---|---|
 | `ssid` | SSID |
 | `id` | The wlanconf Mongo ObjectId. **Must be echoed back** — see [`vap_table`](#vap_table-entry). |
-| `wpa` | WPA protocol version (`2`/`3`). Stays `2` even for a WPA2/WPA3 transition WLAN. |
+| `wpa` | WPA protocol version: `1` = WPA1, `2` = WPA2, `3` = both (lab, 10.6.106, 2026-12-30, wlanconf `wpa_mode` `wpa1`/`wpa2`/`auto`); never WPA3. Stays `2` even for a WPA2/WPA3 transition WLAN. |
 | `wpa.psk` | Passphrase |
 | `wpa.key.<k>.mgmt` | AKM set (`WPA-PSK`, `SAE`, …). **This**, not `wpa`, is what distinguishes SAE. |
 | `pmf.status` / `pmf.mode` | 802.11w. `mode` is `0`\|`1`\|`2` (disabled/optional/required), mapping 1:1 onto hostapd's `ieee80211w`. On this madwifi model, **WPA2/WPA3 transition intent is carried entirely by these fields** — dropping them silently collapses mixed mode to plain WPA2. |
@@ -4462,7 +4462,7 @@ follows, as they wrote it.
 | `auth_cache` | Opportunistic key caching, from the wlanconf's `auth_cache` — `is("auth_cache", true)`, so **default enabled**. REST-only; the 10.6 UI has no control. Emitted **only in the generator branch that also writes `wpa.key.1.mgmt` + `wpa.psk`**, and only ever observed on a WPA-Enterprise WLAN: a WPA2-PSK WLAN's `aaa` block carries no `auth_cache` at all, consistent with OKC being an 802.1X notion. Lab-confirmed 2026-10-26 against 10.6.106: flipping the field flipped `enabled`/`disabled` on both band entries. → OpenWrt `okc` (schema-confirmed on 25.12; `ap.uc`'s own default is on for sae/owe and for FT). |
 | `tdls_prohibit` | Forbid direct station-to-station (TDLS) links, from the wlanconf's `tdls_prohibit` (REST-only), default disabled, on **every** `aaa` block. Lab-confirmed 2026-10-26 the same way. → OpenWrt `tdls_prohibit`, 1:1 (schema-confirmed on 25.12). |
 | `country_beacon` | Advertise the regulatory domain in beacons (the 802.11d Country IE), from the wlanconf's `country_beacon` — `is("country_beacon", false)`, REST-only, on every `aaa` block. Lab-confirmed 2026-10-26 the same way. OpenWrt's counterpart `ieee80211d` is a **wifi-device** option, so openUF collapses the per-BSS key to one setting per radio: *any* WLAN on the radio asking for it turns it on. The element is an advertisement, not a restriction, so the permissive fold costs the other WLANs nothing. No guard on a country being configured is needed — `hostapd.uc`'s `device_country_append()` returns before emitting `ieee80211d` when no radio declares a country, so the option cannot reach hostapd unaccompanied (hostapd itself treats it as fatal). |
-| `wpa.1.pairwise` | The pairwise cipher the controller chose, from the wlanconf's `wpa_enc` through `com.ubnt.i.b.aL.kYktyHCkPVCBdJC`: the enum is `{auto, ccmp, gcmp, ccmp-256, gcmp-256}`, `auto` becomes `CCMP` (or `TKIP CCMP` on a WPA1 WLAN) and every other value is the name upper-cased. Lab-confirmed 2026-10-26: `ccmp`, `ccmp-256` and `gcmp` all reach the wire; **`gcmp-256` is refused by the controller's own validator** and normalised back to `auto`, on both a PSK and an EAP WLAN. → the second `+` token of OpenWrt's `encryption` (`psk2+gcmp`), which is where `iface.uc` reads a cipher from. `CCMP` deliberately writes nothing: it is `iface.uc`'s own final default, so a suffix for it would change nothing and mask a genuine default. `TKIP CCMP` is declined — it appears only on a WPA1 WLAN, openUF maps no security value to WPA1, and TKIP is forbidden by WPA2 and WPA3 certification. **Gated on the radio's cipher suites** — see below. |
+| `wpa.1.pairwise` | The pairwise cipher the controller chose, from the wlanconf's `wpa_enc` through `com.ubnt.i.b.aL.kYktyHCkPVCBdJC`: the enum is `{auto, ccmp, gcmp, ccmp-256, gcmp-256}`, `auto` becomes `CCMP` (or `TKIP CCMP` on a WPA1 WLAN) and every other value is the name upper-cased. Lab-confirmed 2026-10-26: `ccmp`, `ccmp-256` and `gcmp` all reach the wire; **`gcmp-256` is refused by the controller's own validator** and normalised back to `auto`, on both a PSK and an EAP WLAN. → the second `+` token of OpenWrt's `encryption` (`psk2+gcmp`), which is where `iface.uc` reads a cipher from. `CCMP` deliberately writes nothing: it is `iface.uc`'s own final default, so a suffix for it would change nothing and mask a genuine default. `TKIP CCMP` is taken on a WPA1 or WPA1/WPA2 WLAN only (`psk-mixed+tkip+ccmp`): WPA2 and WPA3 certification forbid TKIP. **Gated on the radio's cipher suites** — see below. |
 
 **A pairwise cipher must be gated on the radio, not on the band or the board.**
 `iw` 6.17 on 25.12 prints no Supported Ciphers block at all, so openUF reads the suites
@@ -4512,8 +4512,7 @@ hostapd kept `wpa_pairwise=CCMP`.
   and hostapd defaults it on for any HT/VHT/HE BSS.
 - `aaa.<n>.eapol_version` — derived, not configured: the generator writes
   `securityProtocol.eapolVersion()`, which is `1` for `wpa_mode=wpa1` and `2` for
-  everything else. openUF maps no controller security value to WPA1, so the only value it
-  can ever receive is `2`, which is hostapd's own default.
+  everything else. Not read: OpenWrt's ap.uc sets `1` itself on a BSS with WPA1.
 - `aaa.<n>.p2p` and `aaa.<n>.p2p_cross_connect` — genuine settings (wlanconf `p2p` /
   `p2p_cross_connect`, default disabled, **lab-confirmed 2026-10-26 to flip on the wire**),
   but there is no consumer: hostapd's `manage_p2p` / `allow_cross_connection` are absent

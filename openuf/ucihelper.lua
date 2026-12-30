@@ -223,9 +223,10 @@ end
 -- The pairwise cipher suite selectors nl80211 reports per wiphy
 -- (IEEE 802.11 Table 12-4: 0x000FAC<n>), keyed by the token OpenWrt's
 -- `encryption` string names them with -- iface.uc's second `+` token. Only the
--- ciphers the controller can actually ask for are listed; TKIP and the WEP
--- selectors are deliberately absent (see _wire_pairwise in inform.lua).
+-- ciphers the controller can actually ask for are listed; the WEP selectors are
+-- deliberately absent.
 local CIPHER_SELECTOR = {
+	tkip    = 1027074,   -- 0x000FAC02, WPA1 WLANs only
 	ccmp    = 1027076,   -- 0x000FAC04
 	gcmp    = 1027080,   -- 0x000FAC08
 	gcmp256 = 1027081,   -- 0x000FAC09
@@ -498,7 +499,10 @@ function M.cipher_ok(band, token)
 	if not token then return true end
 	local caps = M.phy_caps()[band]
 	if not caps or not caps.ciphers then return true end
-	return caps.ciphers[token] == true
+	for c in token:gmatch("[^+]+") do   -- "tkip+ccmp" needs both
+		if caps.ciphers[c] ~= true then return false end
+	end
+	return true
 end
 
 -- The best PHY generation the given band's hardware can run ("HT"/"VHT"/
@@ -624,6 +628,8 @@ M.DELETE = setmetatable({}, {__tostring = function() return "<delete>" end})
 -- so Enterprise fast roaming comes free from the existing 802.11r block.
 local SECURITY_MAP = {
 	["open"]                 = "none",
+	["wpa1"]                 = "psk",
+	["wpa1/wpa2"]            = "psk-mixed",
 	["wpa2"]                 = "psk2",
 	["wpa3"]                 = "sae",
 	["wpa2/wpa3"]            = "sae-mixed",
@@ -676,6 +682,8 @@ local EAP_ENC = {
 -- allow-set rather than a "not none, not owe" test: an EAP BSS must never
 -- carry a passphrase, and a future encryption value must fail closed.
 local PASSPHRASE_ENC = {
+	["psk"]        = true,
+	["psk-mixed"]  = true,
 	["psk2"]       = true,
 	["sae"]        = true,
 	["sae-mixed"]  = true,
@@ -1231,7 +1239,7 @@ end
 -- Create a new wifi-iface section named openuf_<ssid> on the given radio.
 -- radio:    UCI radio name, e.g. "radio0" or "radio1"
 -- ssid:     SSID string
--- security: "open" | "owe" | "wpa2" | "wpa3" | "wpa2/wpa3"
+-- security: "open" | "owe" | "wpa1" | "wpa1/wpa2" | "wpa2" | "wpa3" | "wpa2/wpa3"
 -- password: WPA pre-shared key (ignored when security is "open" or "owe")
 -- extra:    optional table of additional UCI key/value pairs (802.11r/k/v etc.)
 -- network:  UCI network/interface name to bridge this SSID onto (defaults to
@@ -2354,7 +2362,7 @@ function M.resolve_nas_id(extra, policy)
 	end
 end
 
-local PSK_SECURITY = {["wpa2"] = true, ["wpa3"] = true, ["wpa2/wpa3"] = true}
+local PSK_SECURITY = {["wpa1"] = true, ["wpa1/wpa2"] = true, ["wpa2"] = true, ["wpa3"] = true, ["wpa2/wpa3"] = true}
 
 -- The vap_table without the WLANs this AP cannot put on the air, each one
 -- logged by name. hostapd refuses a PSK or SAE BSS with no key, and a radio
@@ -2773,7 +2781,7 @@ function M.apply_config(resp, cfg, opts)
 			-- that one AKM, as a raw line: hostapd reads wpa_key_mgmt last-wins.
 			-- shortcut: assumes no sae_ext_key (openUF never sets it).
 			local enc = SECURITY_MAP[vap.security]
-			if (enc == "psk2" or enc == "sae-mixed")
+			if (enc == "psk2" or enc == "psk-mixed" or enc == "sae-mixed")
 				and (extra.ieee80211w or (enc == "sae-mixed" and "1" or "0")) ~= "0" then
 				local ft = extra.ieee80211r == "1"
 				add_bss_option(extra, "wpa_key_mgmt="

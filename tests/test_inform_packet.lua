@@ -4140,6 +4140,32 @@ return {
 		end
 	},
 	{
+		-- wpa: 1 = WPA1, 2 = WPA2, 3 = both (controller 10.6.106, lab
+		-- 2026-12-30). 1 came up with no password and 3 as WPA3 only.
+		name = "inform packet: WPA1 and WPA1/WPA2 WLANs are what they say, and an unknown wpa value is never open",
+		fn = function()
+			local function parse(wpa, more)
+				local _, v = inform._parse_wifi_system_cfg("aaa.1.ssid=net\naaa.1.wpa=" .. wpa
+					.. "\naaa.1.wpa.psk=hunter2222\naaa.1.wpa.key.1.mgmt=WPA-PSK\n" .. (more or "")
+					.. "wireless.1.ssid=net\nwireless.1.parent=radio0\n")
+				return v[1]
+			end
+			local tkip = "aaa.1.wpa.1.pairwise=TKIP CCMP\naaa.1.ft.status=enabled\n"
+			assert_eq(parse("1").security, "wpa1")
+			assert_eq(parse("3").security, "wpa1/wpa2")
+			assert_eq(parse("2").security, "wpa2")
+			assert_eq(parse("3", "aaa.1.wpa3.support=enabled\n").security, "wpa3", "the wpa3 keys still decide")
+			assert_eq(parse("3", tkip).pairwise, "tkip+ccmp", "the old cipher for the old clients")
+			assert_eq(parse("1", tkip).pairwise, "tkip+ccmp")
+			assert_nil(parse("2", tkip).pairwise, "never on WPA2")
+			assert_false(parse("1", tkip).fast_roaming_enabled, "802.11r needs WPA2")
+			assert_true(parse("3", tkip).fast_roaming_enabled)
+			for _, wpa in ipairs({"0", "4", "", "x"}) do
+				assert_nil(parse(wpa), "wpa=" .. wpa .. " is skipped")
+			end
+		end
+	},
+	{
 		name = "inform packet: a WEP WLAN, or Enhanced Open with no OWE akm, is skipped, never built open",
 		fn = function()
 			local function parse(extra)

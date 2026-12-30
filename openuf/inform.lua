@@ -2787,19 +2787,21 @@ end
 -- by default (iface.uc's final `wpa_pairwise ??= 'CCMP'`), so carrying it
 -- would add a suffix that changes nothing and mask a genuine default.
 --
--- "TKIP CCMP" is deliberately declined: it appears only on a WPA1-mode WLAN,
--- openUF maps no controller security value to WPA1 at all, and TKIP is
--- forbidden by both WPA2 and WPA3 certification. Anything else unrecognised is
--- nil, which leaves the default in place rather than writing a cipher the
--- driver may not have.
+-- "TKIP CCMP" is taken on a WPA1 or WPA1/WPA2 WLAN only: many WPA1 clients know
+-- nothing but TKIP, and WPA2 and WPA3 certification forbid it. Anything else
+-- unrecognised is nil, which leaves the default in place rather than writing a
+-- cipher the driver may not have.
 local PAIRWISE_SUFFIX = {
 	["CCMP-256"] = "ccmp256",
 	["GCMP"]     = "gcmp",
 	["GCMP-256"] = "gcmp256",
 }
 
-local function _wire_pairwise(v)
+local function _wire_pairwise(v, security)
 	if type(v) ~= "string" then return nil end
+	if v:upper() == "TKIP CCMP" and (security == "wpa1" or security == "wpa1/wpa2") then
+		return "tkip+ccmp"
+	end
 	return PAIRWISE_SUFFIX[v:upper()]
 end
 
@@ -3898,6 +3900,8 @@ function M._parse_wifi_system_cfg(sys_raw)
 			elseif wpa3_support then
 				not_open = "Enhanced Open without an OWE key management"
 			end
+		elseif a.wpa ~= nil and not is_enterprise and not a.wpa:match("^[123]$") then
+			not_open = "WPA version " .. a.wpa
 		end
 		if not_open and w.ssid then
 			io.stderr:write(("inform: skipping WLAN %q -- %s is not supported,"
@@ -3934,7 +3938,7 @@ function M._parse_wifi_system_cfg(sys_raw)
 				end
 			elseif owe_transition or (a.wpa == nil and akm:find("OWE", 1, true)) then
 				security = "owe"
-			elseif a.wpa == "2" or a.wpa == "3" then
+			elseif a.wpa ~= nil then   -- 1 = WPA1, 2 = WPA2, 3 = both
 				local has_sae = akm:find("SAE", 1, true) ~= nil
 				local has_psk = akm:find("PSK", 1, true) ~= nil
 				-- WPA3 rides on its OWN keys, and the akm set alone cannot
@@ -3949,7 +3953,8 @@ function M._parse_wifi_system_cfg(sys_raw)
 				elseif wpa3_support then security = "wpa3"
 				elseif has_sae and has_psk then security = "wpa2/wpa3"
 				elseif has_sae then security = "wpa3"
-				elseif a.wpa == "3" then security = "wpa3"
+				elseif a.wpa == "3" then security = "wpa1/wpa2"
+				elseif a.wpa == "1" then security = "wpa1"
 				else security = "wpa2" end
 			end
 			-- VLAN-tagged SSIDs bridge onto a per-VLAN bridge device named
@@ -4168,7 +4173,7 @@ function M._parse_wifi_system_cfg(sys_raw)
 				-- keys, what the controller cannot be made to send, and why.
 				-- nil unless this WLAN has a Hotspot 2.0 profile attached.
 				hs20                  = hs20,
-				fast_roaming_enabled  = (a["ft.status"] == "enabled"),
+				fast_roaming_enabled  = (a["ft.status"] == "enabled" and security ~= "wpa1"),
 				-- aaa.<n>.wpa3.ft.status: FT for the SAE akm specifically,
 				-- a SEPARATE toggle from ft.status. Confirmed from the
 				-- emitter (com.ubnt.service.config.ubntconf.OXMua, first
@@ -4239,7 +4244,7 @@ function M._parse_wifi_system_cfg(sys_raw)
 				-- aaa.<n>.wpa.1.pairwise: the pairwise cipher the controller
 				-- actually chose -- see _wire_pairwise for the enum, what
 				-- reaches the wire and why CCMP comes back as nil.
-				pairwise              = _wire_pairwise(a["wpa.1.pairwise"]),
+				pairwise              = _wire_pairwise(a["wpa.1.pairwise"], security),
 				vlan_enabled          = vlan_id ~= nil,
 				vlan                  = vlan_id,
 				-- {key=, vid=} per private pre-shared key, in wire order;
