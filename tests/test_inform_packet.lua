@@ -11028,6 +11028,36 @@ return {
 		end
 	},
 	{
+		name = "inform: http_post reaches an IPv6 controller, with brackets in the Host line only",
+		fn = function()
+			local seen, real = {}, package.loaded.socket
+			package.loaded.socket = {tcp = function()
+				return {settimeout = function() end, close = function() end,
+					connect = function(_, h, p) seen.host, seen.port = h, p return 1 end,
+					send = function(_, r) seen.req = r return #r end,
+					receive = function() return nil, "closed", "HTTP/1.0 200 OK\r\n\r\nbody" end}
+			end}
+			local ok, err = pcall(function()
+				for _, c in ipairs({
+					{"http://[2001:db8::1]:8080/inform", "2001:db8::1", 8080, "Host: [2001:db8::1]:8080\r\n"},
+					{"http://[fe80::1%25br-lan]/inform", "fe80::1%br-lan", 8080, "Host: [fe80::1]:8080\r\n"},
+					{"http://192.0.2.4:81/inform", "192.0.2.4", 81, "Host: 192.0.2.4:81\r\n"},
+					{"http://unifi", "unifi", 8080, "POST /inform HTTP/1.0\r\nHost: unifi:8080\r\n"},
+				}) do
+					assert_eq(inform.http_post(c[1], "x"), "body", c[1])
+					assert_eq(seen.host, c[2], c[1] .. ": address")
+					assert_eq(seen.port, c[3], c[1] .. ": port")
+					assert_contains(seen.req, c[4], c[1] .. ": Host line")
+				end
+				local r, e = inform.http_post("garbage", "x")
+				assert_nil(r, "not a URL")
+				assert_contains(e, "invalid URL", "and says so")
+			end)
+			package.loaded.socket = real
+			if not ok then error(err, 0) end
+		end
+	},
+	{
 		-- Lab item 8a (2026-10-31): a host-name inform URL is answered 400
 		-- unless the payload carries inform_ip, the address the name resolves to.
 		name = "inform: inform_ip is the inform host's address, resolved and cached",
@@ -11038,6 +11068,9 @@ return {
 				asked[#asked + 1] = h
 				if h == "unifi" then return "10.0.0.9" end
 				return nil, "host not found"
+			end, getaddrinfo = function(h)
+				if h ~= "v6only" then return nil, "host not found" end
+				return {{family = "inet6", addr = "fe80::9"}, {family = "inet6", addr = "2001:db8::7"}}
 			end}} end
 			local ok, err = pcall(function()
 				assert_eq(inform.inform_ip("http://10.0.0.1:8080/inform", 0), "10.0.0.1", "IP URL")
@@ -11050,10 +11083,15 @@ return {
 				assert_nil(inform.inform_ip("http://nope:8080/inform", 0), "unresolvable")
 				assert_nil(inform.inform_ip("http://nope:8080/inform", 30), "failure cached")
 				assert_eq(#asked, 3, "a failure is cached too")
+				assert_eq(inform.inform_ip("http://v6only:8080/inform", 0), "2001:db8::7",
+					"a name with IPv6 only: its first address that is not link-local")
+				table.remove(asked)
 				assert_nil(inform.inform_ip(nil, 0), "no URL")
 				assert_nil(inform.inform_ip("garbage", 0), "not a URL")
-				-- 9d4b21d (jonasevcik): an IPv6 literal host is no IPv4, so no field.
-				assert_nil(inform.inform_ip("http://[2001:db8::1]:8080/inform", 0), "IPv6 literal: no field")
+				assert_eq(inform.inform_ip("http://[2001:db8::1]:8080/inform", 0), "2001:db8::1", "IPv6 literal")
+				assert_eq(inform.inform_ip("http://[fe80::1%25br-lan]:8080/inform", 0), "fe80::1",
+					"link-local: without the interface, which the controller answers with 400")
+				assert_eq(#asked, 3, "a literal asks no resolver")
 
 				local cjson = require("cjson")
 				local d = cjson.decode(inform.build_json(

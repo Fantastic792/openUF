@@ -6091,10 +6091,10 @@ function M.http_post(url, body)
 	end
 
 	-- Parse URL
-	local scheme, host, port, path = url:match("^(https?)://([^:/]+):?(%d*)(.*)")
+	local scheme, host, port, path = util.parse_url(url)
 	if not host then return nil, "invalid URL: " .. tostring(url) end
 	local is_tls = (scheme == "https")
-	port = tonumber(port) or (is_tls and 8443 or 8080)
+	port = port or (is_tls and 8443 or 8080)
 	if path == "" then path = "/inform" end
 
 	local socket = require("socket")
@@ -6132,9 +6132,11 @@ function M.http_post(url, body)
 		end
 	end
 
+	-- Brackets for an IPv6 host, and never its interface: that is ours alone.
+	local host_line = host:find(":", 1, true) and "[" .. host:gsub("%%.*", "") .. "]" or host
 	local req = table.concat({
 		"POST " .. path .. " HTTP/1.0\r\n",
-		"Host: " .. host .. ":" .. tostring(port) .. "\r\n",
+		"Host: " .. host_line .. ":" .. tostring(port) .. "\r\n",
 		"Content-Type: application/x-binary\r\n",
 		"Content-Length: " .. #body .. "\r\n",
 		"\r\n",
@@ -6537,23 +6539,31 @@ function M._reapply_static_ip(st, cfg)
 		st.static_gateway, st.static_dns, cfg and cfg.net and cfg.net.lan_name) and true or false
 end
 
--- The IPv4 address for an inform URL's host: the host itself when it is one,
--- else luasocket's resolver, cached per host so a heartbeat does not ask DNS
--- every time (a failure for a shorter while). nil when it does not resolve.
+-- The address of an inform URL's host: the host itself when it is one, else
+-- luasocket's resolver (IPv4 first, IPv6 for a name that has no IPv4), cached
+-- per host so a heartbeat does not ask DNS every time (a failure for a shorter
+-- while). nil when it does not resolve. Never with the interface of a
+-- link-local address: the controller answers 400 to that (antoniocosta/
+-- unifi-openwrt 29f9d49).
 M._inform_ip_cache = {}
 M.INFORM_IP_TTL, M.INFORM_IP_FAIL_TTL = 300, 60
 function M.inform_ip(url, now)
-	local host = type(url) == "string" and url:match("^https?://([^:/]+)")
-	if not host or host == "" then return nil end
+	local _, host = util.parse_url(url)
+	if not host then return nil end
 	if host:match("^%d+%.%d+%.%d+%.%d+$") then return host end
+	if host:find(":", 1, true) then return (host:gsub("%%.*", "")) end
 	now = now or os.time()
 	local c = M._inform_ip_cache[host]
 	if c and now < c.until_ then return c.ip end
 	local ok, ip = pcall(function()
 		local s = M._socket()
-		return s and s.dns and s.dns.toip(host)
+		local v4 = s and s.dns and s.dns.toip(host)
+		if type(v4) == "string" and v4:match("^%d+%.%d+%.%d+%.%d+$") then return v4 end
+		for _, a in ipairs(s and s.dns and s.dns.getaddrinfo and s.dns.getaddrinfo(host) or {}) do
+			if a.family == "inet6" and not a.addr:lower():match("^fe[89ab]") then return a.addr end
+		end
 	end)
-	ip = (ok and type(ip) == "string" and ip:match("^%d+%.%d+%.%d+%.%d+$")) and ip or nil
+	ip = ok and ip or nil
 	M._inform_ip_cache[host] = {ip = ip,
 		until_ = now + (ip and M.INFORM_IP_TTL or M.INFORM_IP_FAIL_TTL)}
 	return ip
@@ -6580,8 +6590,8 @@ function M._warn_http_400(err, st, cfg)
 		tostring(st.mac), tostring(cfg and cfg.net and cfg.net.lan_cpueth)))
 	-- The other cause: a host-name inform URL sent without inform_ip, which
 	-- the payload only lacks when that name does not resolve here.
-	local host = type(st.inform_url) == "string" and st.inform_url:match("^https?://([^:/]+)")
-	if host and not host:match("^%d+%.%d+%.%d+%.%d+$") and not M.inform_ip(st.inform_url) then
+	local _, host = util.parse_url(st.inform_url)
+	if host and not M.inform_ip(st.inform_url) then
 		io.stderr:write(string.format(
 			"openuf: Or: the inform URL names the controller as %q, which does not\n" ..
 			"openuf: resolve on this device, so no inform_ip is sent. Make the name\n" ..

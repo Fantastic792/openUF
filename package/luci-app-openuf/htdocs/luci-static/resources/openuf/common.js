@@ -150,6 +150,12 @@ return baseclass.extend({
 			return '';
 		if (/^https?:\/\/[^\s/]+(\/\S*)?$/.test(v))
 			return v;
+		// An IPv6 address, in brackets when a port or an interface follows.
+		if (/^[0-9A-Fa-f:]*:[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*$/.test(v))
+			return 'http://[' + v + ']:8080/inform';
+		const v6 = v.match(/^(\[[0-9A-Fa-f:.]+(?:%[\w.-]+)?\])(:\d{1,5})?$/);
+		if (v6)
+			return 'http://' + v6[1] + (v6[2] || ':8080') + '/inform';
 		if (/^[A-Za-z0-9.-]+:\d{1,5}$/.test(v))
 			return 'http://' + v + '/inform';
 		if (/^[A-Za-z0-9.-]+$/.test(v))

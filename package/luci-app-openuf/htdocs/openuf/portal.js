@@ -543,7 +543,7 @@
 				: 'Where this access point looks for a UniFi controller until one adopts it.',
 				text('inform_url', (st.config && st.config.inform_url) || 'http://unifi:8080/inform', { placeholder: 'http://192.0.2.1:8080/inform', 'aria-label': 'Inform URL', disabled: ro }, informValid),
 				{ stack: true }),
-			row('Adoption', adopted ? 'Adopted' + (state.inform_url ? ' by ' + state.inform_url.replace(/^https?:\/\//, '').replace(/[:/].*$/, '') : '') : 'Not adopted yet',
+			row('Adoption', adopted ? 'Adopted' + (state.inform_url ? ' by ' + state.inform_url.replace(/^https?:\/\/(\[[^\]]*\]|[^:/]*).*$/, '$1') : '') : 'Not adopted yet',
 				h('button', {
 					class: 'btn danger', disabled: !adopted,
 					onclick: () => dialog({

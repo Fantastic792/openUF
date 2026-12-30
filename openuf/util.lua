@@ -129,6 +129,24 @@ function M.driver_of(ifname, read)
 	return uevent("/sys/class/net/" .. ifname .. "/device/uevent", "DRIVER", read)
 end
 
+-- "http://host:port/path" -> scheme, host, port, path; nil for no http(s) URL.
+-- An IPv6 host stands in brackets and comes back without them, its interface
+-- as %name (a URL may write %25name). port is nil when the URL names none.
+function M.parse_url(url)
+	if type(url) ~= "string" then return nil end
+	local scheme, rest = url:match("^(https?)://(.*)$")
+	if not scheme then return nil end
+	local host, tail = rest:match("^%[([%x:.]+[^%]/]*)%](.*)$")
+	if host then
+		host = host:gsub("%%25", "%%")
+	else
+		host, tail = rest:match("^([^:/]+)(.*)$")
+		if not host then return nil end
+	end
+	local port, path = tail:match("^:?(%d*)(.*)$")
+	return scheme, host, tonumber(port), path
+end
+
 -- Run an nft script (`nft -f`) through exec, the caller's os.execute seam.
 -- quiet discards nft's error text. True when nft accepted all of it.
 function M.nft_run(script, exec, quiet)
