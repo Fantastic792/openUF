@@ -3140,18 +3140,6 @@ function M.apply_config(resp, cfg, opts)
 			if vap.ratelimit_up_kbps then
 				extra.openuf_ratelimit_up = vap.ratelimit_up_kbps
 			end
-			-- NOT written: SAE anti-clogging / sync time. Both are real
-			-- hostapd config keys, but OpenWrt exposes neither as a
-			-- wifi-iface UCI option -- upstream verified this 2026-09-10 on
-			-- an Archer C5 (ath79) and an AX3000T (filogic), both OpenWrt
-			-- 25.12.5, against all three places an option can be declared:
-			-- the wifi-iface schema, /usr/share/ucode/wifi/ and hostapd.sh's
-			-- config_add_* lists. Neither name appears in any of them, so a
-			-- write here was stored in UCI and dropped in silence. The wire
-			-- keys (aaa.<n>.sae.anti_clogging / sae.sync) are no longer
-			-- parsed either -- a producer with no consumer is the same defect
-			-- one level up. See PROTOCOL-VALIDATION.md for what is known
-			-- about them on the wire.
 			-- VLAN comes off the vap itself: the controller derives it from
 			-- aaa.<n>.br.devname ("br0.20"), not from a linked network object.
 			local vlan_enabled = vap.vlan_enabled

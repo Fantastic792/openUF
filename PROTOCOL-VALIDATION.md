@@ -788,12 +788,8 @@ wlanconf: `wpa3_support: true`, `wpa3_transition: true`, `pmf_mode: optional`. (
 revision of this document claimed the mixed choice left `wpa3_support` false and that a mixed
 WLAN therefore never emits these keys. Wrong: the WLAN-side gate passes; what suppresses the
 whole SAE block is the *per-device radio* capability check described in the WPA3 section.)
-openUF used to map these to hostapd's `sae_anti_clogging_threshold` / `sae_sync`. **It no
-longer does, and no longer parses them**: both are real hostapd keys but neither is a
-wifi-iface UCI option — upstream checked the wifi-iface schema, `/usr/share/ucode/wifi/`
-and `hostapd.sh`'s `config_add_*` lists on an Archer C5 and an AX3000T (both 25.12.5) and
-found neither name anywhere, so the writes were stored in UCI and dropped in silence. See
-feature 27 in the matrix.
+openUF writes both to hostapd as raw lines (`hostapd_bss_options`): neither is a wifi-iface UCI
+option, so a plain UCI write is dropped in silence. See "SAE tuning" below.
 
 ### `wireless.<n>.*` — per-SSID radio binding and behavior
 
@@ -2874,7 +2870,7 @@ through the real UI with the resulting wire payload captured or the effect verif
 | 24 | Security tab WPA2/WPA3 protocol options | **None** | ℹ️ Not capability-driven from anything openUF sends. No security-capability field exists in the payload; `ucihelper`'s `SECURITY_MAP` (`wpa2`→`psk2`, `wpa3`→`sae`, `wpa2/wpa3`→`sae-mixed`, `wpa-enterprise`→`wpa2+ccmp`) is a one-way map of a choice the controller has already made. The dropdown's options come from the controller's own internal per-model database, keyed on the reported `model`/`platform`. Not fixable here. |
 | 25 | Band Steering / BSS Transition / DTIM | `wireless.<n>.no2ghz_oui` / `aaa.<n>.bss_transition` / `wireless.<n>.dtim_period` | ✅ All three confirmed live by individual before/after `system_cfg` diffs. The off switch was inert until 2026-09-28 (`band_steering_threshold` is not usteer's switch; `band_steering_interval` is -- upstream's evidence, in the running daemon). |
 | 26 | Show AP Name in Beacon | `wifi_caps2` bit `0x40` → `wireless.<n>.advertise_ap_name` | ⚠️ Wire protocol and capability gating confirmed live, both directions. **The OpenWrt side does not work and is not implemented.** openUF writes `wps_device_name` + `ap_setup_locked` (both valid wifi-iface options — present in the schema and in `/usr/share/ucode/wifi/`), but OpenWrt emits the WPS/WSC block that carries `device_name` only under `if (config.wps_possible && length(config.config_methods))` (`ap.uc:227`), and `config_methods` is populated solely from `wps_pushbutton`/`wps_label`. openUF sets neither, so WPS never activates and no WSC Device Name IE reaches a beacon. Upstream verified 2026-09-10 on an Archer C5 (ath79) and an AX3000T (filogic), both 25.12.5, same gate on both; no live BSS conf carries any WPS key. Turning WPS on to broadcast a name trades a real security surface for a cosmetic feature — deliberately not done. |
-| 27 | SAE Anti-clogging / Sync Time | `aaa.<n>.sae.anti_clogging` / `.sae.sync` | ❌ **Not applicable on OpenWrt.** Key names, integer shape and `isWpa3()` gating are confirmed via an unambiguous decompiled method body, and the emitting (true WPA3) case could not be live-diffed — forcing pure WPA3 tripped the [config-sync issue](#config-sync-can-get-stuck-after-informs-stabilise). It does not matter: `sae_anti_clogging_threshold` and `sae_sync` are real hostapd config keys but are **not** wifi-iface UCI options. Upstream verified 2026-09-10 on an Archer C5 (ath79) and an AX3000T (filogic), both 25.12.5, against all three places an option can be declared — the wifi-iface schema, `/usr/share/ucode/wifi/` and `hostapd.sh`'s `config_add_*` lists. Neither name appears in any of them, on either board, so openUF's writes were stored in UCI and dropped in silence. Both writes removed (2026-09-13 here); the wire keys are no longer parsed either, since nothing could consume them. |
+| 27 | SAE Anti-clogging / Sync Time | `aaa.<n>.sae.anti_clogging` / `.sae.sync` | **Superseded 2026-10-26: applied as raw hostapd lines, see "SAE tuning" below.** Until then: ❌ not applicable on OpenWrt. Key names, integer shape and `isWpa3()` gating are confirmed via an unambiguous decompiled method body, and the emitting (true WPA3) case could not be live-diffed — forcing pure WPA3 tripped the [config-sync issue](#config-sync-can-get-stuck-after-informs-stabilise). It does not matter: `sae_anti_clogging_threshold` and `sae_sync` are real hostapd config keys but are **not** wifi-iface UCI options. Upstream verified 2026-09-10 on an Archer C5 (ath79) and an AX3000T (filogic), both 25.12.5, against all three places an option can be declared — the wifi-iface schema, `/usr/share/ucode/wifi/` and `hostapd.sh`'s `config_add_*` lists. Neither name appears in any of them, on either board, so openUF's writes were stored in UCI and dropped in silence. Both writes removed (2026-09-13 here); the wire keys are no longer parsed either, since nothing could consume them. |
 | 28 | PMF (802.11w) / Multicast Enhancement | `aaa.<n>.pmf.status`/`.pmf.mode`; `wireless.<n>.mcast.enhance` | ✅ Confirmed live by `system_cfg` diff. PMF is what actually carries WPA2/WPA3 transition intent on this model. |
 | 29 | Channel width | `radio.<n>.ieee_mode` → `wifi-device.htmode` | ✅ Confirmed live both directions: `11nght20`↔`11nght40` follows the per-AP 2.4 GHz Channel Width control, and the pushed value reaches UCI (`radio0` `HT20`, `radio1` `HT40`). Previously parsed by nothing, so width never applied. |
 | 30 | IoT Optimization: Lock 2.4 GHz to Channel 6 | `radio.<n>.channel` (no dedicated key) | ✅ Confirmed live end-to-end: the toggle changes the 2.4 GHz radio's `channel` from `auto` to `6`, and UCI `radio0.channel` follows (verified 11 → 6, so it is not a coincidence of the default). |
@@ -2983,10 +2979,6 @@ ARM64 U6/U7 (incl. U6-IW) stays opaque; nothing below is claimed for it. Method:
 - ~~**hostapd's acceptance of `wps_device_name`/`ap_setup_locked`**~~ — ✅ resolved upstream
   2026-09-10: the option names are valid, but OpenWrt never emits the WPS block that would
   carry them (see feature 26). The feature is now documented as not implemented.
-- **SAE anti-clogging / sync time** cannot be applied on OpenWrt at all:
-  `sae_anti_clogging_threshold` and `sae_sync` are real hostapd keys but are declared in no
-  wifi-iface schema, no ucode generator and no `hostapd.sh` `config_add_*` list, on either
-  of upstream's boards. openUF no longer writes them (see feature 27).
 - **Which `set-adopt` form a controller sends.** The bootstrap shell accepts the bare or
   absolute command path and an optional trailing MAC, which the BZ2 4.3.28 firmware ignores
   (`syswrapper.sh` reads `$1 $2`). No controller build has been captured sending the MAC form

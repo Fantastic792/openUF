@@ -4350,14 +4350,6 @@ function M._parse_wifi_system_cfg(sys_raw)
 				-- Enforced by openuf/roamassist.lua, not by UCI.
 				roam_assist_enabled   = _wire_bool(w["btm_disassoc.status"]) or false,
 				roam_assist_rssi      = tonumber(w["btm_disassoc.threshold"]),
-				-- NOT parsed: aaa.<n>.sae.anti_clogging / aaa.<n>.sae.sync
-				-- ("SAE Anti-clogging" / "SAE Sync Time"). They are real
-				-- wire keys (decompiled: plain integers, emitted only when
-				-- > 0 and only for a genuine WPA3/SAE WLAN, never for the
-				-- mixed WPA2/WPA3 option), but OpenWrt has no wifi-iface UCI
-				-- option for either, so ucihelper stopped writing them and
-				-- a parsed field with no consumer would be the same defect
-				-- one level up. PROTOCOL-VALIDATION.md keeps what is known.
 					-- aaa.<n>.proxy_arp: "Proxy ARP". CONFIRMED live
 					-- 2026-07-18 by REST-toggling wlanconf.proxy_arp and
 					-- diffing system_cfg -- exactly aaa.<n>.proxy_arp flipped
