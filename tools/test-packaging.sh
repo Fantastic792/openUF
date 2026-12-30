@@ -96,12 +96,12 @@ check "channel: backend reads alpha" has "l == 'alpha'" package/luci-app-openuf/
 # install-update: only openUF's own installed packages, never the whole system.
 FB=$(mktemp -d)
 printf '#!/bin/sh
-case "$1 $2" in "list -I") [ "$3" = openuf ] && echo "openuf-1.0.0-r1 x86_64 {openuf} (GPL-2.0) [installed]" ;; "add --upgrade") echo "$*" > "%s/args" ;; esac
+case "$1 $2" in "list -I") [ "$3" = openuf ] && echo "openuf-1.0.0-r1 x86_64 {openuf} (GPL-2.0) [installed]" ;; esac
 exit 0
-' "$FB" > "$FB/apk"; chmod +x "$FB/apk"
+' > "$FB/apk"; chmod +x "$FB/apk"
 check "install-update: names only installed openUF packages" test "$(PATH="$FB:$PATH" ch install)" = "Installing: openuf"
-sleep 1
-check "install-update: upgrades just those" test "$(cat "$FB/args" 2>/dev/null)" = "add --upgrade openuf"
+check "install-update: the exact, dry-run-first way" has 'openuf-autoupdate.sh" own' openuf/hook/openuf-channel.sh
+check "check-update: waits for a list refresh still running" has "apk --wait 60 update" openuf/hook/openuf-channel.sh
 printf '#!/bin/sh
 exit 0
 ' > "$FB/apk"

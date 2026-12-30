@@ -81,7 +81,19 @@ other() {
 	is med "another install in between keeps its database entry" "$(ver med) $(cat "$T/med/lib/apk/db/installed")" "1.0.0 db-other"
 	mk busy; mkdir "$T/busy/tmp/openuf-rollback"; go busy run 1.0.1; is busy "one at a time" "$(ver busy) $(failed busy)" "1.0.0 "
 }
-look > "$T/o1" & good > "$T/o2" &
+own() { # `openuf install-update`
+	mk own; printf 'luci\nopenuf=1.0.0-r1\n' > "$T/own/etc/apk/world"; go own own
+	is own "installs the exact version, lists refreshed first" "$(ver own) $(grep -v '^list' "$T/own/calls" | tr '\n' ',')" "1.0.1 update,add --simulate openuf=1.0.1-r1,add openuf=1.0.1-r1,"
+	is own "not pinned, an old pin goes too" "$(tr '\n' ' ' < "$T/own/etc/apk/world")" "luci openuf "
+	is own "the log ends with the result" "$(tail -1 "$T/own/tmp/openuf-update.log")" "exit 0"
+	mk ownup; echo "(2/2) Upgrading libubox (1-r1 -> 2-r1)" > "$T/ownup/plan"; go ownup own
+	is ownup "anything else upgraded: nothing is installed, the log says why" "$(ver ownup) $(grep -c '^add openuf' "$T/ownup/calls") $(grep -c 'would change more than openUF: Upgrading libubox' "$T/ownup/tmp/openuf-update.log") $(tail -1 "$T/ownup/tmp/openuf-update.log")" "1.0.0 0 1 exit 1"
+	mk owncur; touch "$T/owncur/current"; go owncur own
+	is owncur "nothing newer installs nothing" "$(grep -c '^add' "$T/owncur/calls") $(tail -1 "$T/owncur/tmp/openuf-update.log")" "0 exit 0"
+	mk ownbusy; mkdir "$T/ownbusy/tmp/openuf-rollback"; go ownbusy own
+	is ownbusy "not while the controller's update runs" "$(ver ownbusy) $(grep -c '^add' "$T/ownbusy/calls" 2>/dev/null)" "1.0.0 "
+}
+own > "$T/o7" & look > "$T/o1" & good > "$T/o2" &
 back broken broken "the new daemon did not run" > "$T/o3" &
 back deaf deaf "the controller did not answer the new daemon" > "$T/o4" &
 back noinst noinstall "the package was not installed" > "$T/o5" &

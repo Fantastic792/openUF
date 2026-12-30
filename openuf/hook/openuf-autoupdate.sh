@@ -8,6 +8,7 @@
 #                   this file and restarts the daemon that called it
 #   run VERSION     dry run, install, watch the new daemon, put the old files
 #                   back when it does not run
+#   own             `openuf install-update`: dry run and install, by hand
 #
 # Only packages of openUF's own, from the feed this router already has. The files
 # go back from a copy made here: the feed keeps one version only, and a broken
@@ -55,6 +56,18 @@ healthy() {
 	done
 }
 
+# 0 when installing $pk changes openUF's own packages only; else the reason.
+# Exact versions: `apk add --upgrade` would take every dependency along.
+dry_run() {
+	plan=$(apk --wait 60 add --simulate $pk 2>&1) || { echo "$plan" >> "$LOG"; why="the dry run failed"; return 1; }
+	echo "$plan" >> "$LOG"
+	bad=$(echo "$plan" | grep -E '^\( *[0-9]+/[0-9]+\) ' | sed 's/^([^)]*) //' \
+		| grep -vE '^Upgrading (openuf|luci-app-openuf|luci-theme-halo) ' \
+		| grep -vE '^Installing ' ; echo "$plan" \
+		| sed -n 's/^([^)]*) \(Installing \(kmod-\|kernel\|base-files\|busybox\|libc\|wpad\|hostapd\).*\)/\1/p')
+	[ -z "$bad" ] || { why="would change more than openUF: $(echo "$bad" | head -1)"; return 1; }
+}
+
 put_back() {
 	files > "$KEEP/new"
 	# Another package change since ours: leave the package database alone.
@@ -98,14 +111,7 @@ run)
 	pk=$(newer | sed 's/ /=/')
 	case "$pk" in "openuf=$want-r"*) ;; *) fail "is not what the feed offers now" ;; esac
 
-	# Exact versions: `apk add --upgrade` would take every dependency along.
-	plan=$(apk --wait 60 add --simulate $pk 2>&1) || { echo "$plan" >> "$LOG"; fail "the dry run failed"; }
-	echo "$plan" >> "$LOG"
-	bad=$(echo "$plan" | grep -E '^\( *[0-9]+/[0-9]+\) ' | sed 's/^([^)]*) //' \
-		| grep -vE '^Upgrading (openuf|luci-app-openuf|luci-theme-halo) ' \
-		| grep -vE '^Installing ' ; echo "$plan" \
-		| sed -n 's/^([^)]*) \(Installing \(kmod-\|kernel\|base-files\|busybox\|libc\|wpad\|hostapd\).*\)/\1/p')
-	[ -z "$bad" ] || fail "would change more than openUF: $(echo "$bad" | head -1)"
+	dry_run || fail "$why"
 
 	files > "$KEEP/old"
 	(cd "$R/" && { sed 's#^/##' "$KEEP/old"; ls lib/apk/packages/openuf.* lib/apk/packages/luci-app-openuf.* \
@@ -130,5 +136,25 @@ run)
 	put_back
 	fail "$why"
 	;;
-*) echo "usage: openuf-autoupdate.sh look | start VERSION | run VERSION" >&2; exit 2 ;;
+own)
+	[ -d "$KEEP" ] && { say "the controller's update is running"; exit 1; }
+	: > "$LOG"
+	# Waits for a refresh still running (`openuf channel`); the feed keeps one
+	# version only, so an old list names a file that is gone. Offline: go on.
+	apk --wait 60 update >> "$LOG" 2>&1
+	pk=$(newer | sed 's/ /=/')
+	rc=0
+	if [ -z "$pk" ]; then
+		say "openUF is up to date"
+	elif dry_run; then
+		apk --wait 60 add $pk >> "$LOG" 2>&1; rc=$?
+		# The exact versions asked for would pin the packages.
+		sed -i -E 's/^(openuf|luci-app-openuf|luci-theme-halo)=.*/\1/' "$R/etc/apk/world"
+	else
+		say "openUF was not updated: $why"; rc=1
+	fi
+	echo "exit $rc" >> "$LOG"
+	exit $rc
+	;;
+*) echo "usage: openuf-autoupdate.sh look | start VERSION | run VERSION | own" >&2; exit 2 ;;
 esac

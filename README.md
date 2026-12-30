@@ -275,7 +275,8 @@ with `openuf channel stable`, `openuf channel beta` or `openuf channel alpha`. T
 "update available" under Uptime once a newer openUF is offered; it checks once a day, or now
 with **Check for updates** (`openuf check-update`). **Install update…** on the Overview shows that
 release's notes and asks before installing (`openuf install-update`: openUF's own packages
-only, in the background, logged to `/tmp/openuf-update.log`). Going back to a quieter channel keeps the
+only, in the background, logged to `/tmp/openuf-update.log`; it does a dry run first and stops when an
+OpenWrt package would be upgraded too). Going back to a quieter channel keeps the
 installed build until a newer one comes out there (apk does not downgrade by itself). To go back
 at once, switch the channel, run `apk update`, then install the build that feed has now by name:
 `apk search openuf` shows it (each feed keeps only its newest build), for example
