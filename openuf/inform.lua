@@ -5159,6 +5159,14 @@ function M.handle_response(json_str, st, cfg)
 						-- An http(s) URL only, as syswrapper set-inform checks:
 						-- anything else would end the inform loop on the next tick.
 						if v ~= "" and v:match("^https?://%S+$") then
+							-- Moved to another name: the address that has just
+							-- answered is the one to try if it does not resolve.
+							local _, new = util.parse_url(v)
+							local ip = v ~= st.inform_url and M.inform_ip(st.inform_url)
+							if ip and new and not new:find(":", 1, true) and not new:match("^[%d.]+$") then
+								M._known_addr = new .. " " .. ip
+								st.inform_addr = M._known_addr
+							end
 							st.inform_url = v
 						elseif v ~= "" then
 							io.stderr:write(("inform: mgmt_cfg inform_url %q is not an http(s) URL -- kept %s\n")
@@ -6100,9 +6108,14 @@ function M.http_post(url, body)
 
 	local socket = require("socket")
 	local tcp = socket.tcp()
-	tcp:settimeout(10)
-	local ok, err = tcp:connect(host, port)
+	local bh = M._backhaul
+	tcp:settimeout(bh and bh.switch_due_in and bh.switch_due_in() or 10)
+	-- A name goes through inform_ip: one cached lookup, and an address to fall
+	-- back on. Looked up afresh once that address does not answer.
+	local literal = host:find(":", 1, true) or host:match("^%d+%.%d+%.%d+%.%d+$")
+	local ok, err = tcp:connect(literal and host or M.inform_ip(url) or host, port)
 	if not ok then
+		M._inform_ip_cache[host] = nil
 		tcp:close()
 		return nil, "connect failed: " .. tostring(err)
 	end
@@ -6373,6 +6386,7 @@ function M._reload_if_changed(st, cfg, last_mtime)
 	for k in pairs(st) do st[k] = nil end
 	for k, v in pairs(fresh) do st[k] = v end
 	st.mac, st.ip, st.hostname = mac, ip, hostname
+	M._known_addr = st.inform_addr
 	M._sync_bootstrap_account(st.adopted, cfg and cfg.config and cfg.config.bootstrap_adopt_user)
 	M._firewall.reconcile(st.blocked_stas)
 	M._deny_pending = true
@@ -6566,9 +6580,30 @@ function M.inform_ip(url, now)
 		end
 	end)
 	ip = ok and ip or nil
+	if ip then
+		M._known_addr = host .. " " .. ip
+	elseif M._known_addr then
+		local known, addr = M._known_addr:match("^(%S+) (%S+)$")
+		if known == host then ip = addr end
+	end
 	M._inform_ip_cache[host] = {ip = ip,
 		until_ = now + (ip and M.INFORM_IP_TTL or M.INFORM_IP_FAIL_TTL)}
 	return ip
+end
+
+-- st.inform_addr, "<name> <address>": where the controller last answered
+-- under that name, for when the name does not resolve here (an "Override
+-- inform host" only the rest of the site can look up; found by
+-- antoniocosta/unifi-openwrt d89b0d6). Kept over a restart. Called on an
+-- answered inform; true when st changed.
+M._known_addr = nil
+function M._note_addr(st)
+	local _, host = util.parse_url(st.inform_url)
+	if M._known_addr == nil then M._known_addr = st.inform_addr end
+	if not (host and M._known_addr) or M._known_addr == st.inform_addr
+			or M._known_addr:match("^%S+") ~= host then return false end
+	st.inform_addr = M._known_addr
+	return true
 end
 
 -- An adopted device whose informs are answered 400 is, in every case seen so

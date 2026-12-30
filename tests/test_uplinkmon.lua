@@ -35,7 +35,40 @@ local function with_links(links, fn)
 	if not ok then error(err, 0) end
 end
 
+-- One heartbeat every PROBE_S, unless a test sets the clock itself.
+local clock = 0
+local function step() clock = clock + uplinkmon.PROBE_S return clock end
+uplinkmon._time = step
+inform._uplinkmon._time = step
+
 return {
+	{
+		-- A dead uplink during a switch to the mesh runs heartbeats every few
+		-- seconds: the SSIDs must not go off the air before the mesh is up.
+		name = "uplinkmon: failed verdicts closer than MIN_GAP count once",
+		fn = function()
+			local now = 1000
+			uplinkmon._time = function() return now end
+			local ok, err = pcall(function()
+				uplinkmon.decide(false)
+				for _ = 1, 20 do
+					assert_false(uplinkmon.decide(true, false, false), "at " .. now - 1000 .. " s")
+					now = now + 2
+				end
+				now = 1000 + uplinkmon.MIN_GAP * uplinkmon.FAIL_TICKS
+				assert_true(uplinkmon.decide(true, false, false), "still dead: off the air")
+				uplinkmon.decide(true, true, true)
+				now = 5
+				uplinkmon.decide(true, false, false)
+				now = 3
+				uplinkmon.decide(true, false, false)
+				assert_eq(uplinkmon._fails, 2, "a clock stepped back does not stop the count")
+			end)
+			uplinkmon.decide(false)
+			uplinkmon._time = step
+			if not ok then error(err, 0) end
+		end
+	},
 	{
 		name = "uplinkmon: parse() reads the switch and a custom host from the connectivity block",
 		fn = function()
@@ -89,9 +122,9 @@ return {
 			local e = uplinkmon.reachable()
 			uplinkmon._exec, uplinkmon._popen = orig_exec, orig_popen
 			assert_true(a, "gateway answered")
-			assert_eq(cmds[1], "ping -c 2 -w 2 192.0.2.1 >/dev/null 2>&1", "the default gateway")
+			assert_eq(cmds[1], "ping -c 2 -W 1 -w 2 192.0.2.1 >/dev/null 2>&1", "the default gateway")
 			assert_true(b, "named host answered")
-			assert_eq(cmds[2], "ping -c 2 -w 2 198.51.100.7 >/dev/null 2>&1", "the named host")
+			assert_eq(cmds[2], "ping -c 2 -W 1 -w 2 198.51.100.7 >/dev/null 2>&1", "the named host")
 			assert_nil(c, "an unsafe name is never run")
 			assert_eq(#cmds, 2, "nothing else ran")
 			assert_nil(d, "no default route: unknown, not down")

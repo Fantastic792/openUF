@@ -400,6 +400,13 @@ function M.wait_cap(st)
 	return nil
 end
 
+-- Seconds until a pulled cable makes the station come up, or nil when none is
+-- pulled: a post the controller cannot get must not wait past that.
+function M.switch_due_in()
+	if not (M._down_since and M._watch and M._watch.carrier == false) then return nil end
+	return math.max(1, M.DOWN_SECS - (M._time() - M._down_since))
+end
+
 function M.watching()
 	return M._watch ~= nil
 end

@@ -168,6 +168,11 @@ local function cmd_set_adopt(url, key, mac)
 		return false
 	end
 	s.inform_url = url
+	-- The controller is at the other end of this SSH session: where to reach it
+	-- when the name it gave does not resolve here (inform._note_addr).
+	local name = url:match("^https?://([%w.-]*%a[%w.-]*)")
+	local peer = (os.getenv("SSH_CLIENT") or ""):match("^(%d+%.%d+%.%d+%.%d+) ")
+	if name and peer then s.inform_addr = name .. " " .. peer end
 	s.authkey    = key:lower()
 	s.adopted    = true
 	if not saved(st.save, s) then return false end

@@ -80,6 +80,7 @@ local TYPED = {
 	-- plugins.fingerprint() of the plugins the last push was built with.
 	plugins_fp                = "string",
 	inform_url                = "string",
+	inform_addr               = "string",
 	-- The configured controller address (UCI openuf.main.inform_url or
 	-- conf.lua) as last seen at startup; see apply_conf_url.
 	conf_inform_url           = "string",

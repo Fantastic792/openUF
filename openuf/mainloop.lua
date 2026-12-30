@@ -1361,6 +1361,7 @@ function M._tick(st, cfg, ufhw, ctx)
 	-- after a drop would double from the stale, longer value.
 	ctx.interval = M._controller_interval or ctx.base_interval
 	pcall(M._write_status, st, {last_ok = M._time(), last_type = rtype})
+	if M._note_addr(st) then pcall(M._state.save, st) end
 	-- After the answer and outside the cycle's ucihelper pass, like a push.
 	local ok_rp, err_rp = pcall(M._push_replay_tick, st, cfg, M._time())
 	if not ok_rp then io.stderr:write("inform: push replay: " .. tostring(err_rp) .. "\n") end
@@ -1451,6 +1452,7 @@ function M.run(cfg, ufhw)
 	-- Each feature's kernel state a reboot lost, in the boot order
 	-- (M._FEATURES): blocklist, blocker rules, locate teardown, LED, airtime,
 	-- switch counters and MAC taps, l2guard, mesh VLAN ports, guest portal.
+	M._note_addr(st)
 	M._run_features("boot", st, cfg)
 	M._run_apply_again(st, cfg)
 

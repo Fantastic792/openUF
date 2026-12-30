@@ -11028,6 +11028,76 @@ return {
 		end
 	},
 	{
+		-- "Override inform host" set to a name the AP cannot look up cut the AP
+		-- off for good (antoniocosta/unifi-openwrt d89b0d6).
+		name = "inform: a controller name that does not resolve is reached at its last known address",
+		fn = function()
+			local real, r_sock, dns, seen = package.loaded.socket, inform._socket, {}, {}
+			local lib = {dns = {toip = function(h) seen.asked = (seen.asked or 0) + 1 return dns[h] end},
+				tcp = function() return {settimeout = function() end, close = function() end,
+					connect = function(_, h) seen.host = h if seen.down then return nil, "timeout" end return 1 end,
+					send = function(_, r) seen.req = r return #r end,
+					receive = function() return nil, "closed", "HTTP/1.0 200 OK\r\n\r\nbody" end} end}
+			package.loaded.socket = lib
+			inform._socket = function() return lib end
+			inform._inform_ip_cache, inform._known_addr = {}, nil
+			local ok, err = pcall(function()
+				local st = sample_state({inform_url = "http://192.0.2.4:8080/inform"})
+				inform.handle_response('{"_type":"setparam","mgmt_cfg":"inform_url=http://ctl.example:8080/inform\\n"}', st, nil)
+				assert_eq(st.inform_url, "http://ctl.example:8080/inform", "moved to the name")
+				assert_eq(st.inform_addr, "ctl.example 192.0.2.4", "with the address that just answered")
+				assert_eq(inform.http_post(st.inform_url, "x"), "body", "the post goes out")
+				assert_eq(seen.host, "192.0.2.4", "to that address")
+				assert_contains(seen.req, "Host: ctl.example:8080\r\n", "under the name")
+				assert_eq(inform.inform_ip(st.inform_url), "192.0.2.4", "and it is reported")
+				-- a restart: from state.json
+				inform._inform_ip_cache, inform._known_addr = {}, nil
+				inform._note_addr(st)
+				assert_eq(inform.inform_ip(st.inform_url), "192.0.2.4", "kept over a restart")
+				-- a lookup that works wins, and is remembered
+				inform._inform_ip_cache = {}
+				dns["ctl.example"] = "192.0.2.9"
+				assert_eq(inform.inform_ip(st.inform_url), "192.0.2.9", "DNS first")
+				assert_true(inform._note_addr(st), "changed: to be saved")
+				assert_eq(st.inform_addr, "ctl.example 192.0.2.9", "the new one")
+				assert_false(inform._note_addr(st), "unchanged: no write")
+				-- an address that stops answering is looked up again at once
+				seen.asked, seen.down = 0, true
+				inform.http_post(st.inform_url, "x")
+				inform.http_post(st.inform_url, "x")
+				assert_eq(seen.asked, 1, "after a failed connect")
+				assert_nil(inform.inform_ip("http://other.example:8080/inform"), "never for another name")
+			end)
+			package.loaded.socket, inform._socket = real, r_sock
+			inform._inform_ip_cache, inform._known_addr = {}, nil
+			if not ok then error(err, 0) end
+		end
+	},
+	{
+		name = "inform: a post does not outlast the switch to the mesh when the cable is gone",
+		fn = function()
+			local real, bh, limit = package.loaded.socket, inform._backhaul, nil
+			package.loaded.socket = {tcp = function() return {settimeout = function(_, s) limit = s end,
+				close = function() end, connect = function() return nil, "timeout" end} end}
+			local o = {bh._down_since, bh._watch, bh._time}
+			local ok, err = pcall(function()
+				bh._time = function() return 103 end
+				bh._down_since, bh._watch = nil, {port = "wan", carrier = true}
+				inform.http_post("http://192.0.2.4:8080/inform", "x")
+				assert_eq(limit, 10, "the cable is there")
+				bh._down_since, bh._watch = 100, {port = "wan", carrier = false}
+				inform.http_post("http://192.0.2.4:8080/inform", "x")
+				assert_eq(limit, bh.DOWN_SECS - 3, "gone for 3 s: what is left until the switch")
+				bh._watch = {port = "wan", carrier = true}
+				inform.http_post("http://192.0.2.4:8080/inform", "x")
+				assert_eq(limit, 10, "the cable coming back: the controller may well answer")
+			end)
+			package.loaded.socket = real
+			bh._down_since, bh._watch, bh._time = o[1], o[2], o[3]
+			if not ok then error(err, 0) end
+		end
+	},
+	{
 		name = "inform: http_post reaches an IPv6 controller, with brackets in the Host line only",
 		fn = function()
 			local seen, real = {}, package.loaded.socket
