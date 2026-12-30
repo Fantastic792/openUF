@@ -667,6 +667,26 @@ return {
 		end
 	},
 	{
+		name = "modelmap: cudy-ap3000outdoor-v1 names the board's one socket, eth0",
+		fn = function()
+			-- Danixu's profile (issue 2), run on three units. No profile meant
+			-- the generic one, whose eth1 this board does not have.
+			local dev = dofile(MODELMAP_DIR .. "/cudy-ap3000outdoor-v1.lua")
+			assert_eq(#dev.openwrt_boards, 1, "exactly one compatible string")
+			assert_eq(dev.openwrt_boards[1], "cudy,ap3000outdoor-v1", "the DTS compatible")
+			assert_eq(dev.conf.net.lan_cpueth, "eth0", "the netdev it was adopted and run with")
+			assert_nil(dev.conf.net.wan_cpueth, "no WAN socket on the board")
+			assert_eq(#dev.conf.net.ports, 1, "one socket")
+			assert_eq(dev.conf.net.ports[1].ifname, "eth0", "and it is eth0")
+			assert_nil(dev.conf.vlan, "no switch")
+			assert_eq(dev.conf.led, "green:status", "the DTS's running LED")
+			assert_nil(dev.conf.radio, "no radio policy over the controller's")
+			assert_eq(dev.openuf.uap.ufmodel, "u6iw", "the identity it was adopted with")
+			assert_eq(dev.openuf.uap.hwassign[1], "radio0", "2.4 GHz first")
+			assert_eq(dev.openuf.uap.hwassign[2], "radio1", "then 5 GHz")
+		end
+	},
+	{
 		name = "modelmap: openwrt-one pins the switchless two-socket board and its U6 Mesh Pro identity",
 		fn = function()
 			-- Board-specific regression guard, from the OpenWrt tree rather

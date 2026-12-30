@@ -32,7 +32,7 @@
 
 ---
 
-**Status: beta.** openUF runs every day on two routers here and passes 1,726 unit tests and
+**Status: beta.** openUF runs every day on two routers here and passes 1,729 unit tests and
 an automated two-AP lab suite. It is still young: read [Known issues](#known-issues) before
 you put it in front of people who depend on the WiFi. Not affiliated with Ubiquiti.
 
@@ -143,7 +143,7 @@ New in the 1.0.10 alpha builds and **not in the stable release**. They work in o
 verified on a router yet, and they may break things. To try them, switch an AP you can reach by cable to
 the alpha channel ([how](#install)): the newest alpha holds everything below. Please
 [tell us](https://github.com/Fantastic792/openUF/issues/new) what happened. Who found or wrote what is in the
-[release notes](docs/release-notes/1.0.10_alpha7.md).
+[release notes](docs/release-notes/1.0.10_alpha8.md).
 
 **Management and updates**
 - 🧪 Experimental (Alpha): the controller's **Update** button updates openUF itself, on every AP from one
@@ -176,6 +176,8 @@ the alpha channel ([how](#install)): the newest alpha holds everything below. Pl
   the country or the blocked channels change *(alpha 7)*
 - 🧪 Experimental (Alpha): the controller shows the IP address and VLAN of every WiFi client, also on a
   WiFi with its own VLAN *(alpha 7)*
+- 🧪 Experimental (Alpha): fast roaming with genuine UniFi APs starts when the WiFi networks are on several
+  VLANs *(alpha 8)*
 - ⚪ Experimental (Alpha): WPA-Enterprise clients no longer log in again every hour *(alpha 7)*
 - ⚪ Experimental (Alpha): the signal strength of neighbour networks goes to the controller in UniFi's own unit
   *(alpha 7)*
@@ -507,7 +509,14 @@ Proven in the VM lab only (the LED ones by unit tests); not verified on a router
 - A radio whose automatic channel choice failed got the first channel, not the least busy one.
 - The status LED did not repair itself, lost its port rule, and stayed "adopted" after a stop.
 
-**New in 1.0.10 alpha 7** ([release notes](docs/release-notes/1.0.10_alpha7.md)). Proven in the VM lab
+**New in 1.0.10 alpha 8** ([release notes](docs/release-notes/1.0.10_alpha8.md)):
+
+- Fast roaming with genuine UniFi APs (the rrb-unifi add-on) did not start when the WiFi networks were on
+  several VLANs. Reported by [Danixu](https://github.com/Danixu) ([issue 3](https://github.com/Fantastic792/openUF/issues/3)). Proven in
+  the VM lab, without a UniFi AP; not verified on a router.
+- A profile for the Cudy AP3000 Outdoor v1, sent by [Danixu](https://github.com/Danixu) ([issue 2](https://github.com/Fantastic792/openUF/issues/2)).
+
+**New in 1.0.10 alpha 7** (never released as a build of its own; its changes are in alpha 8) ([release notes](docs/release-notes/1.0.10_alpha7.md)). Proven in the VM lab
 at most; not verified on a router:
 
 - **Security:** a WiFi set to WPA1 came up with no password, and one set to WPA1 / WPA2 as WPA3 only.
@@ -704,6 +713,7 @@ Any dual-band OpenWrt device with **16 MB of flash or more** and about 5 MB free
 | JioRouter AX6000 JIDU6J11 family (Qualcomm, JIDU6J11, 6111, 6411, 6611, 6711, 6811, 6911) | `jiorouter-ax6000-jidu6j11` | Not tested here; ported from yesrab/openUF, whose author checked the layout on a JIDU6J11 snapshot. Controller provisioning unverified |
 | Linksys WRT3200ACM | `linksys-wrt3200acm` | Not tested here; ported from yesrab/openUF, from the OpenWrt sources, never run on the board |
 | OpenWrt One | `openwrt-one` | Not tested here; ported from yesrab/openUF, from the OpenWrt sources, never run on the board. Presents as a U6 Mesh Pro, not adopted by any controller yet |
+| Cudy AP3000 Outdoor v1 | `cudy-ap3000outdoor-v1` | Not here; sent by [Danixu](https://github.com/Danixu), who runs three of them. Its port entry and LED are changed from that profile and not run yet |
 | TP-Link WR1043ND v2 | `tl-wr1043ndv2` | Single band; profile only |
 
 Anything else runs on a generic dual-band or single-band profile, or on one the installer

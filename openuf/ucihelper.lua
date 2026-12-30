@@ -1520,6 +1520,40 @@ function M.remove_legacy_ft_veth(cursor)
 	return removed
 end
 
+-- Tell d-malinowski's rrb-unifi which LAN bridge to use, where it cannot know.
+--
+-- Its translator takes the interface from the bridges of the fast-roaming
+-- WLANs and refuses to start when there is more than one ("BSSes are on
+-- different LAN interfaces"). openUF is what makes more than one: each VLAN's
+-- SSIDs get their own bridge. The untagged LAN is the one that worked for
+-- Danixu, with WLANs on three VLANs beside a UniFi gateway (Fantastic792/openUF
+-- issue 3; which of the WLANs roamed is not known). One bridge is left to its own detection, and
+-- a value somebody set is never touched. True when it was written.
+function M.ensure_rrb_lan_iface(cfg)
+	local cursor = get_uci().cursor()
+	local unset = false
+	cursor:foreach("rrb-unifi", "rrb", function(s)
+		if s[".name"] == "main" and (s.lan_iface or "") == "" then unset = true end
+	end)
+	if not unset then return false end
+	local seen, count = {}, 0
+	cursor:foreach("wireless", "wifi-iface", function(s)
+		local net = type(s.network) == "table" and s.network[1] or s.network
+		if s.ieee80211r == "1" and s.disabled ~= "1" and net and not seen[net] then
+			seen[net], count = true, count + 1
+		end
+	end)
+	if count < 2 then return false end
+	local lan = cursor:get("network", cfg and cfg.net and cfg.net.lan_name or "lan", "device")
+	if type(lan) ~= "string" then return false end
+	cursor:set("rrb-unifi", "main", "lan_iface", lan)
+	cursor:commit("rrb-unifi")
+	io.stderr:write("openuf: fast roaming WLANs on several VLANs: rrb-unifi.main.lan_iface set to "
+		.. lan .. "\n")
+	M._run_cmd("/etc/init.d/rrb-unifi enabled 2>/dev/null && /etc/init.d/rrb-unifi restart 2>/dev/null")
+	return true
+end
+
 -- The bridge a netdev is enslaved to, or nil when it carries its own address.
 local function master_of(ifname)
 	return util.master_of(ifname, M._read_file)
@@ -3333,6 +3367,7 @@ function M.apply_config(resp, cfg, opts)
 		M._run_cmd("/etc/init.d/network reload 2>/dev/null")
 		M._network_dirty = false
 	end
+	M.ensure_rrb_lan_iface(cfg)
 	-- netifd may hand the interfaces new netdev names on the way back up, and
 	-- the wireless config this reload just wrote is the very thing the radio
 	-- rows were read from, so the lookups below must not reuse anything read

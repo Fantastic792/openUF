@@ -38,8 +38,10 @@ jobs:
       - name: Install Lua 5.1
         run: |
           sudo apt-get update
-          sudo apt-get install -y lua5.1 lua-bitop luarocks liblua5.1-dev
-          sudo luarocks --lua-version 5.1 install lua-cjson
+          sudo apt-get install -y lua5.1 lua-bitop luarocks openssl liblua5.1-dev libssl-dev
+          sudo luarocks --lua-version 5.1 install lua-cjson LUA_INCDIR=/usr/include/lua5.1
+          # The suite cannot pass without it (crypto.lua): every profile was refused.
+          sudo luarocks --lua-version 5.1 install openssl LUA_INCDIR=/usr/include/lua5.1
       - name: Check the profile
         id: verdict
         env:

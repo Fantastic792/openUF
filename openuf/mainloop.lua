@@ -1449,6 +1449,10 @@ function M.run(cfg, ufhw)
 	M._sync_bootstrap_account(st.adopted, cfg and cfg.config and cfg.config.bootstrap_adopt_user)
 	M._reconcile_plugins(st, cfg)
 	M._migrate_legacy_rrb(st, cfg)
+	-- For an AP updated from an openUF that did not do this in its pushes.
+	if M._ucihelper and M._ucihelper.ensure_rrb_lan_iface then
+		pcall(M._ucihelper.ensure_rrb_lan_iface, cfg)
+	end
 	-- Each feature's kernel state a reboot lost, in the boot order
 	-- (M._FEATURES): blocklist, blocker rules, locate teardown, LED, airtime,
 	-- switch counters and MAC taps, l2guard, mesh VLAN ports, guest portal.

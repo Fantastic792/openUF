@@ -16,7 +16,9 @@ Landmines moved from CLAUDE.md; they load when a matching file is touched.
   it at the pinned release (`RRB_UNIFI_TAG=v1.5.1`, `RRB_UNIFI_PLUGIN_SHA256`), through the plugin
   hook (`plugins.lua`, api 1, `docs/PLUGINS.md`). The plugin rewrites every FT WLAN in
   `vap_options` (UniFi's mobility domain, `ft_psk_generate_local 0`, nasid, `ft_iface=vft0`
-  while its veth exists). Nothing in ucihelper knows about it. Removed with the vendored
+  while its veth exists). Nothing in ucihelper knows about it, except
+  `ensure_rrb_lan_iface`: it fills an empty `rrb-unifi.main.lan_iface` when the FT WLANs are on
+  more than one network (our VLAN bridges are what the translator trips over). Removed with the vendored
   translator: `ftinterop.lua`, `openuf/rrb/`, the `openuf-rrb` service, `unifi_ft_interop`,
   `state.rrb_peers`, the veth code. Our fixes to it (BSSID from sysfs first, restart only when
   its inputs changed, quiet-moment re-push) no longer exist here: they are the external

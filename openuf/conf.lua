@@ -23,6 +23,7 @@
 	  jiorouter-ax6000-jidu6j11.lua      JioRouter AX6000 6J11 family (Qualcomm, 2-band; ⚠️ unverified)
 	  dynalink-dl-wrx36.lua              Dynalink DL-WRX36      (DSA, 2-band, 5 sockets; ⚠️ unverified)
 	  xiaomi-ax3000t.lua                 Xiaomi Mi Router AX3000T (DSA, 2-band)
+	  cudy-ap3000outdoor-v1.lua          Cudy AP3000 Outdoor v1 (no switch, 2-band, 1 socket eth0; ⚠️ unverified here)
 	  linksys-wrt3200acm.lua             Linksys WRT3200ACM     (DSA, 2-band + an unused third radio, 5 sockets; ⚠️ unverified)
 	  openwrt-one.lua                    OpenWrt One            (no switch, 2-band, 2 sockets eth0/eth1; ⚠️ unverified)
 	  bt-homehub-v5a.lua                 BT Home Hub 5 Type A   (DSA, 2-band, 5 sockets)

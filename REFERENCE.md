@@ -194,6 +194,11 @@ USB extroot or a custom build with the crypto baked into squashfs.  Known-workin
   follows `eth0` once the AP conversion has added it, and a port VLAN on Port 1 would change the
   identity; the header has the three commands. ⚠️ The identity is not validated either; `u6iw`
   is the fallback. NAND flash, so space is a non-issue
+- **Cudy AP3000 Outdoor v1** (dual-band 802.11ax, MT7981 / mediatek-filogic, one socket and no switch)
+  — use `modelmap/cudy-ap3000outdoor-v1.lua`. Presents as a U6 In-Wall. Sent by Danixu (issue 2),
+  who runs three of them on OpenWrt 25.12.7 with three VLANs. ⚠️ Not run by this project. ⚠️ Two things
+  differ from the profile Danixu runs and have not been on the board: its one socket `eth0` is listed as
+  Port 1, and the LED is `green:status` (the DTS's running light) instead of `red:power`
 - **Xiaomi Mi Router AX3000T** (dual-band 802.11ax, 2x2, MT7981 / mediatek-filogic) — use
   `modelmap/xiaomi-ax3000t.lua`. Profile adopted from upstream (jonasevcik/openUF), where
   it is verified on the hardware: HE on both bands, 160 MHz on 5 GHz, DSA. Its four sockets

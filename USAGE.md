@@ -553,6 +553,9 @@ dev = dofile("modelmap/linksys-wrt3200acm.lua")
 -- eth1; presents as a U6 Mesh Pro; pin br-lan's MAC before adopting, see the file's header):
 dev = dofile("modelmap/openwrt-one.lua")
 
+-- For Cudy AP3000 Outdoor v1 (MT7981 / filogic — one socket, eth0, no switch):
+dev = dofile("modelmap/cudy-ap3000outdoor-v1.lua")
+
 -- For Xiaomi Mi Router AX3000T (MT7981 / filogic — DSA; adopted from upstream):
 dev = dofile("modelmap/xiaomi-ax3000t.lua")
 
@@ -1590,6 +1593,19 @@ FT-PSK is verified against a UniFi AP so far, and only by the plugin's author (a
 paired fast roams); this lab has no genuine UniFi AP. FT-SAE should take the same path but is
 untested. hostapd's key-exchange socket then lives on the veth, and `rrbguard.lua`'s
 stale-socket check covers it the same way.
+
+**WiFi networks on several VLANs.** The translator works on one LAN interface, which it reads from
+the bridges of the fast-roaming WLANs. openUF gives each VLAN its own bridge (`br-openuf<vlan>`), so
+with more than one it stopped with `BSSes are on different LAN interfaces`. openUF now fills in the
+untagged LAN's bridge (`br-lan`) by itself, at its start and after each push, and restarts the
+translator. It does so only when the WLANs are on more than one network and `lan_iface` is empty. To
+use another interface, set it yourself; openUF never changes a value that is there:
+
+```sh
+uci set rrb-unifi.main.lan_iface='br-lan'
+uci commit rrb-unifi
+/etc/init.d/rrb-unifi restart
+```
 
 **Upgrading from a tree that carried the translator built in** (openUF 0.2.x, 2026-10-25 to
 2026-11-02): the package upgrade removes the `openuf-rrb` service; the WLANs still point

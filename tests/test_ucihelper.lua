@@ -6378,6 +6378,75 @@ Wiphy phy2
 		end
 	},
 	{
+		name = "ucihelper: rrb-unifi gets the LAN bridge when fast-roaming WLANs sit on several bridges",
+		fn = function()
+			local function run(nets, lan_iface, disabled)
+				local got, restarted, changed
+				with_ucihelper(function(db, cmds, commits)
+					local c = ucihelper._uci.cursor()
+					c:set("network", "lan", "interface")
+					c:set("network", "lan", "device", "br-lan")
+					if lan_iface ~= false then
+						c:set("rrb-unifi", "main", "rrb")
+						if lan_iface then c:set("rrb-unifi", "main", "lan_iface", lan_iface) end
+					end
+					for i, n in ipairs(nets) do
+						c:set("wireless", "w" .. i, "wifi-iface")
+						c:set("wireless", "w" .. i, "network", n)
+						c:set("wireless", "w" .. i, "ieee80211r", "1")
+					end
+					if disabled then c:set("wireless", disabled, "disabled", "1") end
+					changed = ucihelper.ensure_rrb_lan_iface({net = {lan_name = "lan"}})
+					got = db["rrb-unifi"] and db["rrb-unifi"].main.lan_iface
+					for _, cmd in ipairs(cmds) do
+						if cmd:find("rrb-unifi restart", 1, true) then restarted = true end
+					end
+				end)
+				return got, changed, restarted
+			end
+			-- Fantastic792/openUF issue 3: "BSSes are on different LAN interfaces".
+			local got, changed, restarted = run({"lan", {"openuf_vlan20"}})
+			assert_eq(got, "br-lan", "the LAN bridge fills the gap")
+			assert_true(changed, "says so")
+			assert_true(restarted, "the translator reads it at its start only")
+
+			got, changed, restarted = run({"lan", "openuf_vlan20"}, "br-home")
+			assert_eq(got, "br-home", "the user's own value stays")
+			assert_false(changed, "nothing changed")
+			assert_nil(restarted, "and no restart")
+
+			assert_nil((run({"openuf_vlan20", "openuf_vlan20"})), "one bridge: its own detection works")
+			assert_nil((run({"lan", "openuf_vlan20"}, nil, "w2")), "a WLAN that is off does not count")
+			got, changed = run({"lan", "openuf_vlan20"}, false)
+			assert_nil(got, "no rrb-unifi, no config file made")
+			assert_false(changed, "and nothing changed")
+		end
+	},
+	{
+		name = "ucihelper: a push fills rrb-unifi's LAN bridge after the WLANs are written",
+		fn = function()
+			with_ucihelper(function(db, cmds)
+				local c = ucihelper._uci.cursor()
+				c:set("network", "lan", "interface")
+				c:set("network", "lan", "device", "br-lan")
+				c:set("rrb-unifi", "main", "rrb")
+				ucihelper.apply_config({radio_table = {}, vap_table = {
+					{ssid = "a", radio = "radio0", security = "wpa2",
+					 x_passphrase = "hunter22", fast_roaming_enabled = true},
+					{ssid = "b", radio = "radio0", security = "wpa2", vlan = 20, vlan_enabled = true,
+					 x_passphrase = "hunter22", fast_roaming_enabled = true},
+				}}, {net = {lan_name = "lan", lan_cpueth = "eth0"}, config = {}})
+				assert_eq(db["rrb-unifi"].main.lan_iface, "br-lan", "set by the push")
+				local wifi_at, rrb_at
+				for i, cmd in ipairs(cmds) do
+					if cmd == "wifi reload" then wifi_at = i end
+					if cmd:find("rrb-unifi restart", 1, true) then rrb_at = i end
+				end
+				assert_true(wifi_at and rrb_at and rrb_at > wifi_at, "restarted after the WiFi reload")
+			end)
+		end
+	},
+	{
 		name = "ucihelper: a push that raises mid-loop commits no wireless change, so the old WLANs stay",
 		fn = function()
 			with_ucihelper(function(db, _, commits)

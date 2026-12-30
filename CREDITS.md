@@ -33,6 +33,7 @@ assistant (Claude, by Anthropic), and reviewed, tested and committed by the main
 | Who | What |
 |---|---|
 | [KD Puvvadi](https://github.com/kdpuvvadi) | The U6 In-Wall drawing on the device page: four SVGs (light and dark, LED on and off), made into one drawing whose LED follows the router's real status LED (`017eb1a`). Pull request #1 (merged as `299c875`): openUF's version in the Halo theme's footer (`75f5c4c`) and LuCI tables that stay inside their box (`5c47414`). |
+| [Danixu](https://github.com/Danixu) | The Cudy AP3000 Outdoor v1 profile ([issue 2](https://github.com/Fantastic792/openUF/issues/2)), which also showed that the board profile bot refused every profile. Found why fast roaming with UniFi APs did not start with WiFi networks on several VLANs, with the logs and the setting that fixes it ([issue 3](https://github.com/Fantastic792/openUF/issues/3)). |
 
 ## Forks whose fixes were ported (2026-12-27)
 
