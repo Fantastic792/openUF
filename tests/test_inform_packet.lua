@@ -5059,6 +5059,55 @@ return {
 		end
 	},
 	{
+		name = "inform packet: _block_resync keeps watching while a WLAN has a MAC filter",
+		fn = function()
+			-- A filter changed live is not what netifd holds, so a radio it
+			-- restarts comes back with the old list.
+			local n, now, got = 0, 1000, nil
+			local real_time = inform._time
+			inform._time = function() return now end
+			inform._firewall = {reconcile = function() end, deauth = function() end,
+				hostapd_sockets = function() return "s" end,
+				deny_sync = function(_, _, lists) n = n + 1; got = lists; return false end}
+			local lists, watch = {["phy0-ap0"] = {policy = "deny", macs = {}}}, true
+			inform._ucihelper = bss_mock()
+			inform._ucihelper.acl_lists = function() return lists, false, watch end
+			inform._deny_at, inform._deny_socks, inform._deny_settle = nil, nil, nil
+			local st = sample_state({blocked_stas = {}})
+			inform._deny_pending = true
+			assert_true(inform._block_resync(st), "startup")
+			assert_eq(got, lists, "the filters are handed on")
+			assert_false(inform._block_resync(st), "settled")
+			now = now + inform.DENY_INTERVAL
+			watch = false
+			assert_true(inform._block_resync(st), "a minute later: again, nothing is blocked")
+			now = now + inform.DENY_INTERVAL
+			assert_false(inform._block_resync(st), "no filter any more: never")
+			inform._time = real_time
+			inform._firewall = { reconcile = function() end, deauth = function() end }
+			inform._ucihelper = nil
+		end
+	},
+	{
+		name = "inform packet: _live_acl is done only when hostapd reads back clean",
+		fn = function()
+			local n, answers
+			inform._firewall = {reconcile = function() end, deauth = function() end,
+				hostapd_sockets = function() return "s" end,
+				deny_sync = function() n = n + 1; return answers[n] end}
+			inform._ucihelper = bss_mock()
+			local st = sample_state({blocked_stas = {}})
+			n, answers = 0, {true, false}
+			assert_true(inform._live_acl(st), "changed, then read back")
+			n, answers = 0, {true, true}
+			assert_false(inform._live_acl(st), "still not right: the caller reloads")
+			assert_true(inform._deny_pending, "and it is looked at again")
+			inform._deny_pending = false
+			inform._firewall = { reconcile = function() end, deauth = function() end }
+			inform._ucihelper = nil
+		end
+	},
+	{
 		name = "inform packet: a WiFi push and a Forget open the deny-sync settle window",
 		fn = function()
 			local real_time = inform._time

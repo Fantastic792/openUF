@@ -143,7 +143,7 @@ New in the 1.0.10 alpha builds and **not in the stable release**. They work in o
 verified on a router yet, and they may break things. To try them, switch an AP you can reach by cable to
 the alpha channel ([how](#install)): the newest alpha holds everything below. Please
 [tell us](https://github.com/Fantastic792/openUF/issues/new) what happened. Who found or wrote what is in the
-[release notes](docs/release-notes/1.0.10_alpha6.md).
+[release notes](docs/release-notes/1.0.10_alpha7.md).
 
 **Management and updates**
 - 🧪 Experimental (Alpha): the controller's **Update** button updates openUF itself, on every AP from one
@@ -154,6 +154,8 @@ the alpha channel ([how](#install)): the newest alpha holds everything below. Pl
 - ⚪ Experimental (Alpha): WiFi settings that could not be saved are tried again; damaged or wrongly
   encrypted controller replies are refused *(alpha 1)*
 - 🧪 Experimental (Alpha): adoption and WPA2/WPA3 networks on OpenWrt 24.10 *(alpha 1)*
+- 🧪 Experimental (Alpha): a controller reached over IPv6 only, or by a name the AP cannot look up *(alpha 7)*
+- 🧪 Experimental (Alpha): a plugin change is applied when openUF restarts *(alpha 7)*
 
 **LAN ports**
 - 🧪 Experimental (Alpha): turn a LAN port off and on from the controller *(alpha 3)*
@@ -171,10 +173,14 @@ the alpha channel ([how](#install)): the newest alpha holds everything below. Pl
 - 🧪 Experimental (Alpha): WiFi schedules work after a reboot while the controller is away *(alpha 5)*
 - 🧪 Experimental (Alpha): a radio on Auto that had to take a stand-in channel tries Auto again when the width,
   the country or the blocked channels change *(alpha 7)*
+- 🧪 Experimental (Alpha): the controller shows the IP address and VLAN of every WiFi client, also on a
+  WiFi with its own VLAN *(alpha 7)*
+- ⚪ Experimental (Alpha): WPA-Enterprise clients no longer log in again every hour *(alpha 7)*
 - ⚪ Experimental (Alpha): the signal strength of neighbour networks goes to the controller in UniFi's own unit
   *(alpha 7)*
 
 **Mesh**
+- 🧪 Experimental (Alpha): the mesh takes over 11 to 12 s after the cable goes, not 15 to 22 *(alpha 7)*
 - 🧪 Experimental (Alpha): fallback to the mesh when the cable has link but no network behind it *(alpha 4)*
 - 🧪 Experimental (Alpha): a meshed AP moves to the parent with the faster way to the wire; the speed gain
   is not measured *(alpha 5)*
@@ -499,6 +505,15 @@ Proven in the VM lab only (the LED ones by unit tests); not verified on a router
 - A radio whose automatic channel choice failed got the first channel, not the least busy one.
 - The status LED did not repair itself, lost its port rule, and stayed "adopted" after a stop.
 
+**New in 1.0.10 alpha 7** ([release notes](docs/release-notes/1.0.10_alpha7.md)). Proven in the VM lab
+at most; not verified on a router:
+
+- The controller shows each WiFi client's IP address and VLAN.
+- A MAC filter or *Lock to AP* change no longer throws every client off that WiFi.
+- The mesh takes over 11 to 12 s after the cable goes, not 15 to 22.
+- A controller reached over IPv6 only, or by a name the AP cannot look up.
+- WPA-Enterprise clients no longer log in again every hour; a plugin change is applied at the restart.
+
 **New in 1.0.10 alpha 6** ([release notes](docs/release-notes/1.0.10_alpha6.md)). Proven in the VM lab
 only; not verified on a router:
 
@@ -633,12 +648,10 @@ Experimental, needs testing on the device:
 - **Four settings in the lab's change-and-restore table** (disable a device, mesh station
   off, network enable, port security) do not restore cleanly. Some look like
   test-side problems; port security needs real switch ports to check.
-- **"Push everything again" requests may go unanswered.** In three cases openUF asks the
-  controller for its whole configuration by clearing its config version: after an upgrade
-  from a build with the old 802.11r translator, after a plugin change, and when it learns a
-  new roaming neighbour. In the lab the controller accepted the cleared version and sent
-  nothing, so those changes wait for the next change made in the controller; any edit
-  there applies them.
+- **A plugin change waited for the next change in the controller.** openUF asked the controller
+  for its whole configuration, and a connected AP gets no answer to that. Fixed in 1.0.10
+  alpha 7 (lab only so far): openUF applies its own copy of the last configuration. Right after
+  the update there is no copy yet; any edit in the controller makes one.
 - **On a phone, System > Software in the Halo theme moves about 22 pixels sideways.** Seen in
   the lab before and after the table fix above; the cause is not found yet.
 - The file-by-file audit is about a third of the way through the core files. Findings are
@@ -646,10 +659,8 @@ Experimental, needs testing on the device:
 
 **Found in testing on hardware:**
 
-- **A new neighbour reloads WiFi once.** The first time an AP sees a neighbour's radio, it
-  asks the controller for its whole configuration, and that push reloads its WiFi: clients
-  drop once. It stops once the APs have seen each other. openUF also takes another openUF AP
-  for a UniFi AP.
+- **A new neighbour reloaded WiFi once.** The code that did this left openUF with its former
+  802.11r translator, before 1.0.0. Not checked again on a router since.
 - **AP name and hostname.** With *Show Access Point Name in Beacon* on, a device not named in
   the controller beacons its model (such as `U6IW`), where a UniFi AP sends no name. WiFiman
   shows the router's hostname; openUF now sets it from the controller's name, which is not yet
@@ -657,8 +668,13 @@ Experimental, needs testing on the device:
 - **Silent disconnects.** Minimum RSSI and load balance disconnect clients without a log line.
 - **Re-adoption.** After a Forget, a `set-inform` sent while the reset's own one is pending
   is overwritten, and the `ubnt` account is locked only when openUF next restarts.
-- **Mesh switch time.** The station comes up 15 to 16 s after the cable goes, not the 10 s
-  the code waits, when a report to the controller is already in flight.
+- **Mesh switch time.** After the cable goes, the mesh link started 15 to 22 s later instead of
+  10. Fixed in 1.0.10 alpha 7: 11 to 12 s in the lab, not measured on a router yet.
+- **IPv6-only controller.** The controller's wake-up call (STUN) works over IPv4 only. Without
+  it a click in the controller waits for the AP's next report, a few seconds.
+- **ath10k radios and background scans.** The firmware of some of these chips (QCA9882) can
+  crash after a background scan (reported by aidanrigoni). openUF's own background scans are off
+  unless you set `neighbour_scan_interval`; leave them off on such a router.
 - **DFS channels under country India.** Linux's regulatory database gives India no DFS
   region, and the kernel then refuses the radar check on every driver, so channels 52-144
   cannot be used in a site set to India. The JioRouter profiles keep DFS out for this

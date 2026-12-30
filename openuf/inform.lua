@@ -5429,6 +5429,7 @@ function M.handle_response(json_str, st, cfg)
 								roam_assist_active = roam_assist_active,
 								device_name = device_name, model_name = M._model,
 								keep_vlans = port_vlans,
+								live_acl = function() return M._live_acl(st) end,
 								peer_ie = M._sysinfo.peer_ie_hex(st and st.mac),
 								backhaul = backhaul_plan})
 						if not ok_ac then

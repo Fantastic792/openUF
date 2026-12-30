@@ -2459,6 +2459,7 @@ function M.apply_config(resp, cfg, opts)
 	-- rates, VLANs, bcfilter, shaper -- sees what actually goes on the air.
 	local vap_table     = M.usable_vaps(resp.vap_table or {}, cfg, opts)
 	local cpueth = cfg and cfg.net and cfg.net.lan_cpueth
+	local sig_before = opts and opts.live_acl and M._wireless_sig()
 
 	-- "Minimum Data Rate" arrives per WLAN but OpenWrt's rate options are
 	-- per radio, so every VAP sharing a radio has to collapse to one setting.
@@ -3324,13 +3325,19 @@ function M.apply_config(resp, cfg, opts)
 	-- setparam re-carries the whole config, and reloading the network on each
 	-- one would bounce the uplink -- and with it the inform connection --
 	-- every few seconds.
+	local net_changed = M._network_dirty
 	if M._network_dirty then
 		M._run_cmd("/etc/init.d/network reload 2>/dev/null")
 		M._network_dirty = false
 	end
 
-	-- Reload wireless
-	M._run_cmd("wifi reload")
+	-- Reload wireless. Not for a changed MAC filter alone: netifd restarts the
+	-- BSS for it, and "Lock to AP" changes it on every WLAN, so one edit for one
+	-- client threw all of them off (antoniocosta/unifi-openwrt ccb1171). hostapd
+	-- takes it at runtime; netifd keeps the old one until the next real reload.
+	local live = sig_before and not net_changed and sig_before == M._wireless_sig()
+		and select(2, M.acl_lists()) == "live" and opts.live_acl()
+	if not live then M._run_cmd("wifi reload") end
 	-- An earlier openUF's own translator veth (LEGACY_FT_VETH_SECTIONS): the
 	-- WLANs that pointed hostapd at it were just rewritten without it, so it
 	-- can go now, and only now.
@@ -3867,6 +3874,77 @@ function M.ap_ifnames()
 	end
 	return out
 end
+
+-- {policy, macs} of a wifi-iface's MAC filter, UCI's or netifd's copy of it.
+local function acl_of(s)
+	local policy = (s.macfilter == "allow" or s.macfilter == "deny") and s.macfilter or nil
+	local macs = {}
+	if policy then
+		for _, m in ipairs(type(s.maclist) == "table" and s.maclist or {s.maclist}) do
+			m = tostring(m):lower()
+			if m:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") then macs[m] = true end
+		end
+	end
+	return {policy = policy, macs = macs}
+end
+
+-- The MAC filter UCI has for each live BSS of a managed WLAN, for
+-- firewall.deny_sync: {[ifname] = {policy, macs}}. Then "live" when netifd still
+-- holds another filter that hostapd can take at runtime, "reload" when one of
+-- them switches to or from allow (hostapd's macaddr_acl is config), and
+-- whether any WLAN has a filter (or netifd an old one) at all.
+-- A WLAN with a MAC-to-VLAN file is left out: that file is its accept list.
+function M.acl_lists()
+	local lists, how, any = {}, nil, false
+	local status = wireless_status()
+	if type(status) ~= "table" then return lists, how, any end
+	local cursor = get_uci().cursor()
+	local secs = {}
+	cursor:foreach("wireless", "wifi-iface", function(s) secs[s[".name"]] = s end)
+	for _, entry in pairs(status) do
+		local ifaces = type(entry) == "table" and entry.interfaces
+		for _, i in ipairs(type(ifaces) == "table" and ifaces or {}) do
+			local name = type(i.section) == "string" and i.section or ""
+			local s = name:sub(1, #OPENUF_PREFIX) == OPENUF_PREFIX and secs[name]
+			if s and type(i.ifname) == "string" and i.ifname ~= "" then
+				local want, has = acl_of(s), acl_of(type(i.config) == "table" and i.config or {})
+				local raw = s.hostapd_bss_options
+				raw = type(raw) == "table" and table.concat(raw, "\n") or tostring(raw or "")
+				if not (s.macfile or raw:find("accept_mac_file=", 1, true)) then
+					lists[i.ifname] = want
+					local peer = owe_transition_ifname(i)
+					if peer then lists[peer] = want end
+					any = any or want.policy ~= nil or has.policy ~= nil
+					local same = want.policy == has.policy
+					for m in pairs(want.macs) do same = same and has.macs[m] == true end
+					for m in pairs(has.macs) do same = same and want.macs[m] == true end
+					if (want.policy == "allow") ~= (has.policy == "allow") then how = "reload"
+					elseif not same then how = how or "live" end
+				end
+			end
+		end
+	end
+	return lists, how, any
+end
+
+-- /etc/config/wireless as one string, less the MAC filters.
+local function wireless_sig()
+	local cursor, out = get_uci().cursor(), {}
+	for _, stype in ipairs({"wifi-device", "wifi-iface", "wifi-station", "wifi-vlan"}) do
+		cursor:foreach("wireless", stype, function(s)
+			local opts = {}
+			for k, v in pairs(s) do
+				if k:sub(1, 1) ~= "." and k ~= "macfilter" and k ~= "maclist" then
+					opts[#opts + 1] = k .. "=" .. (type(v) == "table" and table.concat(v, "\1") or tostring(v))
+				end
+			end
+			table.sort(opts)
+			out[#out + 1] = stype .. " " .. tostring(s[".name"]) .. "\2" .. table.concat(opts, "\2")
+		end)
+	end
+	return table.concat(out, "\3")
+end
+M._wireless_sig = wireless_sig
 
 -- Resolve a UCI radio name (e.g. "radio0") to its live wireless netdev name
 -- (e.g. "wlan0"), as assigned at runtime by netifd. Needed because sta_table()/

@@ -1792,6 +1792,51 @@ return {
 		end
 	},
 	{
+		-- OpenWrt 25.12 restarts the BSS for a changed maclist, and "Lock to AP"
+		-- changes it on every WLAN: one edit for one client threw all of them off
+		-- (antoniocosta/unifi-openwrt ccb1171).
+		name = "ucihelper: a push that changes only MAC filters goes live, without a wifi reload",
+		fn = function()
+			with_ucihelper(function(_, cmds)
+				seed_radios({"radio0"})
+				local A, B = "00:00:5e:00:53:01", "00:00:5e:00:53:02"
+				local loaded = '"macfilter":"deny","maclist":["' .. A:upper() .. '"]'   -- what netifd runs
+				ucihelper._popen = function(cmd)
+					if not cmd:find("network.wireless", 1, true) then return "" end
+					return '{"radio0":{"interfaces":[{"section":"openuf_radio0_corp","ifname":"phy0-ap0",'
+						.. '"config":{"mode":"ap","ssid":"corp"' .. (loaded ~= "" and "," .. loaded or "") .. '}}]}}'
+				end
+				local lives, answer = 0, true
+				local function push(policy, macs, more)
+					local vap = {ssid = "corp", radio = "radio0", security = "wpa2",
+						x_passphrase = "hunter22", mac_filter_policy = policy, mac_filter_list = macs}
+					for k, v in pairs(more or {}) do vap[k] = v end
+					local n, l = #cmds, lives
+					ucihelper.apply_config({radio_table = {}, vap_table = {vap}}, nil,
+						{live_acl = function() lives = lives + 1; return answer end})
+					local reload = false
+					for i = n + 1, #cmds do reload = reload or cmds[i] == "wifi reload" end
+					return (reload and "reload" or "-") .. (lives > l and " live" or "")
+				end
+				assert_eq(push("deny", {A}), "reload", "a new WLAN")
+				assert_eq(push("deny", {A}), "reload", "nothing changed: as before")
+				assert_eq(push("deny", {A, B}), "- live", "one more client")
+				assert_eq(ucihelper.acl_lists()["phy0-ap0"].macs[B], true, "the list the live half works from")
+				assert_eq(push("deny", {A, B}), "- live",
+					"the next push: netifd still holds the old list and would restart the BSS")
+				assert_eq(push(nil, nil), "- live", "deny filter off")
+				assert_eq(push("deny", {B}, {hide_ssid = true}), "reload", "something else changed too")
+				assert_eq(push("allow", {A}, {hide_ssid = true}), "reload", "to allow: hostapd needs macaddr_acl")
+				loaded = '"macfilter":"allow","maclist":["' .. A .. '"]'
+				assert_eq(push("allow", {A, B}, {hide_ssid = true}), "- live", "an allow list that grew")
+				assert_eq(push("deny", {A}, {hide_ssid = true}), "reload", "from allow")
+				loaded = ""
+				answer = false
+				assert_eq(push("deny", {A}, {hide_ssid = true}), "reload live", "hostapd did not take it: reload")
+			end)
+		end
+	},
+	{
 		-- F-5: the controller sends an allow filter with no MAC yet as an empty
 		-- list; libuci-lua refuses an empty table ("Cannot set an uci option to
 		-- an empty table value") and the whole wifi push failed. An empty list

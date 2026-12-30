@@ -17,7 +17,7 @@ end
 -- A hostapd for deny_sync: per BSS, what `deny_acl SHOW` prints (absent =
 -- no control socket, so hostapd_cli fails), the grep of the hostapd
 -- configs, and the deny files. Captures the script read and every exec.
-local function fake_hostapd(shows, confs, files)
+local function fake_hostapd(shows, confs, files, accepts)
 	local r = {execs = {}, script = ""}
 	local orig = {firewall._read, firewall._exec, firewall._read_file}
 	firewall._read = function(cmd)
@@ -26,6 +26,10 @@ local function fake_hostapd(shows, confs, files)
 		for b in cmd:gmatch("echo '@ ([^']+)'") do
 			out[#out + 1] = "@ " .. b
 			out[#out + 1] = shows[b] or "FAIL"
+		end
+		for b in cmd:gmatch("echo '@@ ([^']+)'") do
+			out[#out + 1] = "@@ " .. b
+			out[#out + 1] = (accepts or {})[b] or "FAIL"
 		end
 		out[#out + 1] = "@"
 		out[#out + 1] = confs or ""
@@ -252,6 +256,48 @@ return {
 				"hostapd_cli -i phy1-ap0 deny_acl DEL_MAC aa:bb:cc:dd:ee:03",
 			}, "\n"), "only runtime entries the BSS's own config file doesn't list")
 			assert_true(again, "read back next time")
+		end
+	},
+	{
+		name = "firewall: deny_sync brings a BSS to its configured MAC filter, not to the file it was started with",
+		fn = function()
+			-- The file still lists :03; the filter now says :04 (deny), and
+			-- phy1-ap0 is on an allow list that changed from :05 to :06.
+			-- phy1-ap1's filter is off now, so its :03 goes.
+			local d3 = "aa:bb:cc:dd:ee:03 VLAN_ID=0\n"
+			local f = "/var/run/hostapd-phy0-ap0.maclist"
+			local r = fake_hostapd({["phy0-ap0"] = d3, ["phy1-ap0"] = "", ["phy1-ap1"] = d3},
+				"interface=phy0-ap0\ndeny_mac_file=" .. f .. "\ninterface=phy1-ap0\nbss=phy1-ap1\ndeny_mac_file=" .. f .. "\n",
+				{[f] = "aa:bb:cc:dd:ee:03\n"},
+				{["phy1-ap0"] = "aa:bb:cc:dd:ee:05 VLAN_ID=0\n"})
+			local again = firewall.deny_sync({"aa:bb:cc:dd:ee:01"}, {"phy0-ap0", "phy1-ap0", "phy1-ap1"}, {
+				["phy0-ap0"] = {policy = "deny", macs = {["aa:bb:cc:dd:ee:04"] = true}},
+				["phy1-ap0"] = {policy = "allow", macs = {["aa:bb:cc:dd:ee:06"] = true}},
+				["phy1-ap1"] = {macs = {}},
+			})
+			r.restore()
+			assert_eq(table.concat(r.cmds(), "\n"), table.concat({
+				"hostapd_cli -i phy0-ap0 deny_acl ADD_MAC aa:bb:cc:dd:ee:01",
+				"hostapd_cli -i phy0-ap0 deny_acl ADD_MAC aa:bb:cc:dd:ee:04",
+				"hostapd_cli -i phy0-ap0 deny_acl DEL_MAC aa:bb:cc:dd:ee:03",
+				"hostapd_cli -i phy1-ap0 accept_acl ADD_MAC aa:bb:cc:dd:ee:06",
+				"hostapd_cli -i phy1-ap0 accept_acl DEL_MAC aa:bb:cc:dd:ee:05",
+				"hostapd_cli -i phy1-ap0 deny_acl ADD_MAC aa:bb:cc:dd:ee:01",
+				"hostapd_cli -i phy1-ap1 deny_acl ADD_MAC aa:bb:cc:dd:ee:01",
+				"hostapd_cli -i phy1-ap1 deny_acl DEL_MAC aa:bb:cc:dd:ee:03",
+			}, "\n"), "the filter wins, blocked clients stay")
+			assert_true(again, "read back next time")
+		end
+	},
+	{
+		name = "firewall: deny_sync asks again when the allow list cannot be read",
+		fn = function()
+			local r = fake_hostapd({["phy1-ap0"] = ""})
+			local again = firewall.deny_sync({}, {"phy1-ap0"},
+				{["phy1-ap0"] = {policy = "allow", macs = {["aa:bb:cc:dd:ee:06"] = true}}})
+			r.restore()
+			assert_true(again)
+			assert_eq(#r.cmds(), 0)
 		end
 	},
 	{

@@ -1296,7 +1296,7 @@ Settings carried through from the controller:
 |---|---|
 | SSID, passphrase, security | `wifi-iface` ssid/key/encryption |
 | Hide WiFi Name | `hidden` (hostapd `ignore_broadcast_ssid`) |
-| MAC Address Filter | `macfilter` (`disable`/`allow`/`deny`) + `maclist` |
+| MAC Address Filter, Lock to AP | `macfilter` (`allow`/`deny`, absent = off) + `maclist`. A push that changes only these goes to the running hostapd (`hostapd_cli deny_acl`/`accept_acl`), with no `wifi reload`; to or from `allow` reloads |
 | WiFi Speed Limit | `tc` shaping **per client**, not a hostapd option and not per SSID (the UniFi firmware's `config_sta_qosrule`, upstream's reading, adopted 2026-10-18). `openuf_ratelimit_down`/`openuf_ratelimit_up` on the section are the persisted record; every heartbeat `inform._shaper_resync` hands the stations each netdev lists, the WLAN's limits and the controller's per-client `rate-update` overrides to `shaper.sync`, which adds or removes one HTB class per station (download on the VAP, upload on an IFB device). Needs `kmod-ifb`, else the upload half is policed |
 | WPA2 / WPA3 / WPA2-WPA3 mixed | `encryption=psk2`/`sae`/`sae-mixed`, from the pushed AKM set **plus** `wpa3.transition` — SAE replaces WPA-PSK on the wire, so the AKM alone cannot tell mixed from WPA3-only. Depends on openUF advertising `radio_caps2` bit `0x1` |
 | SAE tuning | `sae.anti_clogging` → `sae_anti_clogging_threshold`, `sae.sync` → `sae_sync` (both as `hostapd_bss_options` raw lines), `sae.groups` → `sae_groups`; only on `sae`/`sae-mixed`. Needs the ucode wifi generator (24.10+). The controller sets them over REST only (`sae_anti_clogging`, `sae_sync`, `sae_groups`) |
