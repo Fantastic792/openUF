@@ -2346,6 +2346,37 @@ return {
 		end
 	},
 	{
+		name = "sysinfo: an unanswered ARP entry does not hide the gateway",
+		fn = function()
+			-- backhaul's ping -I <cable socket> leaves one behind (6401, 2026-12-30).
+			local orig_cmd, orig_rf = sysinfo._run_cmd, sysinfo._read_file
+			sysinfo._uplink_cache = {}
+			local dead = "192.0.2.1 0x1 0x0 00:00:00:00:00:00 * wan\n"
+			local live = "192.0.2.1 0x1 0x2 AA:bb:cc:00:00:01 * br-lan\n"
+			local arp
+			sysinfo._run_cmd = function(cmd)
+				if cmd:find("ip route") then return "default via 192.0.2.1 dev br-lan \n" end
+				if cmd:find("fdb") then return "aa:bb:cc:00:00:01 dev wan master br-lan \n" end
+				return ""
+			end
+			sysinfo._read_file = function(path)
+				return path == "/proc/net/arp" and arp or nil
+			end
+			arp = dead .. live
+			local first, port = sysinfo._default_gateway_mac(), sysinfo.uplink_bridge_port("br-lan")
+			arp = live .. dead
+			local last = sysinfo._default_gateway_mac()
+			arp = dead
+			local none = sysinfo._default_gateway_mac()
+			sysinfo._run_cmd, sysinfo._read_file = orig_cmd, orig_rf
+			sysinfo._uplink_cache = {}
+			assert_eq(first, "aa:bb:cc:00:00:01", "the answered entry, listed second")
+			assert_eq(port, "wan", "so the uplink port is known")
+			assert_eq(last, "aa:bb:cc:00:00:01", "and listed first")
+			assert_nil(none, "only the unanswered one: not known")
+		end
+	},
+	{
 		name = "sysinfo: a device with no default route yet keeps asking",
 		fn = function()
 			-- "No default route" and "not a bridge port" are ordinary states

@@ -32,7 +32,7 @@
 
 ---
 
-**Status: beta.** openUF runs every day on two routers here and passes 1,725 unit tests and
+**Status: beta.** openUF runs every day on two routers here and passes 1,726 unit tests and
 an automated two-AP lab suite. It is still young: read [Known issues](#known-issues) before
 you put it in front of people who depend on the WiFi. Not affiliated with Ubiquiti.
 
@@ -515,6 +515,7 @@ at most; not verified on a router:
 - The controller shows each WiFi client's IP address and VLAN.
 - A MAC filter or *Lock to AP* change no longer throws every client off that WiFi.
 - The mesh takes over 11 to 12 s after the cable goes, not 15 to 22.
+- LAN port settings were ignored after an AP had been on the mesh and was back on its cable.
 - A controller reached over IPv6 only, or by a name the AP cannot look up.
 - WPA-Enterprise clients no longer log in again every hour; a plugin change is applied at the restart.
 

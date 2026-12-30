@@ -1835,7 +1835,9 @@ function M._default_gateway_mac()
 	if not arp_out then return nil end
 	for line in arp_out:gmatch("[^\n]+") do
 		local ip, mac = line:match("^(%S+)%s+%S+%s+%S+%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
-		if ip == gw_ip and mac then return mac:lower() end
+		-- All zero: never answered on that device (backhaul's ping -I <socket>
+		-- leaves one); the entry that did answer may come after it.
+		if ip == gw_ip and mac and mac ~= "00:00:00:00:00:00" then return mac:lower() end
 	end
 	return nil
 end
