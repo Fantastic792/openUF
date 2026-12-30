@@ -32,7 +32,7 @@
 
 ---
 
-**Status: beta.** openUF runs every day on two routers here and passes 1,703 unit tests and
+**Status: beta.** openUF runs every day on two routers here and passes 1,720 unit tests and
 an automated two-AP lab suite. It is still young: read [Known issues](#known-issues) before
 you put it in front of people who depend on the WiFi. Not affiliated with Ubiquiti.
 
@@ -385,7 +385,7 @@ meet it.
 
 **Mesh**
 - Turn on **Wireless Meshing** for every AP that should take part. The wired AP then offers
-  a hidden mesh network; an AP whose cable goes switches to it about 16 s later and is back
+  a hidden mesh network; an AP whose cable goes switches to it about 12 s later and is back
   on the controller within about 25 s, then returns to the cable within a second of it
   coming back. A cabled AP keeps its mesh station even though the controller only sends it
   the mesh name and key.
