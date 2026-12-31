@@ -32,7 +32,7 @@
 
 ---
 
-**Status: beta.** openUF runs every day on two routers here and passes 1,729 unit tests and
+**Status: beta.** openUF runs every day on two routers here and passes 1,730 unit tests and
 an automated two-AP lab suite. It is still young: read [Known issues](#known-issues) before
 you put it in front of people who depend on the WiFi. Not affiliated with Ubiquiti.
 
@@ -143,7 +143,7 @@ New in the 1.0.10 alpha builds and **not in the stable release**. They work in o
 verified on a router yet, and they may break things. To try them, switch an AP you can reach by cable to
 the alpha channel ([how](#install)): the newest alpha holds everything below. Please
 [tell us](https://github.com/Fantastic792/openUF/issues/new) what happened. Who found or wrote what is in the
-[release notes](docs/release-notes/1.0.10_alpha8.md).
+[release notes](docs/release-notes/1.0.10_alpha9.md).
 
 **Management and updates**
 - 🧪 Experimental (Alpha): the controller's **Update** button updates openUF itself, on every AP from one
@@ -166,8 +166,8 @@ the alpha channel ([how](#install)): the newest alpha holds everything below. Pl
 - 🧪 Experimental (Alpha): Transmit Power back to Auto from a Custom value *(alpha 1)*
 - 🧪 Experimental (Alpha): a client with a Virtual Network Override gets its address right after it roams
   here *(alpha 2)*
-- 🧪 Experimental (Alpha): usteer (band steering, roaming help) is restarted when it hangs, and learns the
-  5 GHz networks of a meshed AP *(alpha 1, 5)*
+- 🧪 Experimental (Alpha): usteer (band steering, roaming help) is restarted when it hangs, learns the
+  5 GHz networks of a meshed AP, and gets its settings again when a restart lost them *(alpha 1, 5, 9)*
 - 🧪 Experimental (Alpha): the log and `selfcheck.sh` name a WiFi network that did not start; a radio whose
   Auto channel failed gets the least busy one *(alpha 5)*
 - 🧪 Experimental (Alpha): WiFi schedules work after a reboot while the controller is away, and nothing
@@ -508,6 +508,10 @@ Proven in the VM lab only (the LED ones by unit tests); not verified on a router
 - A WLAN schedule did nothing after a reboot until the controller answered.
 - A radio whose automatic channel choice failed got the first channel, not the least busy one.
 - The status LED did not repair itself, lost its port rule, and stayed "adopted" after a stop.
+
+**New in 1.0.10 alpha 9** ([release notes](docs/release-notes/1.0.10_alpha9.md)):
+- An AP whose roaming service (usteer) lost its settings in a restart no longer heard the other APs. It gets
+  them again within about a minute. Seen on a router, the fix is proven in the VM lab.
 
 **New in 1.0.10 alpha 8** ([release notes](docs/release-notes/1.0.10_alpha8.md)):
 

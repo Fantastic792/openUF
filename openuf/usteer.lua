@@ -163,6 +163,9 @@ end
 -- nobody is steered on it and the other APs never hear of it (lab, 2026-12-29;
 -- found by ipankajkumar93/flux, roam-names.uc). Two looks in a row, since usteer
 -- fills its list a moment after a start; three restarts without a cure at most.
+-- Its init script sends the settings over ubus after a restart. An old daemon
+-- that is slow to stop takes them instead, and the new one runs on defaults with
+-- no interface: it hears no other AP (6401, 2026-12-31). A reload sends them again.
 M._popen = util.popen
 M._nameless, M._name_tries = 0, 0
 local function ubus_json(call)
@@ -185,6 +188,11 @@ function M.watchdog()
 		.. " || ubus -t 3 call usteer get_config >/dev/null 2>&1")) then
 		M._unanswered = 0
 		if not M.filter_wanted() then return false end
+		local ifs = ubus_json("usteer get_config").interfaces
+		if type(ifs) == "table" and #ifs == 0 then
+			io.stderr:write("openuf: usteer runs without its settings -- giving them again\n")
+			M._run_cmd("/etc/init.d/usteer reload 2>/dev/null")
+		end
 		if not names_missing() then M._nameless, M._name_tries = 0, 0; return false end
 		M._nameless = M._nameless + 1
 		if M._nameless < 2 or M._name_tries >= 3 then return false end

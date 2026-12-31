@@ -243,6 +243,27 @@ return {
 		end
 	},
 	{
+		name = "usteer: watchdog gives a daemon that lost its settings its settings again",
+		fn = function()
+			with_usteer(function(db, cmds)
+				db.usteer = {["local"] = {openuf_active = "1"}}
+				usteer._run_cmd = function(c) cmds[#cmds + 1] = c; return true end
+				local config, real = '{"interfaces":["br-lan"]}', usteer._popen
+				usteer._popen = function(c) return c:find("get_config", 1, true) and config or "{}" end
+				local ok, err = pcall(function()
+					usteer.watchdog()
+					config = ""; usteer.watchdog()
+					assert_false(cmds_contain(cmds, "usteer reload"), "has them, or no answer: left alone")
+					config = '{"interfaces":[]}'; usteer.watchdog()
+					assert_true(cmds_contain(cmds, "/etc/init.d/usteer reload"), "no interface: it never got them")
+					assert_false(cmds_contain(cmds, "usteer restart"), "a restart could lose them again")
+				end)
+				usteer._popen = real
+				if not ok then error(err, 0) end
+			end)
+		end
+	},
+	{
 		name = "usteer: watchdog restarts a daemon that has no name for a running SSID, three times at most",
 		fn = function()
 			with_usteer(function(db, cmds)
@@ -251,6 +272,7 @@ return {
 				local name, status = "", "DISABLED"
 				local real = usteer._popen
 				usteer._popen = function(c)
+					if c:find("get_config", 1, true) then return '{"interfaces":["br-lan"]}' end
 					if c:find("local_info", 1, true) then
 						return '{"hostapd.phy0-ap0":{"ssid":"Home"},"hostapd.phy1-ap0":{"ssid":"' .. name .. '"}}'
 					end
