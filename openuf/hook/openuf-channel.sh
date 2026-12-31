@@ -25,7 +25,7 @@ case "$1" in
 	check)
 		# `openuf check-update`: refresh the lists now, then say what is offered.
 		touch /tmp/openuf-apk-update 2>/dev/null
-		apk --wait 60 update >/dev/null 2>&1 || { echo "Could not refresh the package lists: is the device online?"; exit 1; }
+		sh "$(dirname "$0")/openuf-autoupdate.sh" refresh || { echo "Could not refresh the package lists: is the device online?"; exit 1; }
 		v=$(apk list -u openuf 2>/dev/null | sed -n 's/^openuf-\([0-9][^ ]*\)-r[0-9]* .*/\1/p')
 		if [ -n "$v" ]; then echo "Update available: openUF $v"; else echo "openUF is up to date"; fi
 		exit 0

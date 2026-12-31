@@ -101,10 +101,12 @@ exit 0
 ' > "$FB/apk"; chmod +x "$FB/apk"
 check "install-update: names only installed openUF packages" test "$(PATH="$FB:$PATH" ch install)" = "Installing: openuf"
 check "install-update: the exact, dry-run-first way" has 'openuf-autoupdate.sh" own' openuf/hook/openuf-channel.sh
-check "check-update: waits for a list refresh still running" has "apk --wait 60 update" openuf/hook/openuf-channel.sh
+check "check-update: only our own feed counts" has 'openuf-autoupdate.sh" refresh' openuf/hook/openuf-channel.sh
+check "check-update: waits for a list refresh still running" has "apk --wait 60 update" openuf/hook/openuf-autoupdate.sh
+# Moved in: the detached install above may be running the old one ("Text file busy").
 printf '#!/bin/sh
 exit 0
-' > "$FB/apk"
+' > "$FB/apk.new"; chmod +x "$FB/apk.new"; mv "$FB/apk.new" "$FB/apk"
 check "install-update: nothing installed is an error" sh -c '! PATH="$1:$PATH" OPENUF_APK_ETC="$2" sh openuf/hook/openuf-channel.sh install >/dev/null' _ "$FB" "$CH"
 rm -rf "$FB"
 check "channel: stable feed line" has "/openUF/apk/packages.adb" "$CH/repositories.d/openuf.list"

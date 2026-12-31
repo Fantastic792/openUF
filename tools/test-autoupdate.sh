@@ -16,7 +16,11 @@ mk() { # case: a root with openUF 1.0.0 and a feed that holds 1.0.1
 R=$OPENUF_ROOT; [ "$1" = --wait ] && shift 2
 echo "$*" >> "$R/calls"
 case "$*" in
-	update) [ ! -f "$R/offline" ] ;;
+	update) # What apk prints when a list fails: its URL, then a summary; it exits with their number.
+		[ -f "$R/offline" ] && exit 1
+		[ -f "$R/stale" ] && echo "WARNING: updating $(cat "$R/stale"): unexpected end of file"
+		echo "0 unavailable, 1 stale; 11252 distinct packages available"
+		[ ! -f "$R/stale" ] ;;
 	"list -u openuf") [ -f "$R/current" ] || echo "openuf-1.0.1-r1 noarch {feed/openuf} (GPL) [upgradable from: openuf-1.0.0-r1]" ;;
 	"add --simulate "*) echo "(1/1) Upgrading openuf (1.0.0-r1 -> 1.0.1-r1)"; cat "$R/plan" 2>/dev/null; echo "OK: 40 MiB in 200 packages" ;;
 	"add "*) [ -f "$R/noinstall" ] && exit 1
@@ -50,6 +54,11 @@ look() {
 	touch "$T/look/current"; go look look; is look "nothing newer is an empty answer" "$(cat "$T/look/tmp/openuf-offer"; echo end)" end
 	mk offl; echo 1.0.1 > "$T/offl/tmp/openuf-offer"; touch "$T/offl/offline"; go offl look
 	is look "offline keeps the last answer" "$(cat "$T/offl/tmp/openuf-offer")" 1.0.1
+	mk other; echo https://downloads.openwrt.org/x/packages.adb > "$T/other/stale"; go other look
+	is other "another feed's failure does not hide our update" "$(cat "$T/other/tmp/openuf-offer")" 1.0.1
+	go other refresh; is other "refresh: our list is fresh" $? 0
+	mk ours; echo https://x/openUF/apk-beta/packages.adb > "$T/ours/stale"; go ours refresh; is ours "refresh: our own feed failed" $? 1
+	go offl refresh; is offl "refresh: no answer at all" $? 1
 	mk nofeed; rm "$T/nofeed/etc/apk/repositories.d/openuf.list"; go nofeed look
 	is look "no feed offers nothing" "$(cat "$T/nofeed/tmp/openuf-offer"; ls "$T/nofeed/calls" 2>/dev/null; echo end)" end
 }

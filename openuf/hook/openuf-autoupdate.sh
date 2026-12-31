@@ -9,6 +9,7 @@
 #   run VERSION     dry run, install, watch the new daemon, put the old files
 #                   back when it does not run
 #   own             `openuf install-update`: dry run and install, by hand
+#   refresh         refresh the package lists; fails only when openUF's own did not come
 #
 # Only packages of openUF's own, from the feed this router already has. The files
 # go back from a copy made here: the feed keeps one version only, and a broken
@@ -32,6 +33,12 @@ newer() {
 	for p in $OWN; do
 		apk list -u "$p" 2>/dev/null | sed -n "s/^$p-\([0-9][^ ]*-r[0-9]*\) .*/$p \1/p"
 	done
+}
+# apk fails when any list fails; OpenWrt's own, on a slow mirror, say nothing about ours.
+refresh() {
+	out=$(apk --wait 60 update 2>&1) && return 0
+	echo "$out" | grep -q 'distinct packages available' \
+		&& ! echo "$out" | grep -qE '^WARNING: .*/openUF/apk(-beta|-alpha)?/packages[.]adb'
 }
 say() { echo "$*" >> "$LOG"; logger -t openuf-update "$*"; }
 status() { sed -n "s/^$1=\([0-9]*\).*/\1/p" "$STATUS" 2>/dev/null; }
@@ -91,7 +98,7 @@ look)
 	fi
 	stamp=$R/tmp/openuf-apk-update   # shared with the web page's daily look
 	if [ -z "$(find "$stamp" -mtime -1 2>/dev/null)" ]; then
-		apk --wait 60 update >/dev/null 2>&1 || exit 1   # offline: the last answer stays, tried again next time
+		refresh || exit 1   # offline: the last answer stays, tried again next time
 		touch "$stamp"
 	fi
 	newer | sed -n 's/^openuf \(.*\)-r[0-9]*$/\1/p' > "$OFFER.tmp" && mv "$OFFER.tmp" "$OFFER"
@@ -156,5 +163,6 @@ own)
 	echo "exit $rc" >> "$LOG"
 	exit $rc
 	;;
-*) echo "usage: openuf-autoupdate.sh look | start VERSION | run VERSION | own" >&2; exit 2 ;;
+refresh) refresh ;;
+*) echo "usage: openuf-autoupdate.sh look | start VERSION | run VERSION | own | refresh" >&2; exit 2 ;;
 esac
