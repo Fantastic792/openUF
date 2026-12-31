@@ -137,63 +137,62 @@ here (some have upstream's own results, [see below](#inherited-results-not-verif
 - ✅ Pure Lua 5.1, no toolchain: one command installs it on OpenWrt 25.12 as packages or as
   files; ⚪ OpenWrt 24.10 with `opkg`
 
-### Experimental (Alpha)
+### New in the 1.0.10 beta
 
-New in the 1.0.10 alpha builds and **not in the stable release**. They work in our VM lab at most, none is
-verified on a router yet, and they may break things. To try them, switch an AP you can reach by cable to
-the alpha channel ([how](#install)): the newest alpha holds everything below. Please
-[tell us](https://github.com/Fantastic792/openUF/issues/new) what happened. Who found or wrote what is in the
-[release notes](docs/release-notes/1.0.10_alpha9.md).
+In the beta and alpha channels, **not in the stable release** ([how to switch](#install)). ✅ here means
+passed on a JioRouter JIDU6401, each with two controllers (alpha 6); the rest is lab or unit tests only and may break
+things. Please [tell us](https://github.com/Fantastic792/openUF/issues/new) what happened. Who found or wrote
+what is in the [release notes](docs/release-notes/1.0.10_beta1.md).
 
 **Management and updates**
-- 🧪 Experimental (Alpha): the controller's **Update** button updates openUF itself, on every AP from one
+- 🧪 the controller's **Update** button updates openUF itself, on every AP from one
   place; a version that does not work is undone. Off by default *(alpha 6)*
-- 🧪 Experimental (Alpha): openUF installs itself again after an OpenWrt update (25.12, from our feed) *(alpha 5)*
-- 🧪 Experimental (Alpha): a controller change that LuCI's unconfirmed *Save & Apply* undid is applied again
+- 🧪 openUF installs itself again after an OpenWrt update (25.12, from our feed) *(alpha 5)*
+- ✅ a controller change that LuCI's unconfirmed *Save & Apply* undid is applied again
   *(alpha 5)*
-- ⚪ Experimental (Alpha): WiFi settings that could not be saved are tried again; damaged or wrongly
+- ⚪ WiFi settings that could not be saved are tried again; damaged or wrongly
   encrypted controller replies are refused *(alpha 1)*
-- 🧪 Experimental (Alpha): adoption and WPA2/WPA3 networks on OpenWrt 24.10 *(alpha 1)*
-- 🧪 Experimental (Alpha): a controller reached over IPv6 only, or by a name the AP cannot look up *(alpha 7)*
-- 🧪 Experimental (Alpha): a plugin change is applied when openUF restarts *(alpha 7)*
+- 🧪 adoption and WPA2/WPA3 networks on OpenWrt 24.10 *(alpha 1)*
+- 🧪 a controller reached over IPv6 only, or by a name the AP cannot look up *(alpha 7)*
+- 🧪 a plugin change is applied when openUF restarts *(alpha 7)*
 
 **LAN ports**
-- 🧪 Experimental (Alpha): turn a LAN port off and on from the controller *(alpha 3)*
-- 🧪 Experimental (Alpha): a device on a LAN port with its own VLAN reaches its gateway *(alpha 2)*
+- ✅ turn a LAN port off and on from the controller *(alpha 3)*
+- ✅ a device on a LAN port with its own VLAN reaches its gateway *(alpha 2)*
 
 **WiFi and roaming**
-- 🧪 Experimental (Alpha): Client Isolation together with Multicast Enhancement or Proxy ARP *(alpha 1)*
-- 🧪 Experimental (Alpha): Transmit Power back to Auto from a Custom value *(alpha 1)*
-- 🧪 Experimental (Alpha): a client with a Virtual Network Override gets its address right after it roams
+- 🧪 Client Isolation together with Multicast Enhancement or Proxy ARP *(alpha 1)*
+- ✅ Transmit Power back to Auto from a Custom value *(alpha 1)*
+- 🧪 a client with a Virtual Network Override gets its address right after it roams
   here *(alpha 2)*
-- 🧪 Experimental (Alpha): usteer (band steering, roaming help) is restarted when it hangs, learns the
-  5 GHz networks of a meshed AP, and gets its settings again when a restart lost them *(alpha 1, 5, 9)*
-- 🧪 Experimental (Alpha): the log and `selfcheck.sh` name a WiFi network that did not start; a radio whose
+- 🧪 usteer (band steering, roaming help) is restarted when it hangs, learns the
+  5 GHz networks of a meshed AP, and gets its settings again when a restart lost them *(alpha 1, 5; beta 1)*
+- 🧪 the log and `selfcheck.sh` name a WiFi network that did not start; a radio whose
   Auto channel failed gets the least busy one *(alpha 5)*
-- 🧪 Experimental (Alpha): WiFi schedules work after a reboot while the controller is away, and nothing
+- 🧪 WiFi schedules work after a reboot while the controller is away, and nothing
   switches the WiFi back on inside the off time *(alpha 5, 7)*
-- 🧪 Experimental (Alpha): a radio on Auto that had to take a stand-in channel tries Auto again when the width,
+- 🧪 a radio on Auto that had to take a stand-in channel tries Auto again when the width,
   the country or the blocked channels change *(alpha 7)*
-- 🧪 Experimental (Alpha): the controller shows the IP address and VLAN of every WiFi client, also on a
+- 🧪 the controller shows the IP address and VLAN of every WiFi client, also on a
   WiFi with its own VLAN *(alpha 7)*
-- 🧪 Experimental (Alpha): fast roaming with genuine UniFi APs starts when the WiFi networks are on several
+- 🧪 fast roaming with genuine UniFi APs starts when the WiFi networks are on several
   VLANs *(alpha 8)*
-- ⚪ Experimental (Alpha): WPA-Enterprise clients no longer log in again every hour *(alpha 7)*
-- ⚪ Experimental (Alpha): the signal strength of neighbour networks goes to the controller in UniFi's own unit
+- ⚪ WPA-Enterprise clients no longer log in again every hour *(alpha 7)*
+- ⚪ the signal strength of neighbour networks goes to the controller in UniFi's own unit
   *(alpha 7)*
 
 **Mesh**
-- 🧪 Experimental (Alpha): the mesh takes over 11 to 12 s after the cable goes, not 15 to 22 *(alpha 7)*
-- 🧪 Experimental (Alpha): fallback to the mesh when the cable has link but no network behind it *(alpha 4)*
-- 🧪 Experimental (Alpha): a meshed AP moves to the parent with the faster way to the wire; the speed gain
+- 🧪 the mesh takes over 11 to 12 s after the cable goes, not 15 to 22 *(alpha 7)*
+- ✅ fallback to the mesh when the cable has link but no network behind it *(alpha 4)*
+- 🧪 a meshed AP moves to the parent with the faster way to the wire; the speed gain
   is not measured *(alpha 5)*
-- 🧪 Experimental (Alpha): the controller's nightly radar clean-up leaves a meshed AP's uplink radio
+- 🧪 the controller's nightly radar clean-up leaves a meshed AP's uplink radio
   alone *(alpha 4)*
 
 **Status LED**
-- ⚪ Experimental (Alpha): all colours of the LED come back after LED off, also when openUF restarted in between
+- ⚪ all colours of the LED come back after LED off, also when openUF restarted in between
   *(alpha 7)*
-- ⚪ Experimental (Alpha): LuCI's Overview shows what the LED does; the colour repairs itself, a port light
+- ⚪ LuCI's Overview shows what the LED does; the colour repairs itself, a port light
   keeps its rule, and the light goes back to OpenWrt when openUF stops *(alpha 1, 5)*
 
 ## How it works
@@ -509,9 +508,12 @@ Proven in the VM lab only (the LED ones by unit tests); not verified on a router
 - A radio whose automatic channel choice failed got the first channel, not the least busy one.
 - The status LED did not repair itself, lost its port rule, and stayed "adopted" after a stop.
 
-**New in 1.0.10 alpha 9** ([release notes](docs/release-notes/1.0.10_alpha9.md)):
+**New in 1.0.10 beta 1** ([release notes](docs/release-notes/1.0.10_beta1.md)), which has everything from alpha 1
+to 8. Proven in the VM lab:
+
 - An AP whose roaming service (usteer) lost its settings in a restart no longer heard the other APs. It gets
-  them again within about a minute. Seen on a router, the fix is proven in the VM lab.
+  them again within about a minute. The fault was seen on a router.
+- The check for a new openUF said "is the device online?" when one of OpenWrt's own package lists failed.
 
 **New in 1.0.10 alpha 8** ([release notes](docs/release-notes/1.0.10_alpha8.md)):
 
