@@ -140,7 +140,7 @@ here (some have upstream's own results, [see below](#inherited-results-not-verif
 ### New in the 1.0.10 beta
 
 In the beta and alpha channels, **not in the stable release** ([how to switch](#install)). ✅ here means
-passed on a JioRouter JIDU6401, each with two controllers (alpha 6); the rest is lab or unit tests only and may break
+passed on a JioRouter JIDU6401, with two controllers on alpha 6 or, where it says so, with UniFi OS only on alpha 8; the rest is lab or unit tests only and may break
 things. Please [tell us](https://github.com/Fantastic792/openUF/issues/new) what happened. Who found or wrote
 what is in the [release notes](docs/release-notes/1.0.10_beta1.md).
 
@@ -169,8 +169,8 @@ what is in the [release notes](docs/release-notes/1.0.10_beta1.md).
   5 GHz networks of a meshed AP, and gets its settings again when a restart lost them *(alpha 1, 5; beta 1)*
 - 🧪 the log and `selfcheck.sh` name a WiFi network that did not start; a radio whose
   Auto channel failed gets the least busy one *(alpha 5)*
-- 🧪 WiFi schedules work after a reboot while the controller is away, and nothing
-  switches the WiFi back on inside the off time *(alpha 5, 7)*
+- ✅ WiFi schedules work after a reboot while the controller is away, and nothing
+  switches the WiFi back on inside the off time (UniFi OS only) *(alpha 5, 7)*
 - 🧪 a radio on Auto that had to take a stand-in channel tries Auto again when the width,
   the country or the blocked channels change *(alpha 7)*
 - 🧪 the controller shows the IP address and VLAN of every WiFi client, also on a
@@ -530,7 +530,8 @@ at most; not verified on a router:
 - The controller shows each WiFi client's IP address and VLAN.
 - A MAC filter or *Lock to AP* change no longer throws every client off that WiFi.
 - The mesh takes over 11 to 12 s after the cable goes, not 15 to 22.
-- LAN port settings were ignored after an AP had been on the mesh and was back on its cable.
+- LAN port settings were ignored after an AP had been on the mesh and was back on its cable. *Since proven on a
+  router with UniFi OS, and so is the WiFi schedule fix.*
 - A controller reached over IPv6 only, or by a name the AP cannot look up.
 - WPA-Enterprise clients no longer log in again every hour; a plugin change is applied at the restart.
 
