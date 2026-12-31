@@ -140,7 +140,7 @@ here (some have upstream's own results, [see below](#inherited-results-not-verif
 ### New in the 1.0.10 beta
 
 In the beta and alpha channels, **not in the stable release** ([how to switch](#install)). ✅ here means
-passed on a JioRouter JIDU6401, with two controllers on alpha 6 or, where it says so, with UniFi OS only on alpha 8; the rest is lab or unit tests only and may break
+passed on a JioRouter JIDU6401 with two controllers, on alpha 6, alpha 8 or beta 1; the rest is lab or unit tests only and may break
 things. Please [tell us](https://github.com/Fantastic792/openUF/issues/new) what happened. Who found or wrote
 what is in the [release notes](docs/release-notes/1.0.10_beta1.md).
 
@@ -170,7 +170,7 @@ what is in the [release notes](docs/release-notes/1.0.10_beta1.md).
 - 🧪 the log and `selfcheck.sh` name a WiFi network that did not start; a radio whose
   Auto channel failed gets the least busy one *(alpha 5)*
 - ✅ WiFi schedules work after a reboot while the controller is away, and nothing
-  switches the WiFi back on inside the off time (UniFi OS only) *(alpha 5, 7)*
+  switches the WiFi back on inside the off time *(alpha 5, 7)*
 - 🧪 a radio on Auto that had to take a stand-in channel tries Auto again when the width,
   the country or the blocked channels change *(alpha 7)*
 - 🧪 the controller shows the IP address and VLAN of every WiFi client, also on a
@@ -186,7 +186,7 @@ what is in the [release notes](docs/release-notes/1.0.10_beta1.md).
 - ✅ fallback to the mesh when the cable has link but no network behind it *(alpha 4)*
 - 🧪 a meshed AP moves to the parent with the faster way to the wire; the speed gain
   is not measured *(alpha 5)*
-- 🧪 the controller's nightly radar clean-up leaves a meshed AP's uplink radio
+- ✅ the controller's nightly radar clean-up leaves a meshed AP's uplink radio
   alone *(alpha 4)*
 
 **Status LED**
@@ -456,6 +456,10 @@ than a few hours. The upstream projects' results for some of these are
 
 **Open in 1.0.9:**
 
+- **A WiFi schedule can run at the wrong hours when the controller has an old time zone name**, such as
+  `Asia/Calcutta` or `US/Eastern`. Seen with the linuxserver.io controller image (Network 10.6.106): it has no
+  data for the old name and sends the AP no time zone, so the AP keeps the one it had, often UTC. Pick the
+  current name (`Asia/Kolkata`, `America/New_York`) in the controller's settings. `date` on the AP shows its clock.
 - **The guest portal's helper (port 8820) answers on every address of the AP**, not only on
   the guest network. A fix needs a guest-portal test on a router first.
 - **One report: an iPhone that roamed between an openUF AP and a stock U6+ within a second got
@@ -531,7 +535,7 @@ at most; not verified on a router:
 - A MAC filter or *Lock to AP* change no longer throws every client off that WiFi.
 - The mesh takes over 11 to 12 s after the cable goes, not 15 to 22.
 - LAN port settings were ignored after an AP had been on the mesh and was back on its cable. *Since proven on a
-  router with UniFi OS, and so is the WiFi schedule fix.*
+  router with two controllers, and so is the WiFi schedule fix.*
 - A controller reached over IPv6 only, or by a name the AP cannot look up.
 - WPA-Enterprise clients no longer log in again every hour; a plugin change is applied at the restart.
 
