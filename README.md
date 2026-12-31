@@ -168,7 +168,8 @@ release and may break things.
 - 🧪 Client Isolation works together with Multicast Enhancement and Proxy ARP
 - ✅ Band steering and roaming help start again when their service (usteer) hangs
 - 🧪 usteer gets its settings back when a restart lost them, and learns the 5 GHz networks of a meshed AP
-- 🧪 Fast roaming with genuine UniFi APs starts when the WiFi networks are on several VLANs (no roam tried)
+- 🧪 Fast roaming with genuine UniFi APs starts when the WiFi networks are on several VLANs
+  (a user's AP beside a UniFi gateway: works, [issue 3](https://github.com/Fantastic792/openUF/issues/3))
 - ⚪ WPA-Enterprise clients no longer log in again every hour
 
 **Mesh**
@@ -450,6 +451,10 @@ than a few hours. The upstream projects' results for some of these are
   `Asia/Calcutta`. Seen with the linuxserver.io controller image (Network 10.6.106): it has no data for the old
   name and sends the AP no time zone, so the AP keeps the one it had, often UTC. Pick the current name
   (`Asia/Kolkata`) in the controller's settings. `date` on the AP shows its clock.
+- **Fast roaming *to* a UniFi Dream Machine 7 (UDM7) can fail.** Reported by [Danixu](https://github.com/Danixu)
+  ([issue 3](https://github.com/Fantastic792/openUF/issues/3)), who sees it from genuine UniFi APs too, so it looks like a UniFi fault. There is a
+  [thread on it](https://community.ui.com/questions/UDR-5G-Max-Express-7-Fast-Roaming-authentication-failures-and-a-possible-switch-ACL-issue/e1180d54-aa89-4803-99a3-de00a9e5cd0a)
+  in the UniFi community. Not checked here.
 - **The guest portal's helper (port 8820) answers on every address of the AP**, not only on
   the guest network. A fix needs a guest-portal test on a router first.
 - **One report: an iPhone that roamed between an openUF AP and a stock U6+ within a second got
