@@ -24,7 +24,7 @@
 	      fw-update.ubnt.com/api/firmware-latest?filter=eq~~product~~unifi-firmware
 	        &filter=eq~~platform~~U6MP&filter=eq~~channel~~release
 	    Do not confuse it with UAP6MP: that is the U6 Pro, one socket.
-	  • fw.ver: that catalog's release entry, v8.8.14+20179 of 2026-11-12 --
+	  • fw.ver: that catalog's release entry, v8.8.16+20189 of 2026-12-07 --
 	    the build u6iw.lua is on. The controller compares the inform's
 	    `version` to its catalog entry with a strict string equality
 	    (PROTOCOL-VALIDATION.md, "Why version must be bare"), so this is the
@@ -34,7 +34,7 @@
 	  • fw.buildtime, fw.factoryver: cosmetic, they reach only the L2
 	    discovery TLVs (announce.lua). buildtime is the build stamp in the
 	    catalog entry's own tag (ubnt_version
-	    "BZ.ipq50xx_8.8.14+20179.261030.1304"); factoryver is the oldest
+	    "BZ.ipq50xx_8.8.16+20189.261123.0858"); factoryver is the oldest
 	    release the catalog lists for the platform, v7.0.53 of 2024-05-15,
 	    not read off a unit.
 	  • Copied from u6iw, unverified for this model: fw.pre follows the model
@@ -73,8 +73,8 @@ uap = {
 	model			= "U6MP",
 	fw				= {
 		pre			= "U6MP.",
-		ver			= "8.8.14.20179",	-- format M.m.p.build -- bare, see header
-		buildtime	= "261030.1304",	-- format YYMMDD.HHMM (the catalog tag's build stamp)
+		ver			= "8.8.16.20189",	-- format M.m.p.build -- bare, see header
+		buildtime	= "261123.0858",	-- format YYMMDD.HHMM (the catalog tag's build stamp)
 		factoryver	= "7.0.53"
 	},
 	bootver			= "",

@@ -8,6 +8,9 @@ dofile("openuf/lib/lib.lua")
 local cjson  = require("cjson")
 local state  = dofile("openuf/state.lua")
 local inform = dofile("openuf/inform.lua")
+-- staip.lua runs nft; a test must never touch the host's tables.
+inform._staip._exec = function() return 0 end
+inform._staip._popen = function() return "" end
 -- the kick lines (one per kick) would fill the suite output
 inform._minrssi._log = function() end
 inform._loadbalance._log = function() end
@@ -491,6 +494,53 @@ return {
 			local d = build()
 			assert_eq(d.model,    "U6IW", "model")
 			assert_eq(d.platform, "U6IW", "platform")
+		end
+	},
+	{
+		-- As a U7's mca-dump: ip, and vlan_id 1 on the native network. On a
+		-- tagged SSID the AP's own ARP table can never name the client.
+		name = "inform json: a client carries its ip and vlan_id, a backhaul station neither",
+		fn = function()
+			local o_ip, o_bridge, o_arp = inform._staip.ip, inform._sysinfo.bridge_of, inform._sysinfo._ip_by_mac
+			local function sta(patch)
+				return build({with_uci = true, with_clients = true, vap_patch = patch}).vap_table[1].sta_table[1]
+			end
+			local ok, err = pcall(function()
+				inform._staip.ip = function() return "192.0.2.19" end
+				inform._sysinfo.bridge_of = function() return "br-openuf20" end
+				local s = sta()
+				assert_eq(s.ip, "192.0.2.19", "the address staip learned")
+				assert_eq(s.vlan_id, 20, "the VLAN of br-openuf20")
+				assert_true(inform._staip_devs.wlan0, "its netdev is one staip listens on")
+				inform._sysinfo.bridge_of = function() return "br-lan" end
+				assert_eq(sta().vlan_id, 1, "any other bridge is the native network")
+				s = sta(function(v) v[1].usage = "uplink" end)
+				assert_nil(s.ip, "the mesh parent is no client")
+				assert_nil(s.vlan_id, "nor on a VLAN")
+				assert_nil(inform._staip_devs.wlan0, "and its netdev is not listened on")
+				inform._sysinfo.bridge_of = function() return nil end
+				inform._staip.ip = function() return nil end
+				inform._sysinfo._ip_by_mac = function() return {["aa:bb:cc:dd:ee:ff"] = "192.0.2.9"} end
+				s = sta()
+				assert_eq(s.ip, "192.0.2.9", "not learned yet: the AP's own ARP table")
+				assert_nil(s.vlan_id, "in no bridge: none claimed")
+				inform._sysinfo._ip_by_mac = function() return {} end
+				assert_nil(sta().ip, "unknown: left out, not guessed")
+			end)
+			inform._staip.ip, inform._sysinfo.bridge_of, inform._sysinfo._ip_by_mac = o_ip, o_bridge, o_arp
+			if not ok then error(err, 0) end
+		end
+	},
+	{
+		-- The controller compares it with its firmware catalog by equality: an
+		-- older one shows an update offer that never goes away.
+		name = "ufmodel: both U6 identities are on the catalog's build of 2026-12-07",
+		fn = function()
+			for _, m in ipairs({"u6iw", "u6mp"}) do
+				local fw = dofile("openuf/ufmodel/" .. m .. ".lua").fw
+				assert_eq(fw.ver, "8.8.16.20189", m)
+				assert_eq(fw.buildtime, "261123.0858", m .. ": that build's stamp")
+			end
 		end
 	},
 	{
@@ -2162,7 +2212,8 @@ return {
 			assert_eq(srt.scan_table[1].essid, "NeighborNet", "first neighbor essid")
 			assert_eq(srt.scan_table[1].channel, 6, "first neighbor channel")
 			assert_eq(srt.scan_table[1].signal, -55, "first neighbor signal")
-			assert_eq(srt.scan_table[1].rssi, -55, "first neighbor rssi mirrors signal")
+			assert_eq(srt.scan_table[1].rssi, 41, "rssi is dB over the -96 floor, as UniFi sends it")
+			assert_eq(srt.scan_table[1].noise, -96, "and the floor itself")
 			assert_eq(srt.scan_table[1].security, "wpa2", "first neighbor security")
 			assert_eq(srt.scan_table[1].age, 0, "first neighbor age (elapsed seconds, not a timestamp)")
 			assert_eq(srt.scan_table[1].bw, 40, "first neighbor bw (Environment tab's Ch. Width column reads this directly)")
@@ -3552,6 +3603,50 @@ return {
 			local d = build_dsa({lldp = dup})
 			inform._lldp._run_cmd = function() return "" end
 			assert_eq(#d.lldp_table, 1, "deduplicated")
+		end
+	},
+	{
+		name = "inform: _host_fdb_want asks for the VLAN side's live hosts only",
+		fn = function()
+			local si = inform._sysinfo
+			local keys = {"bridge_vlan_filtering", "bridge_of", "nft_tap", "bridge_fdb_ports"}
+			local saved = {}
+			for _, k in ipairs(keys) do saved[k] = si[k] end
+			local aware = {["br-lan"] = false, ["br-openuf10"] = true, ["br-openuf20"] = false}
+			local master = {["phy0-ap1"] = "br-openuf10", ["phy0-ap0"] = "br-lan",
+				["phy1-ap1"] = "br-openuf20"}
+			local tap_reads = 0
+			si.bridge_vlan_filtering = function(b) return aware[b] end
+			si.bridge_of = function(i) return master[i] end
+			si.nft_tap = function()
+				tap_reads = tap_reads + 1
+				return {macs = {lan2 = {"00:00:5e:00:53:21"}, lan3 = {"00:00:5e:00:53:22"}}}
+			end
+			si.bridge_fdb_ports = function() return {["00:00:5e:00:53:13"] = "wan"} end
+			local ok, err = pcall(function()
+				local want = inform._host_fdb_want("br-lan", {
+					["00:00:5e:00:53:11"] = "phy0-ap1",  -- station, VLAN-aware bridge
+					["00:00:5e:00:53:12"] = "phy0-ap0",  -- station on the uplink bridge
+					["00:00:5e:00:53:14"] = "phy1-ap1",  -- WLAN-only VLAN: VLAN-unaware
+					["00:00:5e:00:53:13"] = "phy0-ap1",  -- also learned by the uplink bridge
+				}, {
+					{ifname = "lan2", bridge = "br-openuf10", up = true},
+					{ifname = "lan3", bridge = "br-openuf10", up = false},
+				}, {})
+				local got = {}
+				for mac in pairs(want) do got[#got + 1] = mac end
+				table.sort(got)
+				assert_eq(table.concat(got, ","), "00:00:5e:00:53:11,00:00:5e:00:53:21",
+					"live station and tapped host with carrier, nothing else")
+				local reads = tap_reads
+				inform._host_fdb_want("br-lan", {}, {}, {})
+				assert_eq(tap_reads, reads, "no moved socket, no nft read")
+				aware["br-lan"] = true
+				assert_eq(next(inform._host_fdb_want("br-lan", {["00:00:5e:00:53:11"] = "phy0-ap1"},
+					{}, {})), nil, "VLAN-aware uplink bridge: nothing")
+			end)
+			for _, k in ipairs(keys) do si[k] = saved[k] end
+			if not ok then error(err, 0) end
 		end
 	},
 }

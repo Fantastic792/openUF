@@ -28,7 +28,7 @@ Most rows below marked ✅ were verified by driving the real controller UI again
 | Zero-touch bootstrap adoption | ✅ Optional (`install.sh install --bootstrap-adopt`) — a locked-down, non-root SSH account auto-disabled after adoption |
 | Forget device / factory reset | ✅ Working (`syswrapper.sh reset-inform`) |
 | Restart / reboot command | ✅ Working |
-| Firmware upgrade requests | Accepted virtually (2026-11-13): never downloaded or flashed — controller-supplied firmware would brick non-Ubiquiti hardware — but the offered version becomes the one the device reports, so the controller's "Update Available" clears as it does for a real AP |
+| Firmware upgrade requests | Accepted virtually (2026-11-13): never downloaded or flashed — controller-supplied firmware would brick non-Ubiquiti hardware — but the offered version becomes the one the device reports, so the controller's "Update Available" clears as it does for a real AP. With `controller_updates` on (off by default) the button installs a newer openUF from the router's own feed instead |
 
 ### WiFi provisioning
 
@@ -194,6 +194,11 @@ USB extroot or a custom build with the crypto baked into squashfs.  Known-workin
   follows `eth0` once the AP conversion has added it, and a port VLAN on Port 1 would change the
   identity; the header has the three commands. ⚠️ The identity is not validated either; `u6iw`
   is the fallback. NAND flash, so space is a non-issue
+- **Cudy AP3000 Outdoor v1** (dual-band 802.11ax, MT7981 / mediatek-filogic, one socket and no switch)
+  — use `modelmap/cudy-ap3000outdoor-v1.lua`. Presents as a U6 In-Wall. Sent by Danixu (issue 2),
+  who runs three of them on OpenWrt 25.12.7 with three VLANs. ⚠️ Not run by this project. ⚠️ Two things
+  differ from the profile Danixu runs and have not been on the board: its one socket `eth0` is listed as
+  Port 1, and the LED is `green:status` (the DTS's running light) instead of `red:power`
 - **Xiaomi Mi Router AX3000T** (dual-band 802.11ax, 2x2, MT7981 / mediatek-filogic) — use
   `modelmap/xiaomi-ax3000t.lua`. Profile adopted from upstream (jonasevcik/openUF), where
   it is verified on the hardware: HE on both bands, 160 MHz on 5 GHz, DSA. Its four sockets

@@ -110,18 +110,26 @@ function M._dfs_reset_radio(radio, ifname)
 end
 
 -- Serve a pending dfs-reset request. Returns how many radios were moved.
-function M._maybe_service_dfs_reset(cfg)
+function M._maybe_service_dfs_reset(cfg, st)
 	if not M._dfs_reset_requested() then return 0 end
 	local ufuci, rrm, si = M._ucihelper, M._rrmscan, M._sysinfo
 	if not (ufuci and rrm and si and si.phy_channels) then return 0 end
 	local ok_r, radios = pcall(ufuci.get_radio_table, cfg and cfg.uap and cfg.uap.hwassign)
 	if not ok_r or type(radios) ~= "table" then return 0 end
+	-- A mesh child's uplink radio is on its parent's channel, wherever that
+	-- goes, not pushed off its own: the switch back failed and took every SSID
+	-- on the radio off the air for good (lab, 2026-12-28; the same rule in
+	-- vulturm/openUF 8e86a1b).
+	local mesh_radio
+	if st and st.backhaul_mode == "wireless" and ufuci.backhaul_uplink_sections then
+		mesh_radio = (ufuci.backhaul_uplink_sections()[1] or {}).radio
+	end
 	local moved = 0
 	for _, radio in ipairs(radios) do
 		-- 5 GHz only, as the firmware's own list_first_vaps_ifs 5 does: no
 		-- other band has DFS, so no other band can have been pushed off a
 		-- channel by radar.
-		if radio.radio == "na" and not radio.disabled then
+		if radio.radio == "na" and not radio.disabled and radio.name ~= mesh_radio then
 			local ok_if, ifname = pcall(ufuci.get_ifname_for_radio, radio.name)
 			if ok_if and ifname then
 				local ok_m, what = pcall(M._dfs_reset_radio, radio, ifname)
@@ -204,8 +212,14 @@ function M._rrm_tick(cfg, st)
 		-- only: the radar event comes off the control socket, so a DFS-only
 		-- site pays for the monitors and not for the subscriber.
 		if rrm_on or assoc_on then
-			pcall(rrm.collector_ensure,
-				assoc_on and {on_auth = M._assoctrack.forget_shell("m"), fdb = true} or nil)
+			-- The override's stale entries go whichever of the two wants the
+			-- collector; a client not in an accept file costs one grep.
+			local on_auth = M._ucihelper and M._ucihelper.mac_vlan_fdb_shell("m") or nil
+			if assoc_on then
+				local forget = M._assoctrack.forget_shell("m")
+				on_auth = on_auth and (forget .. "; " .. on_auth) or forget
+			end
+			pcall(rrm.collector_ensure, {on_auth = on_auth, fdb = assoc_on or nil})
 			-- A collector is wanted again, so whatever the latch learned about
 			-- there not being one no longer holds.
 			M._collector_reaped = false
@@ -557,7 +571,76 @@ end
 -- Runs only after an inform the controller answered.
 M.REPLAY_DELAYS = {30, 120, 600}
 local replay
+
+-- LuCI's "Save & Apply" waits for the browser to confirm (90 s). When it does
+-- not -- the change cost that browser its WiFi -- rpcd puts the whole old
+-- config file back, and with it goes any push that landed in between, while
+-- both sides go on reporting its cfgversion (lab 2026-12-29; the hazard is
+-- named in ipankajkumar93/flux auto-channel.uc). So a push that lands during
+-- that wait is kept, and applied again when exactly rpcd's copy is back. The
+-- controller cannot be asked: 10.6.106 takes over any version a connected AP
+-- reports. rpcd can leave its copy behind after a confirmed apply, hence the
+-- look at the content and the limit. In memory only, like the replay's copy.
+M.LUCI_CONFIGS = {"wireless", "network", "dhcp", "firewall", "system", "usteer"}
+M.LUCI_UNDO_SECS = 600
+local undo
+local function undo_arm(sys_raw, now)
+	undo = nil
+	if type(sys_raw) ~= "string" then return end
+	local old
+	for _, c in ipairs(M.LUCI_CONFIGS) do
+		local snap = M._read_file("/var/run/rpcd/snapshot-files/" .. c)
+		if snap and snap ~= M._read_file("/etc/config/" .. c) then
+			old = old or {}
+			old[c] = snap
+		end
+	end
+	undo = old and {sys = sys_raw, old = old, t = now}
+end
+local function undo_tick(st, cfg, now)
+	local w = undo
+	if not w then return false end
+	if now < w.t or now - w.t > M.LUCI_UNDO_SECS then undo = nil; return false end
+	for c, snap in pairs(w.old) do
+		if M._read_file("/etc/config/" .. c) == snap then
+			undo = nil
+			io.stderr:write("openuf: an unconfirmed LuCI change put the old /etc/config/" .. c
+				.. " back over the controller's settings -- applying them again\n")
+			local ok, err = pcall(M.handle_response, cjson.encode({_type = "setparam",
+				system_cfg = w.sys, cfgversion = st.cfgversion}), st, cfg)
+			if not ok then io.stderr:write("inform: that failed: " .. tostring(err) .. " -- " .. M.PUSH_HINT .. "\n") end
+			return true
+		end
+	end
+	return false
+end
+
+-- Something the WLANs are built with changed while openUF was down (a plugin):
+-- they have to be written again from the last push. From the kept copy, at
+-- this start (_run_apply_again); without a copy of the running version the
+-- controller is asked, which works only if it has seen the AP go away.
+function M._ask_again(st)
+	if not st.adopted or st.cfgversion == "" then return end
+	M._apply_again = M._state.kept_push(st.cfgversion)
+	if not M._apply_again then st.cfgversion = M.ASK_AGAIN end
+end
+
+function M._run_apply_again(st, cfg)
+	local sys = M._apply_again
+	if not sys then return end
+	M._apply_again = nil
+	io.stderr:write("openuf: applying the controller's last configuration again\n")
+	local ok, err = pcall(M.handle_response, cjson.encode({_type = "setparam",
+		system_cfg = sys, cfgversion = st.cfgversion}), st, cfg)
+	if not ok then io.stderr:write("inform: that failed: " .. tostring(err) .. " -- " .. M.PUSH_HINT .. "\n") end
+end
+
 function M._push_replay_arm(sys_raw, failed, now, cfgversion)
+	undo_arm(sys_raw, now)
+	if type(sys_raw) == "string" and cfgversion then
+		local ok, err = pcall(M._state.keep_push, cfgversion, sys_raw)
+		if not ok then io.stderr:write("inform: the push is not kept: " .. tostring(err) .. "\n") end
+	end
 	replay = nil
 	if type(sys_raw) ~= "string" or type(failed) ~= "table" or #failed == 0 then return end
 	local only = {}
@@ -567,11 +650,14 @@ function M._push_replay_arm(sys_raw, failed, now, cfgversion)
 end
 
 -- A later setparam that carries only a cfgversion: the replay must not write the older one back.
-function M._push_replay_cfgversion(v)
+function M._push_replay_cfgversion(v, old)
 	if replay then replay.cfgversion = v end
+	local sys = M._state.kept_push(old)
+	if sys then pcall(M._state.keep_push, v, sys) end
 end
 
 function M._push_replay_tick(st, cfg, now)
+	if undo_tick(st, cfg, now) then return true end
 	local r = replay
 	if not r or now < r.due then return false end
 	r.n = r.n + 1
@@ -877,7 +963,7 @@ M._FEATURES = {
 		forget_by = {none = "collector follows the live VAPs and tears its own nft table down"}},
 	-- The controller's nightly dfs-reset (syswrapper.sh dfs-reset): put a
 	-- radio a radar hit moved back on its configured DFS channel.
-	dfs_reset = {tick = function(st, cfg) pcall(M._maybe_service_dfs_reset, cfg) end,
+	dfs_reset = {tick = function(st, cfg) pcall(M._maybe_service_dfs_reset, cfg, st) end,
 		forget_by = {none = "one-shot request file from syswrapper"}},
 	-- Before the resyncs: opens their gates when the VAP set changed.
 	vap_watch = {tick = function() pcall(M._vap_watch, M._time()) end,
@@ -924,7 +1010,16 @@ M._FEATURES = {
 		forget_by = {vaps = true}},
 	-- Not verified on a mesh child: what a Forget does to its own uplink.
 	backhaul = {tick = function(st, cfg) pcall(M._backhaul_tick, st, cfg) end,
-		forget_by = {state = {"backhaul_ul", "backhaul_parent"}}},
+		forget_by = {state = {"backhaul_ul", "backhaul_parent", "backhaul_auto"}}},
+	-- openUF's own update from the controller's Update button (selfupdate.lua):
+	-- before build_json, which reports the version it may lower.
+	selfupdate = {tick = function(st, cfg)
+			pcall(function()
+				local now = M._upgraded_version(st, cfg) or M._last_version
+				if M._selfupdate and M._selfupdate.tick(st, cfg, now, M._time()) then M._state.save(st) end
+			end)
+		end,
+		forget_by = {state = {"version_held"}}},
 	uplinkmon = {tick = function(st, cfg) pcall(M._uplinkmon_resync, st, cfg) end,
 		forget_by = {state = {"uplinkmon_enabled", "uplinkmon_host", "uplinkmon_down"}}},
 	meshvlan = {tick = function(st, cfg) pcall(M._meshvlan_resync, st, cfg) end,
@@ -973,8 +1068,11 @@ M._FEATURES = {
 		forget_by = {state = {"sched_vaps_down"}}},
 	-- A radio on Auto whose hostapd channel selection gave up gets a channel
 	-- (acsguard.lua); a minute gate inside.
-	acsguard = {tick = function() pcall(M._acsguard_resync) end,
+	acsguard = {tick = function(st) pcall(M._acsguard_resync, st) end,
 		forget_by = {none = "its pin is a wireless option ucihelper.forget puts back to auto"}},
+	-- An SSID that should be on the air and is not: said in the log.
+	airwatch = {tick = function(st) pcall(M._airwatch, st) end,
+		forget_by = {none = "only logs; its memory follows the live SSIDs"}},
 	rrbguard = {tick = function() pcall(M._rrbguard_tick) end,
 		forget_by = {none = "watches hostapd's own socket; no controller setting"}},
 	-- An AP's disabled router services kept stopped (hostwatch._apguard_resync).
@@ -984,6 +1082,9 @@ M._FEATURES = {
 	-- _refresh_net_info: a DHCP lease that arrived after the daemon did).
 	net_info = {tick = function(st, cfg) pcall(M._refresh_net_info, st, cfg) end,
 		forget_by = {none = "reads the address; changes nothing"}},
+	-- Client addresses from their ARP, on the VAPs build_json just listed.
+	staip = {tick_late = function() pcall(M._staip.tick, M._time(), M._staip_devs) end,
+		forget = function() pcall(M._staip.teardown) end},
 	-- On the stations build_json just listed.
 	shaper = {tick_late = function(st)
 			local ok_sh, err_sh = pcall(M._shaper_resync, st)
@@ -1103,10 +1204,11 @@ end
 M._FEATURE_ORDER = {
 	tick = {"stun", "neighbours", "scan_job", "rrm", "dfs_reset", "vap_watch", "l2guard",
 		"bcfilt", "backhaul", "uplinkmon", "meshvlan", "guest", "guest_wg", "das", "hairpin",
-		"usteer", "block", "sched", "rrbguard", "acsguard", "apguard", "net_info", "ledstatus"},
-	tick_late = {"shaper"},
+		"usteer", "block", "sched", "rrbguard", "acsguard", "airwatch", "apguard", "net_info", "ledstatus",
+		"selfupdate"},
+	tick_late = {"shaper", "staip"},
 	forget = {"meshvlan", "switchvlan", "usteer", "ucihelper", "l2guard", "guest", "cron",
-		"snmp", "airtime", "led", "block", "shaper"},
+		"snmp", "airtime", "led", "block", "shaper", "staip"},
 	boot = {"block", "bcfilt", "locate", "led", "ledstatus", "airtime", "switchvlan", "l2guard",
 		"meshvlan", "guest"},
 }
@@ -1259,6 +1361,7 @@ function M._tick(st, cfg, ufhw, ctx)
 	-- after a drop would double from the stale, longer value.
 	ctx.interval = M._controller_interval or ctx.base_interval
 	pcall(M._write_status, st, {last_ok = M._time(), last_type = rtype})
+	if M._note_addr(st) then pcall(M._state.save, st) end
 	-- After the answer and outside the cycle's ucihelper pass, like a push.
 	local ok_rp, err_rp = pcall(M._push_replay_tick, st, cfg, M._time())
 	if not ok_rp then io.stderr:write("inform: push replay: " .. tostring(err_rp) .. "\n") end
@@ -1299,6 +1402,7 @@ function M.run(cfg, ufhw)
 				.. tostring(err_u) .. "\n")
 		end
 	end
+	if M._led then M._led._file = "/tmp/openuf-led-off" end
 	-- The model name ("U6IW"), for the beacon's AP name when the controller
 	-- pushes no device name (handle_response gets no ufhw).
 	M._model = ufhw and ufhw.uap and ufhw.uap.model or M._model
@@ -1345,10 +1449,16 @@ function M.run(cfg, ufhw)
 	M._sync_bootstrap_account(st.adopted, cfg and cfg.config and cfg.config.bootstrap_adopt_user)
 	M._reconcile_plugins(st, cfg)
 	M._migrate_legacy_rrb(st, cfg)
+	-- For an AP updated from an openUF that did not do this in its pushes.
+	if M._ucihelper and M._ucihelper.ensure_rrb_lan_iface then
+		pcall(M._ucihelper.ensure_rrb_lan_iface, cfg)
+	end
 	-- Each feature's kernel state a reboot lost, in the boot order
 	-- (M._FEATURES): blocklist, blocker rules, locate teardown, LED, airtime,
 	-- switch counters and MAC taps, l2guard, mesh VLAN ports, guest portal.
+	M._note_addr(st)
 	M._run_features("boot", st, cfg)
+	M._run_apply_again(st, cfg)
 
 	local socket = require("socket")
 	local ctx = {

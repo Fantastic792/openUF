@@ -82,6 +82,46 @@ end
 
 return {
 	{
+		name = "push replay: the last push is kept on disk, owner-only, and only for its version",
+		fn = function()
+			local h = fresh()
+			local inform, state = h.inform, h.inform._state
+			quiet(h, function()
+				local st = {adopted = true, cfgversion = ""}
+				inform.handle_response(push("v1"), st, CFG)
+				assert_eq(state.kept_push("v1"), SYS, "the push, unchanged")
+				assert_nil(state.kept_push("v0"), "another version's copy is not this configuration")
+				assert_eq(state.push_file(), "/tmp/last-push", "next to the state file")
+				local f = io.popen("ls -l " .. state.push_file()); local ls = f:read("*l"); f:close()
+				assert_contains(ls, "-rw-------", "it holds the WiFi keys")
+				inform.handle_response('{"_type":"setparam","mgmt_cfg":"cfgversion=v2\\n"}', st, CFG)
+				assert_eq(state.kept_push("v2"), SYS, "a version sent alone moves the copy along")
+				h.wifi_boom = true
+				inform.handle_response(push("v3", SYS .. "aaa.2.ssid=b\n"), st, CFG)
+				assert_nil(state.kept_push(st.cfgversion), "a failed push is not offered as applied")
+				inform._forget_controller({}, CFG, {})
+				assert_nil(io.open(state.push_file()), "a Forget removes it")
+			end)
+		end
+	},
+	{
+		name = "push replay: M.run applies a queued copy once, without the controller",
+		fn = function()
+			local h = fresh()
+			local inform = h.inform
+			quiet(h, function()
+				local st = {adopted = true, cfgversion = "v1"}
+				inform._apply_again = SYS
+				inform._run_apply_again(st, CFG)
+				assert_eq(h.reloads, 1, "the WLANs are written again")
+				assert_eq(st.cfgversion, "v1", "under the same version")
+				inform._run_apply_again(st, CFG)
+				assert_eq(h.reloads, 1, "once")
+			end)
+			os.remove(inform._state.push_file())
+		end
+	},
+	{
 		name = "test_replay_schedule",
 		fn = function()
 			local h = fresh()
@@ -277,6 +317,47 @@ return {
 				assert_true(h.inform._push_replay_tick(st, CFG, 30), "replayed")
 				assert_eq(mv, before + 1, "meshvlan re-runs after the replayed WiFi pass builds the bridges")
 			end)
+		end
+	},
+	{
+		name = "push replay: a push undone by LuCI's unconfirmed apply is applied again, once",
+		fn = function()
+			local M = dofile("openuf/inform.lua")
+			local files, sent = {}, {}
+			local C, S = "/etc/config/wireless", "/var/run/rpcd/snapshot-files/wireless"
+			M._read_file = function(p) return files[p] end
+			M.handle_response = function(raw) sent[#sent + 1] = require("cjson").decode(raw); return true end
+			local real = io.stderr
+			io.stderr = {write = function() end}
+			local st = {adopted = true, cfgversion = "v2"}
+			local ok, err = pcall(function()
+				local tick = M._push_replay_tick
+				files = {[C] = "pushed"}
+				M._push_replay_arm("sys1", {}, 0); files[C] = "before"
+				tick(st, CFG, 10); assert_eq(#sent, 0, "no apply was open: somebody's own change")
+				files = {[C] = "pushed", [S] = "before"}
+				M._push_replay_arm("sys2", {}, 20); tick(st, CFG, 30)
+				assert_eq(#sent, 0, "waiting for the confirm")
+				files = {[C] = "before"}
+				assert_true(tick(st, CFG, 40), "undone")
+				assert_eq(#sent, 1); assert_eq(sent[1].system_cfg, "sys2"); assert_eq(sent[1].cfgversion, "v2")
+				tick(st, CFG, 50); assert_eq(#sent, 1, "once")
+				-- Two pushes in one wait: the undo goes back to the same file.
+				files = {[C] = "pushed", [S] = "before"}
+				M._push_replay_arm("sys3", {}, 60); files[C] = "twice"; M._push_replay_arm("sys4", {}, 70)
+				files[C] = "before"; tick(st, CFG, 80)
+				assert_eq(sent[2].system_cfg, "sys4", "the newer push")
+				-- Confirmed: rpcd may leave its copy behind, and nothing comes back.
+				files = {[C] = "pushed", [S] = "before"}
+				M._push_replay_arm("sys5", {}, 100); tick(st, CFG, 701)
+				files[C] = "before"; tick(st, CFG, 702)
+				assert_eq(#sent, 2, "ten minutes later it is somebody's own change")
+				files[C] = "pushed"; M._push_replay_arm("sys6", {}, 710); M._push_replay_arm(nil)
+				files[C] = "before"; tick(st, CFG, 720)
+				assert_eq(#sent, 2, "forgotten with the controller")
+			end)
+			io.stderr = real
+			if not ok then error(err, 0) end
 		end
 	},
 }

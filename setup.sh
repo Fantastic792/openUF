@@ -965,6 +965,9 @@ INFORM_URL=""
 case "$OPT_CONTROLLER" in
 	"")            INFORM_URL="" ;;
 	http://*|https://*) INFORM_URL=$OPT_CONTROLLER ;;
+	# IPv6: as [address], or bare (two colons or more), which has no port.
+	\[*)           INFORM_URL="http://$OPT_CONTROLLER/inform" ;;
+	*:*:*)         INFORM_URL="http://[$OPT_CONTROLLER]:8080/inform" ;;
 	*:*)           INFORM_URL="http://$OPT_CONTROLLER/inform" ;;
 	*)             INFORM_URL="http://$OPT_CONTROLLER:8080/inform" ;;
 esac

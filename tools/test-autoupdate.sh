@@ -1,0 +1,113 @@
+#!/bin/sh
+# Tests for openuf/hook/openuf-autoupdate.sh with a fake root and a fake apk.
+# Run by tools/test-packaging.sh; the cases run side by side.
+SRC=$(cd "$(dirname "$0")/.." && pwd)/openuf/hook/openuf-autoupdate.sh
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+
+mk() { # case: a root with openUF 1.0.0 and a feed that holds 1.0.1
+	r=$T/$1; mkdir -p "$r/bin" "$r/tmp" "$r/usr/lib/openuf" "$r/etc/init.d" "$r/etc/config" "$r/etc/openuf" \
+		"$r/etc/apk/repositories.d" "$r/lib/apk/db" "$r/lib/apk/packages"
+	echo "https://x/openUF/apk/packages.adb" > "$r/etc/apk/repositories.d/openuf.list"
+	echo 1.0.0 > "$r/usr/lib/openuf/VERSION"; echo old > "$r/usr/lib/openuf/inform.lua"; echo mine > "$r/etc/config/openuf"
+	printf '/usr/lib/openuf/VERSION\n/usr/lib/openuf/inform.lua\n/etc/config/openuf\n' > "$r/lib/apk/packages/openuf.list"
+	echo db-old > "$r/lib/apk/db/installed"; printf 'luci\nopenuf\n' > "$r/etc/apk/world"
+	cat > "$r/bin/apk" <<'A'
+#!/bin/sh
+R=$OPENUF_ROOT; [ "$1" = --wait ] && shift 2
+echo "$*" >> "$R/calls"
+case "$*" in
+	update) # What apk prints when a list fails: its URL, then a summary; it exits with their number.
+		[ -f "$R/offline" ] && exit 1
+		[ -f "$R/stale" ] && echo "WARNING: updating $(cat "$R/stale"): unexpected end of file"
+		echo "0 unavailable, 1 stale; 11252 distinct packages available"
+		[ ! -f "$R/stale" ] ;;
+	"list -u openuf") [ -f "$R/current" ] || echo "openuf-1.0.1-r1 noarch {feed/openuf} (GPL) [upgradable from: openuf-1.0.0-r1]" ;;
+	"add --simulate "*) echo "(1/1) Upgrading openuf (1.0.0-r1 -> 1.0.1-r1)"; cat "$R/plan" 2>/dev/null; echo "OK: 40 MiB in 200 packages" ;;
+	"add "*) [ -f "$R/noinstall" ] && exit 1
+		echo 1.0.1 > "$R/usr/lib/openuf/VERSION"; echo new > "$R/usr/lib/openuf/inform.lua"; echo x > "$R/usr/lib/openuf/extra.lua"
+		echo /usr/lib/openuf/extra.lua >> "$R/lib/apk/packages/openuf.list"
+		echo db-new > "$R/lib/apk/db/installed"; [ -f "$R/meddle" ] && (sleep 1; echo db-other > "$R/lib/apk/db/installed") >/dev/null 2>&1 & printf 'luci\nopenuf=1.0.1-r1\n' > "$R/etc/apk/world" ;;
+esac
+A
+	# The daemon: a status file whose last_ok moves on, unless this case breaks it.
+	cat > "$r/etc/init.d/openuf" <<'A'
+#!/bin/sh
+R=$OPENUF_ROOT; echo restart >> "$R/restarts"
+[ -f "$R/deaf" ] && grep -q new "$R/usr/lib/openuf/inform.lua" && { echo "last_ok=0" > "$R/tmp/openuf-status"; exit 0; }
+[ -f "$R/broken" ] && grep -q new "$R/usr/lib/openuf/inform.lua" && exit 0
+(for i in 100 102 104 106; do echo "last_ok=$i" > "$R/tmp/openuf-status"; sleep 1; done) >/dev/null 2>&1 &
+A
+	printf '#!/bin/sh\nexit 0\n' > "$r/bin/logger"
+	# As strict as OpenWrt's busybox tar: no long options.
+	printf '#!/bin/sh\ncase "$*" in *--*) echo "tar: unrecognized option" >&2; exit 1 ;; esac\nexec %s "$@"\n' "$(command -v tar)" > "$r/bin/tar"
+	chmod +x "$r/bin/tar" "$r/bin/apk" "$r/bin/logger" "$r/etc/init.d/openuf"
+}
+go() { r=$T/$1; shift; PATH="$r/bin:$PATH" OPENUF_ROOT=$r OPENUF_START_SECS=2 OPENUF_ANSWER_SECS=4 OPENUF_STEADY_SECS=2 sh "$SRC" "$@"; }
+is() { # case, what, got, expected
+	if [ "$3" = "$4" ]; then echo "PASS  autoupdate $1: $2"; else echo "FAIL  autoupdate $1: $2 (got: $3, expected: $4)"; fi; }
+ver() { cat "$T/$1/usr/lib/openuf/VERSION"; }
+failed() { cat "$T/$1/etc/openuf/update-failed" 2>/dev/null; }
+
+look() {
+	mk look; go look look; is look "names the newer version" "$(cat "$T/look/tmp/openuf-offer")" 1.0.1
+	go look look; is look "refreshes the lists once a day" "$(grep -c '^update$' "$T/look/calls")" 1
+	touch "$T/look/current"; go look look; is look "nothing newer is an empty answer" "$(cat "$T/look/tmp/openuf-offer"; echo end)" end
+	mk offl; echo 1.0.1 > "$T/offl/tmp/openuf-offer"; touch "$T/offl/offline"; go offl look
+	is look "offline keeps the last answer" "$(cat "$T/offl/tmp/openuf-offer")" 1.0.1
+	mk other; echo https://downloads.openwrt.org/x/packages.adb > "$T/other/stale"; go other look
+	is other "another feed's failure does not hide our update" "$(cat "$T/other/tmp/openuf-offer")" 1.0.1
+	go other refresh; is other "refresh: our list is fresh" $? 0
+	mk ours; echo https://x/openUF/apk-beta/packages.adb > "$T/ours/stale"; go ours refresh; is ours "refresh: our own feed failed" $? 1
+	go offl refresh; is offl "refresh: no answer at all" $? 1
+	mk nofeed; rm "$T/nofeed/etc/apk/repositories.d/openuf.list"; go nofeed look
+	is look "no feed offers nothing" "$(cat "$T/nofeed/tmp/openuf-offer"; ls "$T/nofeed/calls" 2>/dev/null; echo end)" end
+}
+good() {
+	mk good; go good run 1.0.1; is good "exit" $? 0
+	is good "version" "$(ver good)" 1.0.1
+	is good "no failure mark" "$(failed good)" ""
+	is good "not pinned" "$(tr '\n' ' ' < "$T/good/etc/apk/world")" "luci openuf "
+	is good "only openUF asked for" "$(grep '^add openuf' "$T/good/calls")" "add openuf=1.0.1-r1"
+	is good "never --upgrade" "$(grep -c -e --upgrade "$T/good/calls")" 0
+	is good "the copy is gone" "$(ls "$T/good/tmp" | grep -c rollback)" 0
+}
+back() { # case, flag file, reason
+	mk "$1"; touch "$T/$1/$2"; go "$1" run 1.0.1; is "$1" "exit" $? 1
+	is "$1" "old version back" "$(ver "$1") $(cat "$T/$1/usr/lib/openuf/inform.lua")" "1.0.0 old"
+	is "$1" "new files gone" "$(ls "$T/$1/usr/lib/openuf" | grep -c extra)" 0
+	is "$1" "package database back" "$(cat "$T/$1/lib/apk/db/installed") $(tr '\n' ' ' < "$T/$1/etc/apk/world")" "db-old luci openuf "
+	is "$1" "settings untouched" "$(cat "$T/$1/etc/config/openuf")" mine
+	is "$1" "marked as tried" "$(failed "$1")" "1.0.1 $3"
+}
+refuse() { # case, plan line
+	mk "$1"; echo "$2" > "$T/$1/plan"; go "$1" run 1.0.1
+	is "$1" "refused: $2" "$(ver "$1") $(grep -c '^add openuf' "$T/$1/calls") $(failed "$1" | cut -c1-37)" "1.0.0 0 1.0.1 would change more than openUF: "
+}
+other() {
+	mk dep; echo "(2/2) Installing luasec (1.3.2-r1)" > "$T/dep/plan"; go dep run 1.0.1; is dep "a new plain dependency is fine" "$(ver dep)" 1.0.1
+	mk stale; go stale run 1.0.2; is stale "another version than the feed's is refused" "$(ver stale) $(failed stale)" "1.0.0 1.0.2 is not what the feed offers now"
+	mk med; touch "$T/med/broken" "$T/med/meddle"; go med run 1.0.1
+	is med "another install in between keeps its database entry" "$(ver med) $(cat "$T/med/lib/apk/db/installed")" "1.0.0 db-other"
+	mk busy; mkdir "$T/busy/tmp/openuf-rollback"; go busy run 1.0.1; is busy "one at a time" "$(ver busy) $(failed busy)" "1.0.0 "
+}
+own() { # `openuf install-update`
+	mk own; printf 'luci\nopenuf=1.0.0-r1\n' > "$T/own/etc/apk/world"; go own own
+	is own "installs the exact version, lists refreshed first" "$(ver own) $(grep -v '^list' "$T/own/calls" | tr '\n' ',')" "1.0.1 update,add --simulate openuf=1.0.1-r1,add openuf=1.0.1-r1,"
+	is own "not pinned, an old pin goes too" "$(tr '\n' ' ' < "$T/own/etc/apk/world")" "luci openuf "
+	is own "the log ends with the result" "$(tail -1 "$T/own/tmp/openuf-update.log")" "exit 0"
+	mk ownup; echo "(2/2) Upgrading libubox (1-r1 -> 2-r1)" > "$T/ownup/plan"; go ownup own
+	is ownup "anything else upgraded: nothing is installed, the log says why" "$(ver ownup) $(grep -c '^add openuf' "$T/ownup/calls") $(grep -c 'would change more than openUF: Upgrading libubox' "$T/ownup/tmp/openuf-update.log") $(tail -1 "$T/ownup/tmp/openuf-update.log")" "1.0.0 0 1 exit 1"
+	mk owncur; touch "$T/owncur/current"; go owncur own
+	is owncur "nothing newer installs nothing" "$(grep -c '^add' "$T/owncur/calls") $(tail -1 "$T/owncur/tmp/openuf-update.log")" "0 exit 0"
+	mk ownbusy; mkdir "$T/ownbusy/tmp/openuf-rollback"; go ownbusy own
+	is ownbusy "not while the controller's update runs" "$(ver ownbusy) $(grep -c '^add' "$T/ownbusy/calls" 2>/dev/null)" "1.0.0 "
+}
+own > "$T/o7" & look > "$T/o1" & good > "$T/o2" &
+back broken broken "the new daemon did not run" > "$T/o3" &
+back deaf deaf "the controller did not answer the new daemon" > "$T/o4" &
+back noinst noinstall "the package was not installed" > "$T/o5" &
+{ refuse purge "(2/2) Purging usteer (1.0-r1)"; refuse up "(2/2) Upgrading lua (5.1-r1 -> 5.1-r2)"
+  refuse kmod "(2/2) Installing kmod-ifb (6.12-r1)"; refuse down "(2/2) Downgrading iw (6-r1 -> 5-r1)"; other; } > "$T/o6" &
+wait
+cat "$T"/o?
+! cat "$T"/o? | grep -q '^FAIL'

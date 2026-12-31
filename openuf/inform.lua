@@ -53,6 +53,7 @@ local airtime   = _require_sibling("airtime")
 local backhaul  = _require_sibling("backhaul")
 local meshvlan  = _require_sibling("meshvlan")
 local assoctrack = _require_sibling("assoctrack")
+local staip      = _require_sibling("staip")
 local satisfaction = _require_sibling("satisfaction")
 local minrssi   = _require_sibling("minrssi")
 local loadbalance = _require_sibling("loadbalance")
@@ -66,6 +67,7 @@ local guestportal = _require_sibling("guestportal")
 local das       = _require_sibling("das")
 local snmp      = _require_sibling("snmp")
 local hangwatch = _require_sibling("hangwatch")
+local selfupdate = _require_sibling("selfupdate")
 
 local M = {}
 local util = package.loaded["openuf.util"]
@@ -105,6 +107,7 @@ M._airtime    = airtime
 M._backhaul   = backhaul
 M._meshvlan   = meshvlan
 M._assoctrack = assoctrack
+M._staip      = staip
 M._satisfaction = satisfaction
 M._stun      = stun
 M._rrbguard  = rrbguard
@@ -112,6 +115,7 @@ M._guestportal = guestportal
 M._das       = das
 M._snmp      = snmp
 M._hangwatch = hangwatch
+M._selfupdate = selfupdate
 
 -- In-memory only: 802.11k beacon-report neighbours, keyed by BSSID, plus the
 -- flat list build_json merges from. Clients report asynchronously and only
@@ -264,6 +268,11 @@ M._run_cmd = util.capture
 
 -- Injectable: sysfs reader for the per-netdev link attributes below.
 M._read_file = util.read_file
+-- The cfgversion that makes the controller push again, at a start only: while
+-- an AP is connected the controller (10.6.106) takes over whatever version it
+-- reports, and pushes nothing. Not "": an empty one it takes over makes it push
+-- on every inform later. "0" at a start gave exactly one push (lab, 2026-12-29).
+M.ASK_AGAIN = "0"
 
 -- Negotiated link speed in Mbit/s for a netdev, or nil when the kernel can't
 -- report one (interface down, or a virtual device with no PHY -- reading
@@ -539,16 +548,19 @@ function M.parse_packet(raw, st)
 		end))
 	end
 
-	-- pkt_version = parse_uint32_be(raw, 5)  -- currently unused
+	-- The stock firmware's own checks (jonasevcik/openUF eee1eb4, from mcad): the
+	-- version, a payload exactly as long as the header says, no CBC while GCM is on.
+	local version = parse_uint32_be(raw, 5)
+	if version ~= PKT_VERSION then error("inform: packet version " .. version) end
 	-- mac         = raw:sub(9, 14)            -- currently unused
 	local flags      = parse_uint16_be(raw, 15)
 	local iv         = raw:sub(17, 32)
 	-- data_version = parse_uint32_be(raw, 33) -- currently unused
 	local payload_len = parse_uint32_be(raw, 37)
-	local payload     = raw:sub(41, 40 + payload_len)
+	local payload     = raw:sub(41)
 
-	if #payload < payload_len then
-		error("inform: truncated payload")
+	if #payload ~= payload_len then
+		error("inform: payload size " .. #payload .. ", the header says " .. payload_len)
 	end
 
 	-- A reply without the encrypted flag is refused: parsing it as plain
@@ -570,6 +582,9 @@ function M.parse_packet(raw, st)
 			local tag = payload:sub(#payload - 15)
 			payload = crypto.aes_gcm_decrypt(key, iv, ct, tag, aad)
 		else
+			if st.use_gcm and crypto.gcm_available() then
+				error("inform: CBC reply while GCM is on")
+			end
 			payload = crypto.aes_cbc_decrypt(key, iv, payload)
 		end
 	end
@@ -790,6 +805,66 @@ local function _windowed_cu(name, s)
 	return now.out[1], now.out[2], now.out[3]
 end
 
+-- The MACs that need a host entry on the uplink bridge (switchvlan's
+-- reconcile_host_fdb explains the flood it stops): every host the AP can see
+-- right now behind a VLAN-aware bridge other than the uplink's -- the live
+-- stations of its VAPs, and what the nft tap saw on a moved socket that still
+-- has carrier. Empty when the uplink bridge is itself VLAN-aware or cannot
+-- be read: the premise (uplink lookups at VID 0) does not hold, and any entry
+-- openUF installed earlier is withdrawn.
+--
+-- Never a MAC the uplink bridge has learned on one of its own ports: that host
+-- is on the management network, and a host entry would swallow its frames.
+-- Every input is already in hand for this pass (the station loop, the FDB dump
+-- and tap read the port loop took); the only new reads are one sysfs flag per
+-- bridge.
+function M._host_fdb_want(uplink_bridge, sta_where, moved_socks, self_macs)
+	local si = M._sysinfo
+	if si.bridge_vlan_filtering(uplink_bridge) ~= false then return {} end
+	local aware = {}
+	local function is_aware(br)
+		if not br or br == uplink_bridge then return false end
+		if aware[br] == nil then aware[br] = si.bridge_vlan_filtering(br) == true end
+		return aware[br]
+	end
+	local want = {}
+	for mac, ifname in pairs(sta_where or {}) do
+		local ok, br = pcall(si.bridge_of, ifname)
+		if ok and is_aware(br) then want[mac:lower()] = true end
+	end
+	local tap
+	for _, s in ipairs(moved_socks or {}) do
+		if s.up and is_aware(s.bridge) then
+			tap = tap or si.nft_tap()
+			for _, mac in ipairs((tap and tap.macs or {})[s.ifname] or {}) do
+				want[mac:lower()] = true
+			end
+		end
+	end
+	if next(want) == nil then return want end
+	local learned = si.bridge_fdb_ports(uplink_bridge)
+	for mac in pairs(want) do
+		if learned[mac] or (self_macs and self_macs[mac]) then want[mac] = nil end
+	end
+	return want
+end
+
+-- A client's address: what its own ARP said (staip.lua), else the AP's table.
+function M._sta_ip(mac)
+	local ip = M._staip.ip(mac)
+	if ip then return ip end
+	local ok, arp = pcall(M._sysinfo._ip_by_mac)
+	return ok and type(mac) == "string" and arp[mac:lower()] or nil
+end
+
+-- The VLAN of the bridge a client's netdev is in: br-openuf<vid>'s, or 1 for
+-- any other bridge (the native network). nil when it is in none.
+function M._sta_vlan(dev)
+	local ok, br = pcall(M._sysinfo.bridge_of, dev)
+	if not (ok and type(br) == "string") then return nil end
+	return tonumber(br:match("^br%-openuf(%d+)$")) or 1
+end
+
 -- Build the inform JSON payload.
 -- st: current state table
 -- cfg: device configuration (from conf.lua)
@@ -851,6 +926,10 @@ function M.build_json(st, cfg, ufhw)
 	-- wireless client bridged into br-lan (and thus also visible in the
 	-- bridge FDB) is never double-reported as a wired client too.
 	local station_macs = {}
+	-- Each live station's netdev ({[mac] = ifname}), from the same loop: the
+	-- uplink-bridge host entries below are kept for the stations of a
+	-- VLAN-aware VLAN bridge only while they are actually there.
+	local sta_where = nil
 	-- WiFi Experience tallies, one per VAP, filled by the per-VAP station
 	-- loop further down: all of them for the device's score, and per radio
 	-- for that radio's (see satisfaction.lua).
@@ -1264,7 +1343,6 @@ function M.build_json(st, cfg, ufhw)
 							band       = radio.radio,
 							channel    = net.channel,
 							freq       = net.freq,
-							rssi       = net.signal,
 							signal     = net.signal,
 							-- The Environment tab's "Ch. Width" column reads
 							-- this directly and renders nothing at all when
@@ -1330,6 +1408,12 @@ function M.build_json(st, cfg, ufhw)
 								site_ssids = rrm_site,
 							})
 					end
+					-- As UniFi firmware sends it here: dB over a fixed -96
+					-- floor, not the dBm of `signal` (vulturm/openUF 7b4baf0).
+					for _, e in ipairs(scan_table) do
+						e.rssi  = M._satisfaction.snr(e.signal)
+						e.noise = M._satisfaction.NOISE_FLOOR_MIN
+					end
 					scan_radio_table[#scan_radio_table + 1] = {
 						radio      = radio.radio,
 						name       = radio.name,
@@ -1371,6 +1455,8 @@ function M.build_json(st, cfg, ufhw)
 		local minrssi_obs = {}
 		-- Load balance: every station on a radio that has it on.
 		local lb_obs = {}
+		-- The netdevs whose ARP staip.lua learns client addresses from.
+		local staip_devs = {}
 		-- Every station, for the roam reports' view of who is here
 		-- (assoctrack.observe).
 		local here_obs = {}
@@ -1496,6 +1582,9 @@ function M.build_json(st, cfg, ufhw)
 				end
 			end
 			local is_backhaul_vap = (vap.usage == "uplink" or vap.usage == "downlink")
+			if not is_backhaul_vap then
+				for _, dev in ipairs(ok_if and ifnames or {}) do staip_devs[dev] = true end
+			end
 			-- Per-VAP traffic/retry counters ("Air Stats" in the controller
 			-- UI) -- confirmed real field names via the decompiled vap-stats
 			-- DTO (cVbZoFIZsWYaVCquTr$QCtdvLKOBb): rx_bytes/rx_packets/
@@ -1627,6 +1716,9 @@ function M.build_json(st, cfg, ufhw)
 					-- BSS; serialno names the parent device, which is how the
 					-- controller attributes the wireless uplink (nil otherwise).
 					serialno = sta.serialno,
+					-- As a U7 sends them, clients only. vlan_id 1 = native network.
+					ip         = not is_backhaul_vap and M._sta_ip(sta.mac) or nil,
+					vlan_id    = not is_backhaul_vap and M._sta_vlan(sta_dev[sta_i]) or nil,
 					active     = true,
 					mac        = sta.mac,
 					-- Guest portal state; see M._guest_sta_authorized.
@@ -1822,6 +1914,7 @@ function M.build_json(st, cfg, ufhw)
 			if not ok_if then shape_obs.complete = false end
 		end
 		M._shape_obs = shape_obs
+		sta_where = shape_obs.where
 		-- Minimum RSSI's kick: one-shot deauth (ucihelper.kick_station), no
 		-- block; hostapd's rssi_reject_assoc_rssi keeps the client from
 		-- coming straight back.
@@ -1852,6 +1945,7 @@ function M.build_json(st, cfg, ufhw)
 				 end})
 		end
 		if M._assoctrack then pcall(M._assoctrack.observe, here_obs, uptime) end
+		M._staip_devs = staip_devs
 		-- Each radio's WiFi Experience, beside its channel utilisation in
 		-- athstats: the controller builds radio_table_stats' satisfaction
 		-- from athstats.satisfaction (default -1, devmgr), and the firmware
@@ -1954,6 +2048,8 @@ function M.build_json(st, cfg, ufhw)
 	local cpu_iface = iface_by_name[cfg and cfg.net and cfg.net.lan_cpueth]
 
 	local port_table = {}
+	-- Sockets openUF moved out of the uplink bridge, for _host_fdb_want.
+	local moved_socks = {}
 	for _, p in ipairs(ports) do
 		local phys = uplink_phys and M._switchvlan
 			and M._switchvlan.resolve_swport(cfg, p.swport) or nil
@@ -2094,6 +2190,10 @@ function M.build_json(st, cfg, ufhw)
 				-- forks `nft` at all.
 				local allow_tap = (uplink_bridge ~= nil and sock_bridge ~= nil
 					and sock_bridge ~= uplink_bridge)
+				if allow_tap then
+					moved_socks[#moved_socks + 1] = {ifname = p.ifname,
+						bridge = sock_bridge, up = entry.up}
+				end
 				-- Which VLAN this socket carries, read off the bridge openUF
 				-- moved it into rather than plumbed down from the push: that
 				-- bridge IS the VLAN (ucihelper names it br-openuf<vid>), so
@@ -2110,6 +2210,13 @@ function M.build_json(st, cfg, ufhw)
 			end
 		end
 		port_table[#port_table + 1] = entry
+	end
+	if uplink_bridge and M._switchvlan and M._switchvlan.reconcile_host_fdb then
+		pcall(function()
+			M._switchvlan.reconcile_host_fdb(uplink_bridge,
+				M._host_fdb_want(uplink_bridge, sta_where, moved_socks, self_macs),
+				M._sysinfo.bridge_host_macs(uplink_bridge))
+		end)
 	end
 
 	-- lldp_table (field names confirmed against the real controller's OXMua
@@ -2680,11 +2787,10 @@ end
 -- by default (iface.uc's final `wpa_pairwise ??= 'CCMP'`), so carrying it
 -- would add a suffix that changes nothing and mask a genuine default.
 --
--- "TKIP CCMP" is deliberately declined: it appears only on a WPA1-mode WLAN,
--- openUF maps no controller security value to WPA1 at all, and TKIP is
--- forbidden by both WPA2 and WPA3 certification. Anything else unrecognised is
--- nil, which leaves the default in place rather than writing a cipher the
--- driver may not have.
+-- "TKIP CCMP" is deliberately declined: it appears only on a WPA1 WLAN, which
+-- openUF runs as WPA2, and WPA2 and WPA3 certification forbid TKIP. Anything
+-- else unrecognised is nil, which leaves the default in place rather than
+-- writing a cipher the driver may not have.
 local PAIRWISE_SUFFIX = {
 	["CCMP-256"] = "ccmp256",
 	["GCMP"]     = "gcmp",
@@ -2745,16 +2851,22 @@ local function _wire_mac_vlans(a)
 	return #out > 0 and out or nil
 end
 
+-- The <k> that pat captures from the keys of a, in number order. Strings, as
+-- they came: a number would look "01" up again as "1".
+local function _wire_indices(a, pat)
+	local idxs = {}
+	for k in pairs(a) do
+		idxs[#idxs + 1] = k:match(pat)
+	end
+	table.sort(idxs, function(x, y) return tonumber(x) < tonumber(y) end)
+	return idxs
+end
+
 -- aaa.<n>.sae.groups.<k>.group, in index order, as hostapd's space-separated
 -- sae_groups; nil unless sae.has_groups is on and every entry is a number.
 local function _wire_sae_groups(a)
 	if not _wire_bool(a["sae.has_groups"]) then return nil end
-	local idxs = {}
-	for k in pairs(a) do
-		local i = k:match("^sae%.groups%.(%d+)%.group$")
-		if i then idxs[#idxs + 1] = tonumber(i) end
-	end
-	table.sort(idxs)
+	local idxs = _wire_indices(a, "^sae%.groups%.(%d+)%.group$")
 	local out = {}
 	for _, i in ipairs(idxs) do
 		local g = a["sae.groups." .. i .. ".group"]
@@ -2823,12 +2935,7 @@ end
 
 local function _wire_radius(a)
 	local function servers(kind, default_port)
-		local idxs = {}
-		for k in pairs(a) do
-			local i = k:match("^radius%." .. kind .. "%.(%d+)%.ip$")
-			if i then idxs[#idxs + 1] = tonumber(i) end
-		end
-		table.sort(idxs)
+		local idxs = _wire_indices(a, "^radius%." .. kind .. "%.(%d+)%.ip$")
 		local out = {}
 		for _, i in ipairs(idxs) do
 			local pfx = "radius." .. kind .. "." .. i .. "."
@@ -2850,7 +2957,7 @@ local function _wire_radius(a)
 				why = "missing or oversized shared secret"
 			end
 			if why then
-				io.stderr:write(("inform: dropping RADIUS %s server %d -- %s\n")
+				io.stderr:write(("inform: dropping RADIUS %s server %s -- %s\n")
 					:format(kind, i, why))
 			else
 				out[#out + 1] = {ip = ip, port = port, secret = secret}
@@ -3287,12 +3394,7 @@ end
 -- takes one client, so relaying would cut that server off; the direct path
 -- stays. Their .secret is not read: hostapd checks das.secret.
 local function _wire_dad_clients(a)
-	local idxs = {}
-	for k in pairs(a) do
-		local i = k:match("^radius%.dad%.client%.(%d+)%.cidr$")
-		if i then idxs[#idxs + 1] = tonumber(i) end
-	end
-	table.sort(idxs)
+	local idxs = _wire_indices(a, "^radius%.dad%.client%.(%d+)%.cidr$")
 	local out = {}
 	for _, i in ipairs(idxs) do
 		local c = a["radius.dad.client." .. i .. ".cidr"]
@@ -3423,7 +3525,10 @@ function M._parse_wifi_system_cfg(sys_raw)
 				-- Transmit Power Low/Medium arrive as txpower=auto plus
 				-- txpower_mode=low|medium: the mode wins, rf_config turns it
 				-- into dBm below the radio's max (High is plain auto = max).
-				tx_power = ((r.txpower_mode == "low" or r.txpower_mode == "medium") and r.txpower_mode)
+				-- Mode auto wins over a number: the controller keeps sending the
+				-- last Custom dBm after the switch back (vulturm/openUF b53798d).
+				tx_power = ((r.txpower_mode == "low" or r.txpower_mode == "medium" or r.txpower_mode == "auto")
+						and r.txpower_mode)
 					or tonumber(r.txpower) or (r.txpower == "auto" and "auto" or nil),
 				-- nil for an absent/unrecognized token, leaving htmode alone.
 				htmode   = _htmode_from_ieee_mode(r.ieee_mode),
@@ -3552,10 +3657,14 @@ function M._parse_wifi_system_cfg(sys_raw)
 				end
 			end
 			table.sort(macs)
-			mac_filter_by_dev[e.devname] = {
-				policy = e["acl.policy"],
-				macs   = macs,
-			}
+			local policy = e["acl.policy"]
+			if policy == "allow" or policy == "deny" then
+				mac_filter_by_dev[e.devname] = {policy = policy, macs = macs}
+			else
+				-- OpenWrt 25.12 drops the whole radio on any other macfilter.
+				io.stderr:write(("inform: macacl: unknown policy %q on %s -- no MAC filter there\n")
+					:format(tostring(policy), e.devname))
+			end
 		end
 	end
 
@@ -3788,6 +3897,8 @@ function M._parse_wifi_system_cfg(sys_raw)
 			elseif wpa3_support then
 				not_open = "Enhanced Open without an OWE key management"
 			end
+		elseif a.wpa ~= nil and not is_enterprise and not a.wpa:match("^[123]$") then
+			not_open = "WPA version " .. a.wpa
 		end
 		if not_open and w.ssid then
 			io.stderr:write(("inform: skipping WLAN %q -- %s is not supported,"
@@ -3824,7 +3935,9 @@ function M._parse_wifi_system_cfg(sys_raw)
 				end
 			elseif owe_transition or (a.wpa == nil and akm:find("OWE", 1, true)) then
 				security = "owe"
-			elseif a.wpa == "2" or a.wpa == "3" then
+			elseif a.wpa ~= nil then
+				-- 1 = WPA1, 2 = WPA2, 3 = both; all of them run as WPA2
+				-- (owner, 2026-12-30), unless a key below says WPA3.
 				local has_sae = akm:find("SAE", 1, true) ~= nil
 				local has_psk = akm:find("PSK", 1, true) ~= nil
 				-- WPA3 rides on its OWN keys, and the akm set alone cannot
@@ -3839,7 +3952,6 @@ function M._parse_wifi_system_cfg(sys_raw)
 				elseif wpa3_support then security = "wpa3"
 				elseif has_sae and has_psk then security = "wpa2/wpa3"
 				elseif has_sae then security = "wpa3"
-				elseif a.wpa == "3" then security = "wpa3"
 				else security = "wpa2" end
 			end
 			-- VLAN-tagged SSIDs bridge onto a per-VLAN bridge device named
@@ -3945,12 +4057,7 @@ function M._parse_wifi_system_cfg(sys_raw)
 			local ppsk
 			if _wire_bool(a["wpa.psk_file.status"]) and security ~= "open"
 					and security ~= "owe" and not is_enterprise then
-				local idxs = {}
-				for k in pairs(a) do
-					local i = k:match("^wpa%.psk_file%.(%d+)%.psk$")
-					if i then idxs[#idxs + 1] = tonumber(i) end
-				end
-				table.sort(idxs)
+				local idxs = _wire_indices(a, "^wpa%.psk_file%.(%d+)%.psk$")
 				for _, i in ipairs(idxs) do
 					local key = a["wpa.psk_file." .. i .. ".psk"]
 					local vid_raw = a["wpa.psk_file." .. i .. ".vlanid"]
@@ -3965,7 +4072,7 @@ function M._parse_wifi_system_cfg(sys_raw)
 						ppsk = ppsk or {}
 						ppsk[#ppsk + 1] = {key = key, vid = vid}
 					else
-						io.stderr:write(("inform: WLAN %q: skipping private pre-shared key %d "
+						io.stderr:write(("inform: WLAN %q: skipping private pre-shared key %s "
 							.. "(%s)\n"):format(w.ssid, i,
 							key_ok and ("bad VLAN id " .. tostring(vid_raw))
 								or "passphrase is not 8-63 characters or 64 hex digits"))
@@ -3980,12 +4087,7 @@ function M._parse_wifi_system_cfg(sys_raw)
 			-- lines (6.8.2 ubntbox); OpenWrt's wifi-station writes the same
 			-- key to the SAE and the PSK file, so they join the private keys.
 			if security ~= "open" and security ~= "owe" then
-				local idxs = {}
-				for k in pairs(a) do
-					local i = k:match("^sae%.psk%.(%d+)%.psk$")
-					if i then idxs[#idxs + 1] = tonumber(i) end
-				end
-				table.sort(idxs)
+				local idxs = _wire_indices(a, "^sae%.psk%.(%d+)%.psk$")
 				for _, i in ipairs(idxs) do
 					local pre = "sae.psk." .. i .. "."
 					local key = a[pre .. "psk"]
@@ -4009,7 +4111,7 @@ function M._parse_wifi_system_cfg(sys_raw)
 								ppsk[#ppsk + 1] = {key = key, vid = vid, mac = mac}
 							end
 						else
-							io.stderr:write(("inform: WLAN %q: skipping SAE key %d (%s)\n")
+							io.stderr:write(("inform: WLAN %q: skipping SAE key %s (%s)\n")
 								:format(w.ssid, i, not key_ok
 									and "passphrase is not 8-63 characters or 64 hex digits"
 									or (not vid_ok and "bad VLAN id " .. tostring(vid_raw)
@@ -4248,14 +4350,6 @@ function M._parse_wifi_system_cfg(sys_raw)
 				-- Enforced by openuf/roamassist.lua, not by UCI.
 				roam_assist_enabled   = _wire_bool(w["btm_disassoc.status"]) or false,
 				roam_assist_rssi      = tonumber(w["btm_disassoc.threshold"]),
-				-- NOT parsed: aaa.<n>.sae.anti_clogging / aaa.<n>.sae.sync
-				-- ("SAE Anti-clogging" / "SAE Sync Time"). They are real
-				-- wire keys (decompiled: plain integers, emitted only when
-				-- > 0 and only for a genuine WPA3/SAE WLAN, never for the
-				-- mixed WPA2/WPA3 option), but OpenWrt has no wifi-iface UCI
-				-- option for either, so ucihelper stopped writing them and
-				-- a parsed field with no consumer would be the same defect
-				-- one level up. PROTOCOL-VALIDATION.md keeps what is known.
 					-- aaa.<n>.proxy_arp: "Proxy ARP". CONFIRMED live
 					-- 2026-07-18 by REST-toggling wlanconf.proxy_arp and
 					-- diffing system_cfg -- exactly aaa.<n>.proxy_arp flipped
@@ -4489,6 +4583,9 @@ end
 --   switch.port.2.pvid=20              -- the port's untagged/native VLAN
 --   switch.vlan.1.port.2.mode=tagged   -- the authoritative membership matrix:
 --   switch.vlan.2.port.2.mode=untagged -- untagged | tagged | exclude
+--   switch.port.2.status=disabled      -- the port is turned off; only then is
+--                                         the key sent, and opmode stays "switch"
+--                                         (captured from a 10.6 controller)
 --
 -- Both gates sit at "disabled" in the baseline, so -- unlike
 -- wireless.<n>.mac_acl.* or radio.<n>.bcmc_l2_filter.status -- they are real
@@ -4568,7 +4665,9 @@ function M._parse_switch_system_cfg(sys_raw)
 	-- Keep only ports carrying an actual override. The name/opmode-only
 	-- entries are inventory for every registry port and mean nothing.
 	for idx, p in pairs(ports) do
-		if p.pvid or next(p.vlans) then
+		if p.status == "disabled" then
+			out.ports[idx] = {disabled = true, vlans = {}}
+		elseif p.pvid or next(p.vlans) then
 			out.ports[idx] = {pvid = tonumber(p.pvid), vlans = p.vlans}
 		end
 	end
@@ -5043,7 +5142,15 @@ function M.handle_response(json_str, st, cfg)
 						-- no luasec, so switching to that https URL is fatal).
 						-- An http(s) URL only, as syswrapper set-inform checks:
 						-- anything else would end the inform loop on the next tick.
-						if v ~= "" and v:match("^https?://%S+$") then
+						local _, new = util.parse_url(v)
+						if new and v:match("^https?://%S+$") then
+							-- Moved to another name: the address that has just
+							-- answered is the one to try if it does not resolve.
+							local ip = v ~= st.inform_url and M.inform_ip(st.inform_url)
+							if ip and new and not new:find(":", 1, true) and not new:match("^[%d.]+$") then
+								M._known_addr = new .. " " .. ip
+								st.inform_addr = M._known_addr
+							end
 							st.inform_url = v
 						elseif v ~= "" then
 							io.stderr:write(("inform: mgmt_cfg inform_url %q is not an http(s) URL -- kept %s\n")
@@ -5170,17 +5277,23 @@ function M.handle_response(json_str, st, cfg)
 					-- grant a new lease (confirmed live: this validation
 					-- container's Docker bridge has none -- udhcpc timed out
 					-- and left the interface with no address at all).
+					-- A refused UCI commit leaves lan static, so the record
+					-- stays static too (jonasevcik/openUF f6632f7).
+					local reverted = true
 					if st.ip_mode == "static" then
-						M._netconfig.apply_dhcp(iface, ifname)
+						reverted = M._netconfig.apply_dhcp(iface, ifname) or not iface
 						M._populate_net_info(st, cfg)  -- re-read the freshly-leased address
 					end
-					st.ip_mode = "dhcp"
-					st.static_ip, st.static_netmask, st.static_gateway = nil, nil, nil
+					if reverted then
+						st.ip_mode = "dhcp"
+						st.static_ip, st.static_netmask, st.static_gateway, st.static_dns = nil, nil, nil, nil
+					else
+						io.stderr:write("inform: DHCP not applied; IP Settings left as they were\n")
+					end
 					-- DNS is deliberately NOT touched here: the lease supplies
 					-- it, and rewriting resolv.conf on every steady-state "still
 					-- DHCP" push would fight the DHCP client for ownership --
 					-- the same hazard as the flush+re-lease guarded above.
-					st.static_dns = nil
 				else
 					local applied = M._netconfig.apply_static(iface, ip, netmask, gateway, dns, ifname)
 					-- A failed apply (UCI commit refused, overlay full) is not
@@ -5300,6 +5413,7 @@ function M.handle_response(json_str, st, cfg)
 								roam_assist_active = roam_assist_active,
 								device_name = device_name, model_name = M._model,
 								keep_vlans = port_vlans,
+								live_acl = function() return M._live_acl(st) end,
 								peer_ie = M._sysinfo.peer_ie_hex(st and st.mac),
 								backhaul = backhaul_plan})
 						if not ok_ac then
@@ -5501,9 +5615,10 @@ function M.handle_response(json_str, st, cfg)
 		if not pending_cfgversion and type(resp.cfgversion) == "string" and resp.cfgversion ~= "" then
 			pending_cfgversion = resp.cfgversion
 		end
+		local old_cfgversion = st.cfgversion
 		if pending_cfgversion and wifi_applied then st.cfgversion = pending_cfgversion end
 		if type(sys_raw) ~= "string" and pending_cfgversion and wifi_applied and M._push_replay_cfgversion then
-			M._push_replay_cfgversion(pending_cfgversion)
+			M._push_replay_cfgversion(pending_cfgversion, old_cfgversion)
 		end
 		if type(sys_raw) == "string" then
 			if only then
@@ -5596,6 +5711,17 @@ function M.handle_response(json_str, st, cfg)
 		-- A version that will not be reported (option off, not bare
 		-- M.m.p.build) is stored only, as before: no stages, no follow-up.
 		local version = tostring(resp.version or "")
+		-- A newer openUF in the router's feed, and the owner lets this button
+		-- install it (selfupdate.lua): the version moves once that one runs.
+		local ours = M._selfupdate and M._selfupdate.accept(st, cfg, version)
+		if ours ~= nil and M._selfupdate then
+			if ours then
+				M._state.save(st)
+				M.queue_event({event_string = "Upgrade", up_type = "UpgradeReady", up_stage = "FWDownloading"})
+				M.queue_event({event_string = "Upgrade", up_type = "UpgradeReady", up_stage = "FWCheckOK"})
+			end
+			return false
+		end
 		st.upgrade_requested_version = version
 		st.upgrade_requested_url     = tostring(resp.url or "")
 		st.upgrade_accepted_uptime   = M._uptime() or 0
@@ -5796,16 +5922,16 @@ function M.handle_response(json_str, st, cfg)
 end
 
 -- The WLAN options the controller last pushed were built with the plugins
--- then enabled. When that set (or a plugin's source) has changed since, forget
--- cfgversion so the controller pushes again, instead of waiting for a Force
--- Provision. A device that has never been pushed to has nothing stale.
+-- then enabled. When that set (or a plugin's source) has changed since, write
+-- them again (_ask_again), instead of waiting for a change in the controller.
+-- A device that has never been pushed to has nothing stale.
 function M._reconcile_plugins(st, cfg)
 	local plugins = M._plugins
 	if not plugins then return end
 	local ok, fp = pcall(plugins.fingerprint, cfg)
 	if not ok then return end
 	if fp ~= (st.plugins_fp or "") then
-		if st.adopted and st.cfgversion ~= "" then st.cfgversion = "" end
+		M._ask_again(st)
 		st.plugins_fp = fp
 		M._state.save(st)
 	end
@@ -5959,17 +6085,22 @@ function M.http_post(url, body)
 	end
 
 	-- Parse URL
-	local scheme, host, port, path = url:match("^(https?)://([^:/]+):?(%d*)(.*)")
+	local scheme, host, port, path = util.parse_url(url)
 	if not host then return nil, "invalid URL: " .. tostring(url) end
 	local is_tls = (scheme == "https")
-	port = tonumber(port) or (is_tls and 8443 or 8080)
+	port = port or (is_tls and 8443 or 8080)
 	if path == "" then path = "/inform" end
 
 	local socket = require("socket")
 	local tcp = socket.tcp()
-	tcp:settimeout(10)
-	local ok, err = tcp:connect(host, port)
+	local bh = M._backhaul
+	tcp:settimeout(bh and bh.switch_due_in and bh.switch_due_in() or 10)
+	-- A name goes through inform_ip: one cached lookup, and an address to fall
+	-- back on. Looked up afresh once that address does not answer.
+	local literal = host:find(":", 1, true) or host:match("^%d+%.%d+%.%d+%.%d+$")
+	local ok, err = tcp:connect(literal and host or M.inform_ip(url) or host, port)
 	if not ok then
+		M._inform_ip_cache[host] = nil
 		tcp:close()
 		return nil, "connect failed: " .. tostring(err)
 	end
@@ -6000,9 +6131,11 @@ function M.http_post(url, body)
 		end
 	end
 
+	-- Brackets for an IPv6 host, and never its interface: that is ours alone.
+	local host_line = host:find(":", 1, true) and "[" .. host:gsub("%%.*", "") .. "]" or host
 	local req = table.concat({
 		"POST " .. path .. " HTTP/1.0\r\n",
-		"Host: " .. host .. ":" .. tostring(port) .. "\r\n",
+		"Host: " .. host_line .. ":" .. tostring(port) .. "\r\n",
 		"Content-Type: application/x-binary\r\n",
 		"Content-Length: " .. #body .. "\r\n",
 		"\r\n",
@@ -6183,6 +6316,7 @@ function M._forget_controller(prev, cfg, st)
 	prev = prev or {}
 	-- A replay copy holds the old site's WLANs: never put it back.
 	if M._push_replay_arm then M._push_replay_arm(nil) end
+	if M._state.drop_push then M._state.drop_push() end
 	M._controller_interval = nil
 	-- Each feature's teardown, in the forget order (mainloop.lua M._FEATURES).
 	M._run_features("forget", prev, cfg, st)
@@ -6237,6 +6371,7 @@ function M._reload_if_changed(st, cfg, last_mtime)
 	for k in pairs(st) do st[k] = nil end
 	for k, v in pairs(fresh) do st[k] = v end
 	st.mac, st.ip, st.hostname = mac, ip, hostname
+	M._known_addr = st.inform_addr
 	M._sync_bootstrap_account(st.adopted, cfg and cfg.config and cfg.config.bootstrap_adopt_user)
 	M._firewall.reconcile(st.blocked_stas)
 	M._deny_pending = true
@@ -6405,26 +6540,55 @@ function M._reapply_static_ip(st, cfg)
 		st.static_gateway, st.static_dns, cfg and cfg.net and cfg.net.lan_name) and true or false
 end
 
--- The IPv4 address for an inform URL's host: the host itself when it is one,
--- else luasocket's resolver, cached per host so a heartbeat does not ask DNS
--- every time (a failure for a shorter while). nil when it does not resolve.
+-- The address of an inform URL's host: the host itself when it is one, else
+-- luasocket's resolver (IPv4 first, IPv6 for a name that has no IPv4), cached
+-- per host so a heartbeat does not ask DNS every time (a failure for a shorter
+-- while). nil when it does not resolve. Never with the interface of a
+-- link-local address: the controller answers 400 to that (antoniocosta/
+-- unifi-openwrt 29f9d49).
 M._inform_ip_cache = {}
 M.INFORM_IP_TTL, M.INFORM_IP_FAIL_TTL = 300, 60
 function M.inform_ip(url, now)
-	local host = type(url) == "string" and url:match("^https?://([^:/]+)")
-	if not host or host == "" then return nil end
+	local _, host = util.parse_url(url)
+	if not host then return nil end
 	if host:match("^%d+%.%d+%.%d+%.%d+$") then return host end
+	if host:find(":", 1, true) then return (host:gsub("%%.*", "")) end
 	now = now or os.time()
 	local c = M._inform_ip_cache[host]
 	if c and now < c.until_ then return c.ip end
 	local ok, ip = pcall(function()
 		local s = M._socket()
-		return s and s.dns and s.dns.toip(host)
+		local v4 = s and s.dns and s.dns.toip(host)
+		if type(v4) == "string" and v4:match("^%d+%.%d+%.%d+%.%d+$") then return v4 end
+		for _, a in ipairs(s and s.dns and s.dns.getaddrinfo and s.dns.getaddrinfo(host) or {}) do
+			if a.family == "inet6" and not a.addr:lower():match("^fe[89ab]") then return a.addr end
+		end
 	end)
-	ip = (ok and type(ip) == "string" and ip:match("^%d+%.%d+%.%d+%.%d+$")) and ip or nil
+	ip = ok and ip or nil
+	if ip then
+		M._known_addr = host .. " " .. ip
+	elseif M._known_addr then
+		local known, addr = M._known_addr:match("^(%S+) (%S+)$")
+		if known == host then ip = addr end
+	end
 	M._inform_ip_cache[host] = {ip = ip,
 		until_ = now + (ip and M.INFORM_IP_TTL or M.INFORM_IP_FAIL_TTL)}
 	return ip
+end
+
+-- st.inform_addr, "<name> <address>": where the controller last answered
+-- under that name, for when the name does not resolve here (an "Override
+-- inform host" only the rest of the site can look up; found by
+-- antoniocosta/unifi-openwrt d89b0d6). Kept over a restart. Called on an
+-- answered inform; true when st changed.
+M._known_addr = nil
+function M._note_addr(st)
+	local _, host = util.parse_url(st.inform_url)
+	if M._known_addr == nil then M._known_addr = st.inform_addr end
+	if not (host and M._known_addr) or M._known_addr == st.inform_addr
+			or M._known_addr:match("^%S+") ~= host then return false end
+	st.inform_addr = M._known_addr
+	return true
 end
 
 -- An adopted device whose informs are answered 400 is, in every case seen so
@@ -6448,8 +6612,8 @@ function M._warn_http_400(err, st, cfg)
 		tostring(st.mac), tostring(cfg and cfg.net and cfg.net.lan_cpueth)))
 	-- The other cause: a host-name inform URL sent without inform_ip, which
 	-- the payload only lacks when that name does not resolve here.
-	local host = type(st.inform_url) == "string" and st.inform_url:match("^https?://([^:/]+)")
-	if host and not host:match("^%d+%.%d+%.%d+%.%d+$") and not M.inform_ip(st.inform_url) then
+	local _, host = util.parse_url(st.inform_url)
+	if host and not M.inform_ip(st.inform_url) then
 		io.stderr:write(string.format(
 			"openuf: Or: the inform URL names the controller as %q, which does not\n" ..
 			"openuf: resolve on this device, so no inform_ip is sent. Make the name\n" ..

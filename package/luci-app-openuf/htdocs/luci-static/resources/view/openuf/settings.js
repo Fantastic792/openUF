@@ -283,6 +283,11 @@ return view.extend({
 		o.default = '0';
 		o.rmempty = false;
 
+		o = s.taboption('features', form.Flag, 'controller_updates', _('Update openUF from the controller'),
+			_('On: when a newer openUF is in this router\'s package feed, the controller offers an update for this access point, and its Update button installs openUF. The controller shows a UniFi version number, not openUF\'s. Its automatic updates count too, so a faulty openUF release could reach every access point in one night. An update that does not work is undone. Off: that button installs nothing.'));
+		o.default = '0';
+		o.rmempty = false;
+
 		o = s.taboption('features', form.Value, 'country_override', _('Country code override'),
 			_('A two-letter country code programmed into the radios instead of the one the controller sends. Leave empty to follow the controller.'));
 		o.placeholder = _('for example SE');

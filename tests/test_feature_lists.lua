@@ -91,7 +91,6 @@ end
 -- Modules inform.lua loads that can run a command, and are NOT named in
 -- _forget_controller: why a Forget may leave them alone.
 local FORGET_EXEMPT = {
-	state      = "the reset runs before _forget_controller (prev is the state before it)",
 	unhandled  = "its only command is a mkdir; the ledger is the device's own record",
 	netconfig  = "the management address is kept on purpose (comment above _forget_controller)",
 	wlansched  = "the reset empties the down-lists and ucihelper.forget removes the VAPs",
@@ -100,6 +99,7 @@ local FORGET_EXEMPT = {
 	rrmscan    = "collector for the live VAPs; holds no controller setting",
 	roamassist = "works off the live VAPs; holds no controller setting",
 	rrbguard   = "repairs hostapd's socket; holds no controller setting",
+	selfupdate = "updates openUF's own packages; its state field goes with the reset",
 	-- Not verified on a mesh child (audit 2026-11-10, finding 14).
 	backhaul   = "its state fields go with the reset, its openuf_ wifi-ifaces with ucihelper.forget",
 }
@@ -327,7 +327,7 @@ test("_tick runs its steps in today's order", function()
 		"_maybe_service_dfs_reset", "_vap_watch", "_l2guard_resync", "_bcfilt_resync",
 		"_backhaul_tick", "_uplinkmon_resync", "_meshvlan_resync", "_guest_resync",
 		"_guest_wg_resync", "_hairpin_resync", "_usteer_filter_resync", "_block_resync",
-		"_sched_resync", "_rrbguard_tick", "_acsguard_resync", "_apguard_resync", "_refresh_net_info",
+		"_sched_resync", "_rrbguard_tick", "_acsguard_resync", "_airwatch", "_apguard_resync", "_refresh_net_info",
 		"build_json", "_shaper_resync"}
 	for _, n in ipairs(STEPS) do M[n] = rec(n) end
 	M._ucihelper, M._sysinfo = {}, {}

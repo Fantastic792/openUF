@@ -52,16 +52,21 @@ M.FAIL_TICKS = 5
 -- the SSIDs also come back within one probe of the uplink returning.
 M.PROBE_S = 15
 -- The whole verdict's budget, in seconds: inform.lua asks once per
--- heartbeat, in its main loop. `-c 2 -W 2` waited 2 s after the second
--- probe, about 3 s of a dead uplink's heartbeat; `-w` ends ping at this
--- deadline whatever it has heard.
+-- heartbeat, in its main loop. `-w` alone does not hold it: BusyBox ping looks
+-- at that deadline only when it sends, then waits `-W` (10 s unless given) for
+-- the last answer, so a dead uplink cost every heartbeat 11 s (lab 2026-12-30).
 M.PING_DEADLINE = 2
 
 -- Injectable seams.
 M._exec = os.execute
 M._popen = util.popen
+M._time = os.time
 
-M._fails = 0
+-- Failed verdicts closer together than this count as one: while a mesh switch
+-- is due the heartbeats come every few seconds, and FAIL_TICKS of those would
+-- take the SSIDs off the air before the mesh is up.
+M.MIN_GAP = 10
+M._fails, M._fail_at = 0, nil
 
 -- system_cfg -> {enabled = bool, host = string|nil, gateway = string|nil},
 -- or nil when the push carries no connectivity block at all. host is the
@@ -99,7 +104,7 @@ function M.reachable(host)
 	host = host or M.default_gateway()
 	if not valid_host(host) then return nil end
 	-- Two probes per verdict, as the firmware: one answer is enough.
-	return util.exec_ok(M._exec("ping -c 2 -w " .. M.PING_DEADLINE .. " " .. host .. " >/dev/null 2>&1"))
+	return util.exec_ok(M._exec("ping -c 2 -W 1 -w " .. M.PING_DEADLINE .. " " .. host .. " >/dev/null 2>&1"))
 end
 
 -- The longest the next heartbeat may wait, or nil: PROBE_S while a failed
@@ -121,7 +126,10 @@ function M.decide(enabled, reachable, isolated)
 		M._fails = 0
 		return false
 	elseif reachable == false then
-		M._fails = M._fails + 1
+		local now = M._time()
+		if M._fails == 0 or now < M._fail_at or now - M._fail_at >= M.MIN_GAP then
+			M._fails, M._fail_at = M._fails + 1, now
+		end
 		return isolated or M._fails >= M.FAIL_TICKS
 	end
 	return isolated and true or false

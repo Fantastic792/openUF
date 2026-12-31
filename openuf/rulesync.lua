@@ -528,7 +528,10 @@ function M._vap_watch(now)
 	end
 	return false
 end
+-- A WLAN's MAC filter counts as something blocked: one changed without a reload
+-- (_live_acl) is not what netifd holds, so a BSS it rebuilds has the old one.
 M._deny_pending = true
+M._acl_watch = false   -- set by each sync
 M._deny_at, M._deny_socks, M._deny_settle = nil, nil, nil
 function M._deny_reloaded()
 	M._deny_settle = M._time() + M.DENY_SETTLE
@@ -536,7 +539,7 @@ function M._deny_reloaded()
 end
 function M._block_resync(st)
 	local list = st and st.blocked_stas or {}
-	if #list == 0 and not M._deny_pending then return false end
+	if #list == 0 and not M._deny_pending and not M._acl_watch then return false end
 	local now = M._time()
 	local socks = M._firewall.hostapd_sockets()
 	local since = M._deny_at and now - M._deny_at
@@ -547,8 +550,29 @@ function M._block_resync(st)
 		or (settle and settle > 0 and settle <= M.DENY_SETTLE)
 	if not due then return false end
 	M._deny_at, M._deny_socks = now, socks
-	M._deny_pending = M._firewall.deny_sync(list, M._bss_ifnames())
+	local lists, _, any = M._acl_lists()
+	M._acl_watch = any or false
+	M._deny_pending = M._firewall.deny_sync(list, M._bss_ifnames(), lists)
 	return true
+end
+
+function M._acl_lists()
+	local ufuci = M._ucihelper
+	if not (ufuci and ufuci.acl_lists) then return nil end
+	local ok, lists, how, any = pcall(ufuci.acl_lists)
+	if not ok then return nil end
+	return lists, how, any
+end
+
+-- Give the running hostapd the MAC filters just written to UCI. True once it
+-- reads back right; false leaves the caller to `wifi reload`.
+function M._live_acl(st)
+	for _ = 1, 2 do
+		M._deny_pending = true
+		M._block_resync(st)
+		if not M._deny_pending then return true end
+	end
+	return false
 end
 
 function M._bss_ifnames()

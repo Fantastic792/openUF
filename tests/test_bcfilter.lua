@@ -288,6 +288,24 @@ return {
 		end
 	},
 	{
+		-- One ceiling for everything: in a flood the DHCP offer was one more
+		-- packet over it, and a joining client got no address.
+		name = "bcfilter: under Conservative ARP, ND and DHCP have a ceiling of their own, before the shared one",
+		fn = function()
+			with_bcfilter(function(cmds)
+				bcfilter.reconcile({{ifname = "wlan0", limit = true}})
+				local text = table.concat(cmds, "\n")
+				local shared = text:find("limit rate over", 1, true)
+				for _, m in ipairs({"ether type arp", "ether type ip udp dport { 67, 68 }",
+						"ether type ip6 udp dport { 546, 547 }", "nd-neighbor-advert }"}) do
+					local at = text:find(m .. " limit rate 100/second burst 50 packets accept", 1, true)
+					assert_true(at ~= nil, m .. " has its own")
+					assert_true(at < shared, m .. " comes first")
+				end
+			end)
+		end
+	},
+	{
 		name = "bcfilter: one VAP's exemptions never reach another's",
 		fn = function()
 			with_bcfilter(function(cmds)

@@ -32,7 +32,7 @@
 
 ---
 
-**Status: beta.** openUF runs every day on two routers here and passes 1,636 unit tests and
+**Status: beta.** openUF runs every day on two routers here and passes 1,730 unit tests and
 an automated two-AP lab suite. It is still young: read [Known issues](#known-issues) before
 you put it in front of people who depend on the WiFi. Not affiliated with Ubiquiti.
 
@@ -95,7 +95,7 @@ here (some have upstream's own results, [see below](#inherited-results-not-verif
   drawing by KD Puvvadi)
 - 🧪 UniFi's status colours on a JioRouter AX6000's LED: white until adopted, blue when
   adopted, blue blinking off every 5 s when the controller cannot be reached, rapid blue
-  blinking for Locate (alpha; not verified on the router yet)
+  blinking for Locate (not verified on the router yet)
 - 🧪 Release channels (stable, beta, alpha) and "update available" on the device page;
   ⚪ *Install update…* from the page (needs a newer release to test)
 
@@ -136,6 +136,64 @@ here (some have upstream's own results, [see below](#inherited-results-not-verif
 **Install**
 - ✅ Pure Lua 5.1, no toolchain: one command installs it on OpenWrt 25.12 as packages or as
   files; ⚪ OpenWrt 24.10 with `opkg`
+
+### New in the 1.0.10 beta
+
+In the beta and alpha channels, **not in the stable release** ([how to switch](#install)). ✅ here means
+passed on a JioRouter JIDU6401, each with two controllers (alpha 6); the rest is lab or unit tests only and may break
+things. Please [tell us](https://github.com/Fantastic792/openUF/issues/new) what happened. Who found or wrote
+what is in the [release notes](docs/release-notes/1.0.10_beta1.md).
+
+**Management and updates**
+- 🧪 the controller's **Update** button updates openUF itself, on every AP from one
+  place; a version that does not work is undone. Off by default *(alpha 6)*
+- 🧪 openUF installs itself again after an OpenWrt update (25.12, from our feed) *(alpha 5)*
+- ✅ a controller change that LuCI's unconfirmed *Save & Apply* undid is applied again
+  *(alpha 5)*
+- ⚪ WiFi settings that could not be saved are tried again; damaged or wrongly
+  encrypted controller replies are refused *(alpha 1)*
+- 🧪 adoption and WPA2/WPA3 networks on OpenWrt 24.10 *(alpha 1)*
+- 🧪 a controller reached over IPv6 only, or by a name the AP cannot look up *(alpha 7)*
+- 🧪 a plugin change is applied when openUF restarts *(alpha 7)*
+
+**LAN ports**
+- ✅ turn a LAN port off and on from the controller *(alpha 3)*
+- ✅ a device on a LAN port with its own VLAN reaches its gateway *(alpha 2)*
+
+**WiFi and roaming**
+- 🧪 Client Isolation together with Multicast Enhancement or Proxy ARP *(alpha 1)*
+- ✅ Transmit Power back to Auto from a Custom value *(alpha 1)*
+- 🧪 a client with a Virtual Network Override gets its address right after it roams
+  here *(alpha 2)*
+- 🧪 usteer (band steering, roaming help) is restarted when it hangs, learns the
+  5 GHz networks of a meshed AP, and gets its settings again when a restart lost them *(alpha 1, 5; beta 1)*
+- 🧪 the log and `selfcheck.sh` name a WiFi network that did not start; a radio whose
+  Auto channel failed gets the least busy one *(alpha 5)*
+- 🧪 WiFi schedules work after a reboot while the controller is away, and nothing
+  switches the WiFi back on inside the off time *(alpha 5, 7)*
+- 🧪 a radio on Auto that had to take a stand-in channel tries Auto again when the width,
+  the country or the blocked channels change *(alpha 7)*
+- 🧪 the controller shows the IP address and VLAN of every WiFi client, also on a
+  WiFi with its own VLAN *(alpha 7)*
+- 🧪 fast roaming with genuine UniFi APs starts when the WiFi networks are on several
+  VLANs *(alpha 8)*
+- ⚪ WPA-Enterprise clients no longer log in again every hour *(alpha 7)*
+- ⚪ the signal strength of neighbour networks goes to the controller in UniFi's own unit
+  *(alpha 7)*
+
+**Mesh**
+- 🧪 the mesh takes over 11 to 12 s after the cable goes, not 15 to 22 *(alpha 7)*
+- ✅ fallback to the mesh when the cable has link but no network behind it *(alpha 4)*
+- 🧪 a meshed AP moves to the parent with the faster way to the wire; the speed gain
+  is not measured *(alpha 5)*
+- 🧪 the controller's nightly radar clean-up leaves a meshed AP's uplink radio
+  alone *(alpha 4)*
+
+**Status LED**
+- ⚪ all colours of the LED come back after LED off, also when openUF restarted in between
+  *(alpha 7)*
+- ⚪ LuCI's Overview shows what the LED does; the colour repairs itself, a port light
+  keeps its rule, and the light goes back to OpenWrt when openUF stops *(alpha 1, 5)*
 
 ## How it works
 
@@ -218,11 +276,19 @@ with `openuf channel stable`, `openuf channel beta` or `openuf channel alpha`. T
 "update available" under Uptime once a newer openUF is offered; it checks once a day, or now
 with **Check for updates** (`openuf check-update`). **Install update…** on the Overview shows that
 release's notes and asks before installing (`openuf install-update`: openUF's own packages
-only, in the background, logged to `/tmp/openuf-update.log`). Going back to a quieter channel keeps the
+only, in the background, logged to `/tmp/openuf-update.log`; it does a dry run first and stops when an
+OpenWrt package would be upgraded too). Going back to a quieter channel keeps the
 installed build until a newer one comes out there (apk does not downgrade by itself). To go back
 at once, switch the channel, run `apk update`, then install the build that feed has now by name:
 `apk search openuf` shows it (each feed keeps only its newest build), for example
 `apk add openuf=1.0.9_beta7-r1 luci-app-openuf=1.0.9_beta7-r1`.
+
+**Updating all APs from the controller.** From 1.0.10 alpha 6, off by default. Turn it on for each AP
+(**Local Settings → Updates → Update from the controller**, or `controller_updates` in
+`/etc/config/openuf`). When a newer openUF is on that AP's channel, the controller offers an update and
+its **Update** button installs it. A version that does not run, or that the controller does not
+answer, is undone by itself. The controller shows a UniFi version number, not openUF's, and its
+automatic updates (on by default in UniFi, 03:00) count as a click.
 
 **On 1.0.9 beta 6 or older and want betas?** Those versions have no channel switch yet, so
 move the router to the beta feed once over SSH, then upgrade:
@@ -286,8 +352,9 @@ meet it.
   *Pending*.
 - After a **Forget**, wait for the AP to report in once before sending `set-inform` again;
   one sent too early is overwritten (see [Known issues](#known-issues)).
-- **Name each device** in the controller. The name is what the beacon advertises; a device
-  never named advertises `openUF`.
+- **Name each device** in the controller. The name is what the beacon advertises when
+  *Show Access Point Name in Beacon* is on; a device never named advertises its model,
+  such as `U6IW`.
 
 **WiFi settings**
 - **Minimum RSSI** goes up to -67 dBm in the UI. openUF disconnects a client after 30 s
@@ -300,7 +367,7 @@ meet it.
   controller's channel width* (off by default).
 - **Multicast Suppression** (the old multicast and broadcast blocker): *Aggressive* blocks
   group traffic toward clients except ARP, neighbour discovery and DHCP, and except
-  senders on its allow-list; *Conservative* only rate-limits it (100 packets/s, openUF's own
+  senders on its allow-list; *Conservative* only rate-limits it (100 packets/s, and the same again for each of ARP, neighbour discovery and DHCP; openUF's own
   figure). A controller too old to send the ARP/DHCP bypass gets the strict blocker: then put
   your DHCP server's MAC on the allow-list, or wireless clients get no address.
 - **Band steering** comes from the network's toggle or the device's own setting (Off /
@@ -309,6 +376,7 @@ meet it.
   old Off and push it.
 - **Per-port VLANs:** turn on **Port VLAN** in the device's settings first, then set a
   port's Native VLAN. On DSA boards (most WiFi 6 routers) only the native VLAN is applied.
+- **Turning a LAN port off** from the controller also needs **Port VLAN** on (1.0.10 alpha 3).
 - **WPA-Enterprise (802.1X)** works with a RADIUS profile on the WLAN. Use one port and one
   shared secret for all of a profile's servers (OpenWrt has one of each per WLAN), plain RADIUS
   rather than RadSec, and a full `wpad` build. A RADIUS-assigned VLAN only works for VLANs the
@@ -320,10 +388,13 @@ meet it.
 
 **Mesh**
 - Turn on **Wireless Meshing** for every AP that should take part. The wired AP then offers
-  a hidden mesh network; an AP whose cable goes switches to it about 16 s later and is back
+  a hidden mesh network; an AP whose cable goes switches to it about 12 s later and is back
   on the controller within about 25 s, then returns to the cable within a second of it
   coming back. A cabled AP keeps its mesh station even though the controller only sends it
   the mesh name and key.
+- A cable that has link but no gateway behind it counts as no cable (1.0.10 alpha 4; not on
+  routers with an OpenWrt "swconfig" switch). While the AP is on the mesh that cable is held
+  shut against loops, so devices behind it are not connected through the mesh.
 - The Uplink Connectivity Monitor is on by default in new sites. An AP with no way out takes
   its SSIDs off the air after about 50 s, so clients move elsewhere.
 
@@ -392,10 +463,82 @@ than a few hours. The upstream projects' results for some of these are
 - **"Open UniFi Network" opens port 8443 on a UniFi OS controller**, because that is the link
   UniFi OS sends. 1.0.9 adds a second button, **UniFi OS (port 443)**, beside it whenever the
   link is on 8443. Not yet checked on a router; until then open `https://<controller address>/`.
-- **Services → openUF → Overview shows the wrong LED status.** Its "Status LED" row prints
-  only the name of the LED in the hardware profile (for example `green:status`), not what the
-  LED is doing, so it can say green while the LED is red, blinking or off. The openUF device
-  page reads the LED live and shows its real colour and state: trust that one.
+
+**Fixed in 1.0.10 alpha 1** ([release notes](docs/release-notes/1.0.10_alpha1.md)), still in 1.0.9:
+
+- On OpenWrt 24.10 the AP could stay at "Adopting", and WiFi could go down on WPA2/WPA3 or
+  fast-roaming networks. Proven on a 24.10.8 virtual machine, not on a 24.10 router.
+- Client Isolation did nothing with Multicast Enhancement or Proxy ARP on.
+- Transmit Power set back to Auto could keep the last Custom value.
+- WiFi settings that could not be saved, and a failed switch back to DHCP, counted as done.
+- A hung usteer (band steering) stayed hung.
+- LuCI's Overview prints only the status LED's name, not what the LED is doing. Until then
+  trust the openUF device page.
+
+**Fixed in 1.0.10 alpha 2** ([release notes](docs/release-notes/1.0.10_alpha2.md)), still in 1.0.9.
+Proven in the VM lab only, which has no switch chip; not verified on a router:
+
+- A wired device on a LAN port with its own VLAN got an address but could not reach anything.
+- A client with a Virtual Network Override could wait minutes for an address after moving here
+  from another AP.
+
+**New in 1.0.10 alpha 3** ([release notes](docs/release-notes/1.0.10_alpha3.md)), not in 1.0.9.
+Proven in the VM lab only; not verified on a router:
+
+- A LAN port can be turned off and on from the controller. Before, a port turned off there kept
+  working.
+
+**Fixed in 1.0.10 alpha 4** ([release notes](docs/release-notes/1.0.10_alpha4.md)), still in 1.0.9.
+Proven in the VM lab only; not verified on a router:
+
+- An AP whose cable has link but no network behind it stayed cut off. It now goes to the mesh
+  after about two minutes, and back when the cable works again.
+- The controller's nightly radar clean-up could take all 5 GHz SSIDs of a meshed AP off the air.
+
+**Fixed in 1.0.10 alpha 5** ([release notes](docs/release-notes/1.0.10_alpha5.md)), still in 1.0.9.
+Proven in the VM lab only (the LED ones by unit tests); not verified on a router:
+
+- After an OpenWrt firmware update openUF was gone. It now installs itself again (25.12, feed installs).
+- A meshed AP could sit behind a close AP with a weak link of its own while a cabled AP was in
+  reach. It now moves to the faster way (proven in the VM lab only, speed gain not measured).
+- No band steering or roaming help on the 5 GHz SSIDs of a meshed AP.
+- An SSID that did not start went unnoticed; the log and `selfcheck.sh` name it now.
+- A LuCI change that was not confirmed in time undid a controller change that came meanwhile.
+- A WLAN schedule did nothing after a reboot until the controller answered.
+- A radio whose automatic channel choice failed got the first channel, not the least busy one.
+- The status LED did not repair itself, lost its port rule, and stayed "adopted" after a stop.
+
+**New in 1.0.10 beta 1** ([release notes](docs/release-notes/1.0.10_beta1.md)), which has everything from alpha 1
+to 8. Proven in the VM lab:
+
+- An AP whose roaming service (usteer) lost its settings in a restart no longer heard the other APs. It gets
+  them again within about a minute. The fault was seen on a router.
+- The check for a new openUF said "is the device online?" when one of OpenWrt's own package lists failed.
+
+**New in 1.0.10 alpha 8** ([release notes](docs/release-notes/1.0.10_alpha8.md)):
+
+- Fast roaming with genuine UniFi APs (the rrb-unifi add-on) did not start when the WiFi networks were on
+  several VLANs. Reported by [Danixu](https://github.com/Danixu) ([issue 3](https://github.com/Fantastic792/openUF/issues/3)). Proven in
+  the VM lab, without a UniFi AP; not verified on a router.
+- A profile for the Cudy AP3000 Outdoor v1, sent by [Danixu](https://github.com/Danixu) ([issue 2](https://github.com/Fantastic792/openUF/issues/2)).
+
+**New in 1.0.10 alpha 7** (never released as a build of its own; its changes are in alpha 8) ([release notes](docs/release-notes/1.0.10_alpha7.md)). Proven in the VM lab
+at most; not verified on a router:
+
+- **Security:** a WiFi set to WPA1 came up with no password, and one set to WPA1 / WPA2 as WPA3 only.
+  Both run as WPA2 now.
+- The controller shows each WiFi client's IP address and VLAN.
+- A MAC filter or *Lock to AP* change no longer throws every client off that WiFi.
+- The mesh takes over 11 to 12 s after the cable goes, not 15 to 22.
+- LAN port settings were ignored after an AP had been on the mesh and was back on its cable.
+- A controller reached over IPv6 only, or by a name the AP cannot look up.
+- WPA-Enterprise clients no longer log in again every hour; a plugin change is applied at the restart.
+
+**New in 1.0.10 alpha 6** ([release notes](docs/release-notes/1.0.10_alpha6.md)). Proven in the VM lab
+only; not verified on a router:
+
+- The controller's **Update** button can update openUF itself (off by default; see *Updating all APs
+  from the controller*).
 
 **New in 1.0.9** ([release notes](docs/release-notes/1.0.9.md)):
 
@@ -525,12 +668,10 @@ Experimental, needs testing on the device:
 - **Four settings in the lab's change-and-restore table** (disable a device, mesh station
   off, network enable, port security) do not restore cleanly. Some look like
   test-side problems; port security needs real switch ports to check.
-- **"Push everything again" requests may go unanswered.** In three cases openUF asks the
-  controller for its whole configuration by clearing its config version: after an upgrade
-  from a build with the old 802.11r translator, after a plugin change, and when it learns a
-  new roaming neighbour. In the lab the controller accepted the cleared version and sent
-  nothing, so those changes wait for the next change made in the controller; any edit
-  there applies them.
+- **A plugin change waited for the next change in the controller.** openUF asked the controller
+  for its whole configuration, and a connected AP gets no answer to that. Fixed in 1.0.10
+  alpha 7 (lab only so far): openUF applies its own copy of the last configuration. Right after
+  the update there is no copy yet; any edit in the controller makes one.
 - **On a phone, System > Software in the Halo theme moves about 22 pixels sideways.** Seen in
   the lab before and after the table fix above; the cause is not found yet.
 - The file-by-file audit is about a third of the way through the core files. Findings are
@@ -538,18 +679,22 @@ Experimental, needs testing on the device:
 
 **Found in testing on hardware:**
 
-- **A new neighbour reloads WiFi once.** The first time an AP sees a neighbour's radio, it
-  asks the controller for its whole configuration, and that push reloads its WiFi: clients
-  drop once. It stops once the APs have seen each other. openUF also takes another openUF AP
-  for a UniFi AP.
-- **AP name and hostname.** A device not named in the controller beacons `openUF`, because
-  the controller sends no name for it. WiFiman shows the router's hostname, which openUF does
-  not yet set from the controller's name.
+- **A new neighbour reloaded WiFi once.** The code that did this left openUF with its former
+  802.11r translator, before 1.0.0. Not checked again on a router since.
+- **AP name and hostname.** With *Show Access Point Name in Beacon* on, a device not named in
+  the controller beacons its model (such as `U6IW`), where a UniFi AP sends no name. WiFiman
+  shows the router's hostname; openUF now sets it from the controller's name, which is not yet
+  checked on a router.
 - **Silent disconnects.** Minimum RSSI and load balance disconnect clients without a log line.
 - **Re-adoption.** After a Forget, a `set-inform` sent while the reset's own one is pending
   is overwritten, and the `ubnt` account is locked only when openUF next restarts.
-- **Mesh switch time.** The station comes up 15 to 16 s after the cable goes, not the 10 s
-  the code waits, when a report to the controller is already in flight.
+- **Mesh switch time.** After the cable goes, the mesh link started 15 to 22 s later instead of
+  10. Fixed in 1.0.10 alpha 7: 11 to 12 s in the lab, not measured on a router yet.
+- **IPv6-only controller.** The controller's wake-up call (STUN) works over IPv4 only. Without
+  it a click in the controller waits for the AP's next report, a few seconds.
+- **ath10k radios and background scans.** The firmware of some of these chips (QCA9882) can
+  crash after a background scan (reported by aidanrigoni). openUF's own background scans are off
+  unless you set `neighbour_scan_interval`; leave them off on such a router.
 - **DFS channels under country India.** Linux's regulatory database gives India no DFS
   region, and the kernel then refuses the radar check on every driver, so channels 52-144
   cannot be used in a site set to India. The JioRouter profiles keep DFS out for this
@@ -574,6 +719,7 @@ Any dual-band OpenWrt device with **16 MB of flash or more** and about 5 MB free
 | JioRouter AX6000 JIDU6J11 family (Qualcomm, JIDU6J11, 6111, 6411, 6611, 6711, 6811, 6911) | `jiorouter-ax6000-jidu6j11` | Not tested here; ported from yesrab/openUF, whose author checked the layout on a JIDU6J11 snapshot. Controller provisioning unverified |
 | Linksys WRT3200ACM | `linksys-wrt3200acm` | Not tested here; ported from yesrab/openUF, from the OpenWrt sources, never run on the board |
 | OpenWrt One | `openwrt-one` | Not tested here; ported from yesrab/openUF, from the OpenWrt sources, never run on the board. Presents as a U6 Mesh Pro, not adopted by any controller yet |
+| Cudy AP3000 Outdoor v1 | `cudy-ap3000outdoor-v1` | Not here; sent by [Danixu](https://github.com/Danixu), who runs three of them. Its port entry and LED are changed from that profile and not run yet |
 | TP-Link WR1043ND v2 | `tl-wr1043ndv2` | Single band; profile only |
 
 Anything else runs on a generic dual-band or single-band profile, or on one the installer
@@ -702,6 +848,7 @@ JIDU6J11, Linksys WRT3200ACM and OpenWrt One board profiles are ported here (not
 | `setup.sh --no-reboot` | DHCP, the firewall and openUF stopped at once, so clients got no address and adoption hung until a reboot | The device stays a working router until the reboot; the AP conversion and openUF start on that boot |
 | `setup.sh` over two copies | Installed over both the package and a file install, and an update could land on the copy the service does not run | Stops and says which copy to remove |
 | Mesh | One hop | Several hops, with the loop guard and the controller's parent choice; a downlink beacons its path element even with no uplink station |
+| Mesh parent | The loudest AP | The fastest way to the wire, when the controller names no parent |
 | Mesh station on a cabled AP | A cabled AP whose "Allow meshing to another access point" is off still joined the mesh when its cable went: the station was built even when the controller sent none | Built only when the controller sends the station entry (the switch is on); an AP on its mesh uplink keeps it |
 | Mesh failover time | Checked once per report, after two failed ones: 39 s to 98 s | The cable is read every second; the station comes up 10 to 16 s after it goes |
 | Mesh failback (DSA) | A device that crossed the wireless link could stay unreachable from other ports until a reboot | The switch entries left behind are rewritten |

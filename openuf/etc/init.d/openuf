@@ -99,6 +99,22 @@ stop_service() {
 	# same reasons: this must not block a stop.
 	(cd "$OPENUF_DIR" 2>/dev/null && lua -e 'dofile("rrmscan.lua").collector_stop()') \
 		>/dev/null 2>&1
+	# The uplink-bridge host entries (switchvlan.reconcile_host_fdb) are
+	# withdrawn by the daemon as their hosts move; a stopped daemon cannot, and
+	# a stale one swallows its host's frames should it turn up on the
+	# management network.
+	(cd "$OPENUF_DIR" 2>/dev/null && lua -e 'dofile("switchvlan.lua").host_fdb_clear()') \
+		>/dev/null 2>&1
+	return 0
+}
+
+# After the daemon is told to go: the status colours (dev.conf.led_colors)
+# would go on saying "adopted".
+service_stopped() {
+	(cd "$OPENUF_DIR" 2>/dev/null && lua -e '
+		dofile("conf.lua")
+		pcall(function() dofile("uciconf.lua").apply() end)
+		dofile("led.lua").give_back(dev.conf.led_colors)') >/dev/null 2>&1
 	return 0
 }
 

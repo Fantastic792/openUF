@@ -381,6 +381,23 @@ itself is left intact so that the authkey survives, and un-registering it would 
 next firmware upgrade delete exactly what it is being kept for. Remove that line by hand
 if you also delete `/etc/openuf/`; leaving it costs nothing either way.
 
+### Updating OpenWrt itself
+
+A plain OpenWrt image has no openUF in it. Installed from the package feed (OpenWrt 25.12 and
+later), openUF puts itself back: before the flash it saves its package names, the feed line and
+the feed key with the settings, and the first boot installs them again, the full wpad included,
+trying every 20 seconds until the feed answers. The AP needs internet through its cable for that,
+and its WLANs are missing until it is done: one to two minutes in the VM lab.
+`logread | grep openuf-reinstall` shows it. The settings and the adoption stay.
+
+- *Keep settings* must be on; with `sysupgrade -n` nothing comes back.
+- An AP that reaches the network only over the mesh may not get its uplink with the plain
+  image: connect the cable first.
+- OpenWrt 24.10 (no .ipk feed) and a file install (`install.sh`) do not have this: install
+  openUF again by hand. `/etc/openuf/` is kept there too.
+- Other packages you added are not saved; `owut` or Attended Sysupgrade builds an image with
+  OpenWrt's own ones in it.
+
 ### Upgrading an installed AP
 
 Nothing about an upgrade needs a re-adoption, provided `conf.lua` survives it: it holds the
@@ -536,6 +553,9 @@ dev = dofile("modelmap/linksys-wrt3200acm.lua")
 -- eth1; presents as a U6 Mesh Pro; pin br-lan's MAC before adopting, see the file's header):
 dev = dofile("modelmap/openwrt-one.lua")
 
+-- For Cudy AP3000 Outdoor v1 (MT7981 / filogic — one socket, eth0, no switch):
+dev = dofile("modelmap/cudy-ap3000outdoor-v1.lua")
+
 -- For Xiaomi Mi Router AX3000T (MT7981 / filogic — DSA; adopted from upstream):
 dev = dofile("modelmap/xiaomi-ax3000t.lua")
 
@@ -687,7 +707,7 @@ the LAN to a guessed socket. Two more DSA differences:
 - Per-port VLAN assignment is a **bridge move**, never `bridge-vlan`: `switchvlan.dsa_apply`
   takes the assigned socket out of `br-lan` and puts it into that VLAN's `br-openuf<id>`
   bridge — the same L2 a tagged SSID on that VLAN already uses. `br-lan` keeps the uplink
-  and the management address and nothing ever runs with `vlan_filtering`, so a wrong answer
+  and the management address and never runs with `vlan_filtering`, so a wrong answer
   cannot strand the AP. Native VLAN only; a tagged-only port is refused out loud.
 
   **openUF turns MAC learning off on every socket it moves**, with a `config device`
@@ -715,6 +735,18 @@ the LAN to a guessed socket. Two more DSA differences:
   wired client under the right **network** (it keeps a host only where the network's VLAN
   equals the row's `vlan`, defaulting to 1). Both are rebuilt from UCI at startup, since
   nftables keeps nothing across a reboot.
+
+  **The VLAN bridge is VLAN-aware** (`vlan_filtering '1'` on `openuf_brdev<vid>`, only while
+  it holds a socket). That is the same one-table hazard the other way round: the uplink files
+  the gateway in the table, and every unicast frame the attached device sends to it was dropped
+  in hardware, while its DHCP broadcasts got through. A VLAN-aware socket looks frames up under
+  VLAN 1, where the uplink never learns. There are no `bridge-vlan` sections, so netifd keeps
+  VLAN 1 on every member. **`br-lan` also holds a host entry per device on that VLAN**
+  (`<mac> dev br-lan master br-lan permanent` in `bridge fdb show`; `/tmp/openuf-hostfdb`
+  lists the ones openUF added), or the gateway's traffic for them floods the other sockets.
+  They go within a heartbeat of the device leaving, and when openUF stops. To check a port,
+  ping the device from another network; in `ethtool -S <socket>`, `RxFiltering` rising with
+  `RxUnicast` means the switch still drops its frames.
 
   ⚠️ All of the above is upstream's work, verified on a Xiaomi AX3000T against a UCG Ultra.
   The JioRouter boards' mt7531 is the same driver family, but this tree has not exercised
@@ -761,7 +793,11 @@ The modelmap sets:
   **Manage → LED** toggle. Accepts a full sysfs path (`/sys/class/leds/tp-link:green:wlan`)
   or a bare LED name (`tp-link:green:wlan`). `nil` by default, since a generic profile can't
   know the board's LED — LED control is a silent no-op until you set it. Find yours with
-  `ls /sys/class/leds`
+  `ls /sys/class/leds`. An LED with its own rule in `/etc/config/system` (a port light) keeps
+  that rule through LED off/on and Locate
+- `dev.conf.led_colors`     — the LED's colour parts, on a board that shows UniFi's status
+  colours. Compared with the real light on every heartbeat, and handed back to OpenWrt when
+  openUF stops
 - `dev.openuf.uap.ufmodel`  — Which ufmodel file to load (e.g. `"u6iw"`)
 - `dev.openuf.uap.hwassign` — UCI radio names to report to the controller
   (e.g. `{"radio0", "radio1"}`). Every other `wifi-device` on the board is left out of
@@ -782,6 +818,15 @@ it does for a genuine AP: at the next automatic update window (03:00 by default)
 click Update.  The controller then re-provisions the device, as after a real AP's reboot: one
 radio reload, a second or two without WiFi.  Only if the controller rejects the device outright
 ("firmware too old") does `fw.ver` need a hand edit.
+
+With `controller_updates` on (off by default) the same button updates openUF itself, on OpenWrt 25.12
+with openUF from the package feed. Once a day the AP looks in its feed. While a newer openUF is there it
+reports its firmware version one build lower, so the controller offers an update; the `upgrade` command
+then installs openUF's own packages (never the address in the command) and the real version is
+reported again once the new openUF runs. `hook/openuf-autoupdate.sh` refuses an update that would remove
+or change any other package, and puts the old files back when the new daemon does not run within 2
+minutes or gets no answer from the controller within 10. A version is tried once
+(`/etc/openuf/update-failed`); the log is `/tmp/openuf-update.log`.
 
 ```lua
 uap = {
@@ -844,7 +889,7 @@ address; see § 2, "The device page".
 |---|---|
 | `modelmap` | `auto` (the shipped profile that declares this board), a profile name from `/usr/lib/openuf/modelmap/`, or `custom` (the `device`, `port`, `vlan`, `swport` and `radio` sections) |
 | `ufmodel` | `auto` (the profile's own identity), a name from `/usr/lib/openuf/ufmodel/`, or `custom` (the `identity` section) |
-| `inform_url`, `use_only_unifi_wlan`, `keep_wlan_section` (a list), `l2_announce`, `neighbour_scan_interval`, `rrm_enrichment`, `rrm_request_interval`, `assoc_tracker`, `roam_assist_diff_db`, `country_override`, `bootstrap_adopt_user`, `debug_dump_file`, `debug_dump_requests`, `debug_dump_max_bytes`, `state_file`, `unhandled_file` | The `conf.lua` option of the same name, below. Booleans are `1`/`0`; an empty string clears an optional one |
+| `inform_url`, `use_only_unifi_wlan`, `keep_wlan_section` (a list), `l2_announce`, `neighbour_scan_interval`, `rrm_enrichment`, `rrm_request_interval`, `assoc_tracker`, `roam_assist_diff_db`, `controller_updates`, `country_override`, `bootstrap_adopt_user`, `debug_dump_file`, `debug_dump_requests`, `debug_dump_max_bytes`, `state_file`, `unhandled_file` | The `conf.lua` option of the same name, below. Booleans are `1`/`0`; an empty string clears an optional one |
 
 A custom hardware profile is the modelmap's fields as UCI sections -- one `port` section
 per RJ45 socket (`idx`, then `ifname` on DSA or `swport` on swconfig), a `vlan` section
@@ -1067,8 +1112,8 @@ root**: list only code you have read.
 Off by default. A plugin is `/etc/openuf/plugins/<name>.lua`, loaded only when named in
 `config.plugins` (`conf.lua`), `list plugin 'name'` in `openuf.main` (the LuCI settings page has
 the list; `openuf probe status` and the overview show each one's load state) or on a line of `/etc/openuf/plugins.enabled` (the file an installer
-should edit). A changed plugin set or plugin file makes openUF ask the controller for a fresh push
-at the next start; Force Provision does the same at once. Failures are logged
+should edit). A changed plugin set or plugin file makes openUF write the WLANs again from the
+last push at the next start. Failures are logged
 (`logread | grep "openuf: plugin"`) and skipped, and the push goes on. The contract, the `ctx`
 reference, uninstall order, versioning and testing are in [docs/PLUGINS.md](docs/PLUGINS.md).
 
@@ -1254,8 +1299,9 @@ Settings carried through from the controller:
 |---|---|
 | SSID, passphrase, security | `wifi-iface` ssid/key/encryption |
 | Hide WiFi Name | `hidden` (hostapd `ignore_broadcast_ssid`) |
-| MAC Address Filter | `macfilter` (`disable`/`allow`/`deny`) + `maclist` |
+| MAC Address Filter, Lock to AP | `macfilter` (`allow`/`deny`, absent = off) + `maclist`. A push that changes only these goes to the running hostapd (`hostapd_cli deny_acl`/`accept_acl`), with no `wifi reload`; to or from `allow` reloads |
 | WiFi Speed Limit | `tc` shaping **per client**, not a hostapd option and not per SSID (the UniFi firmware's `config_sta_qosrule`, upstream's reading, adopted 2026-10-18). `openuf_ratelimit_down`/`openuf_ratelimit_up` on the section are the persisted record; every heartbeat `inform._shaper_resync` hands the stations each netdev lists, the WLAN's limits and the controller's per-client `rate-update` overrides to `shaper.sync`, which adds or removes one HTB class per station (download on the VAP, upload on an IFB device). Needs `kmod-ifb`, else the upload half is policed |
+| WPA1 / WPA1-WPA2 | Run as WPA2 (`psk2`, `aaa.<n>.wpa` = 1/3): a WPA1-only device cannot join. Any other `wpa` value skips the WLAN with a log line, never an open one. The Enterprise forms run as WPA2-Enterprise |
 | WPA2 / WPA3 / WPA2-WPA3 mixed | `encryption=psk2`/`sae`/`sae-mixed`, from the pushed AKM set **plus** `wpa3.transition` — SAE replaces WPA-PSK on the wire, so the AKM alone cannot tell mixed from WPA3-only. Depends on openUF advertising `radio_caps2` bit `0x1` |
 | SAE tuning | `sae.anti_clogging` → `sae_anti_clogging_threshold`, `sae.sync` → `sae_sync` (both as `hostapd_bss_options` raw lines), `sae.groups` → `sae_groups`; only on `sae`/`sae-mixed`. Needs the ucode wifi generator (24.10+). The controller sets them over REST only (`sae_anti_clogging`, `sae_sync`, `sae_groups`) |
 | Enhanced Open (OWE) | `encryption=owe`, from `wpa.key.1.mgmt=OWE` with no `aaa.<n>.wpa`. **Transition mode** arrives as two VAPs per radio with the same SSID (open + hidden OWE, linked by `owe_devname`). openUF writes them as one section with `owe_transition=1`, and OpenWrt's ucode generator (24.10+) builds both BSSes from it, naming the hidden one `<ssid>OWE`. Depends on openUF advertising `radio_caps2` bit `0x8`, which it does when `hostapd -vowe` passes |
@@ -1548,9 +1594,22 @@ paired fast roams); this lab has no genuine UniFi AP. FT-SAE should take the sam
 untested. hostapd's key-exchange socket then lives on the veth, and `rrbguard.lua`'s
 stale-socket check covers it the same way.
 
+**WiFi networks on several VLANs.** The translator works on one LAN interface, which it reads from
+the bridges of the fast-roaming WLANs. openUF gives each VLAN its own bridge (`br-openuf<vlan>`), so
+with more than one it stopped with `BSSes are on different LAN interfaces`. openUF now fills in the
+untagged LAN's bridge (`br-lan`) by itself, at its start and after each push, and restarts the
+translator. It does so only when the WLANs are on more than one network and `lan_iface` is empty. To
+use another interface, set it yourself; openUF never changes a value that is there:
+
+```sh
+uci set rrb-unifi.main.lan_iface='br-lan'
+uci commit rrb-unifi
+/etc/init.d/rrb-unifi restart
+```
+
 **Upgrading from a tree that carried the translator built in** (openUF 0.2.x, 2026-10-25 to
 2026-11-02): the package upgrade removes the `openuf-rrb` service; the WLANs still point
-hostapd at its veth until the controller pushes again, which openUF asks for at its first start
+hostapd at its veth until the next change made in the controller
 (the veth sections `openuf_ftveth`/`ftlink`/`ftpeer` are removed right after that push, never
 before: a BSS whose `ft_iface` vanishes fails). Then run the install above. The
 `unifi_ft_interop` option and the `openuf.rrb` section are gone and ignored.
@@ -1645,6 +1704,14 @@ then has it unticked receives a `system_cfg` with no `switch.*` keys at all rath
 gates set to `disabled`. openUF treats that as off only while it holds a ledger, so there is
 something to undo. Moving a socket between bridges is invisible to the attached host, which
 keeps its old lease on the wrong subnet — bounce the port or power-cycle the device.
+
+**Turning a port off** in the controller works through the same block
+(`switch.port.<n>.status=disabled`), so it also needs **Port VLAN** ticked on the device. On DSA
+the socket leaves `br-lan` and every VLAN bridge, and OpenWrt takes its link down, also after a
+reboot. On swconfig the port leaves every VLAN: it forwards nothing, but its link light stays on.
+There the stock management VLAN always keeps one port, so on a board whose uplink is not in that
+VLAN, turning off all of its ports is refused with a log line. Turning the port on again, or
+unticking **Port VLAN**, puts it back. The uplink socket is never turned off.
 
 Three things must line up or the port is skipped rather than guessed at:
 
@@ -1773,6 +1840,8 @@ non-occupancy list) is waited for, with the time left logged; otherwise the BSS 
 `hostapd_cli -i <bss> chan_switch 5 <freq> sec_channel_offset=± center_freq1=<c>
 bandwidth=<w> ht|vht`, rebuilt from the live width so an 80 MHz cell comes back at 80 MHz. UCI
 is never written. The radio goes quiet for the CAC on arrival, which is why it runs at 02:00.
+The radio that carries a mesh child's uplink is skipped: it is on the parent's channel, and moving
+it took every SSID on it off the air until the next restart (VM lab, 2026-12-28).
 
 ```sh
 /usr/bin/syswrapper.sh dfs-reset               # ask for it now
@@ -1810,6 +1879,12 @@ network; the controller refuses a VLAN-only one.
   hostapd cannot read, or a malformed line, takes the whole WLAN off the air. So the option
   is only written once the file is, and every address is validated when the push is parsed.
 
+- **A client that roams in loses its old bridge entries first.** While it was on another AP its
+  address was learned on this AP's uplink, and the DHCP answer followed that entry back out of
+  the cable. When a listed client authenticates or associates, the event collector deletes
+  every other entry for it (`ucihelper.mac_vlan_fdb_shell`). No collector (802.11k enrichment
+  and connection tracking both off), no clean-up: the entry then ages out in minutes.
+
 ⚠️ jonasevcik's lab captured the push on a live controller with a gateway, and confirmed the
 accept file, the `wifi-vlan` section and live hostapd on two APs. The capture used a
 placeholder MAC, so no real client has been moved to a VLAN by MAC, and this project has not
@@ -1829,7 +1904,7 @@ The control has three positions and **the wire never names the mode**. Both keys
 | Mode | Keys that arrive | What openUF does |
 |---|---|---|
 | Off | nothing | nothing; the table is left empty |
-| Conservative | `wireless.<n>.multicast.suppressor=enabled` **only** | rate-limits group-addressed frames leaving that VAP: `limit rate over 100/second burst 50 packets drop` |
+| Conservative | `wireless.<n>.multicast.suppressor=enabled` **only** | rate-limits group-addressed frames leaving that VAP: `limit rate over 100/second burst 50 packets drop`. ARP, IPv6 neighbour discovery and DHCP have the same ceiling each, of their own, so a flood of other traffic does not keep a client from getting an address |
 | Aggressive | that key **plus** `wireless.<n>.bcfilt.status`, `bcfilt.bypass_types=ARP\|NSNA\|DHCPV4\|DHCPV6` and the `bcfilt.<k>.mac` allow-list | drops group-addressed frames leaving that VAP unless the *sender's* MAC is allow-listed, after letting the four bypass types through |
 | (older controller) | `bcfilt.status` with no suppressor key | the pre-2026-10 behaviour, unchanged — see the warning below |
 
@@ -2048,6 +2123,20 @@ child. The moment the socket's link is back the station is disabled again. The t
 are never up together: with STP off in every UniFi push, that would be a bridge loop. The
 mode in effect is `state.json` `backhaul_mode` (`wired`/`wireless`), and `logread` says
 `backhaul: wired uplink lost on <port> -- enabling the WDS station` and the reverse.
+
+**A cable with link but no gateway** (DSA boards; VM lab 2026-12-28, not on hardware yet). Link
+is not an uplink: a switch that lost its own uplink has it too. While informs are answered nothing
+is asked. Without an answer the gateway is pinged once per heartbeat (an ARP answer counts as
+well), and after 60 s of silence the station takes over; 10 minutes if a known sibling AP is still
+heard on that cable, since then it is more likely the router that is down. First the cable is
+**held**: nft table `bridge openuf_cable` drops everything between the bridges and that socket,
+because the cable may lead to the same LAN as the mesh. While held, one ARP request per heartbeat
+goes out of the socket and the table counts the gateway's replies; one reply gives the cable back.
+A cable that gets link while the AP is on the mesh has to prove itself the same way. If the mesh
+brings no gateway for 2 minutes either, the AP returns to the cable and tries again after 10
+minutes, then 20, up to an hour. Hosts behind a held cable are not served over the mesh. The
+gateway's address is `state.json` `backhaul_gw`; without one, or when nft refuses the table, the
+link alone decides. `logread | grep backhaul` tells each step. A swconfig board still goes by link.
 
 **More than one hop** (unit-tested, not yet run on hardware). A wireless child gets a downlink
 of its own too, so chains form by themselves. Each downlink beacons a second sibling element
@@ -2319,7 +2408,8 @@ that `iw dev` lists the guest SSID and a `vwire-…` BSS separately.
 controller turned on is actually in place: PPSK VLAN netdevs bridged, OWE in hostapd, schedule
 holds, speed-limit qdiscs, blocker and hardening tables, the mesh station (4-address, joined,
 pin and blacklist), the uplink monitor, the guest portal's tables and listener, the AP-name
-element, and Airtime Fairness. It is read-only: it never writes or reloads anything and sends
+element, Airtime Fairness, every SSID really on the air (`air`), and usteer hearing the other
+APs and knowing every SSID's name (`roam`). It is read-only: it never writes or reloads anything and sends
 at most one ping.
 
     sh tools/selfcheck.sh                 # from the source tree install.sh was run from
@@ -2484,6 +2574,9 @@ grep -o '"mac":"[^"]*"' /etc/openuf/state.json # openUF's identity
 | Every client is rejected on a MAC-authenticated WLAN | The RADIUS server is being asked in a format it does not know. OpenWrt's hostapd sends the MAC as twelve lower-case hex digits with no separators
   (`00005e005301`, seen in a FreeRADIUS log, 2026-10-29) as both User-Name and User-Password; the controller's `radius.macacl.format` (and `emptypassword`) only reach UniFi's own patched hostapd and are ignored here. List the MACs on the server in that form; the profile's MAC format setting has no effect here |
 | CoA/Disconnect from the RADIUS server does nothing | Check `grep radius_das /var/run/hostapd-phy*.conf`: the line must read `radius_das_client=<server ip> <secret>` with a `radius_das_port`. If both are missing, the WLAN's profile has no accounting server or "RADIUS DAS" is off — the controller sends the keys only then. If the line reads `radius_das_client=127.0.0.1 ...`, the request goes through openUF's relay on udp/3799: the server must send from an address in one of the profile's accounting servers, `logread | grep "RADIUS DAS"` shows a port it could not bind, and the AP's firewall must accept udp/3799 from the server's zone. Otherwise (no relay) the server must send to the WLAN's own `radius_das_port` from its **first accounting server** address, the only one hostapd accepts |
+| An SSID is missing though the controller shows the AP as fine | openUF looks once a minute: `logread \| grep "on the air"` names each SSID that did not start, its radio and channel (after one to two minutes), and says when it is back. `logread \| grep hostapd` has the reason, for example a channel the country does not allow. openUF does not pick another channel by itself, except on a radio set to Auto, which gets the least busy one |
+| A setting from the controller disappeared after a change in LuCI | LuCI puts the old config file back when *Save & Apply* is not confirmed within 90 s, and a push that landed meanwhile goes with it. openUF notices and applies that push again: `logread \| grep "unconfirmed LuCI"` |
+| Clients are not steered on 5 GHz of a meshed AP | usteer missed the names of SSIDs that started late. openUF restarts it within about three minutes: `logread \| grep "usteer has no name"`; `sh tools/selfcheck.sh roam` checks it |
 | Band Steering has no effect | `usteer` not installed or not running — `/etc/init.d/usteer status` |
 | Clients are steered 2.4 → 5 GHz with Band Steering off | `ubus call usteer get_config` must show `band_steering_interval: 0`. Any other value means usteer's default applies, and it steers. openUF writes the 0 on the next WiFi config push. Force Provision if it is missing |
 | Log says `device Band Steering mode "equal" is not supported` | The AP's own Band Steering is set to Balance. usteer can only balance by rejecting associations, so openUF does not map it. Use Prefer 5G or the per-WLAN toggle |
@@ -2493,7 +2586,7 @@ grep -o '"mac":"[^"]*"' /etc/openuf/state.json # openUF's identity
 | Multicast/Broadcast Blocker on, but `nft list table bridge openuf_bcfilt` has no `drop` rule | The rules were built while a push's `wifi reload` was still bringing the VAPs up. openUF rebuilds them within a minute (`bcfilter: VAPs changed … -- rebuilding`); builds before 2026-10-26 waited for a daemon restart |
 | An Enhanced Open WLAN is missing from the AP, or a transition one is plain open | The radio does not claim `radio_caps2` bit `0x8`. Check `hostapd -vowe; echo $?` (must print 0; `wpad-basic-*` or `-mini` builds may lack OWE) and that `/usr/share/ucode/wifi/hostapd.uc` exists (OpenWrt 24.10+). Force Provision after fixing it |
 | A WLAN with Private Pre-Shared Keys is missing, or a key does not work | Missing: openUF does not claim `wifi_caps` bit `0x100000` (the controller logs "PPSK is not supported … will be skipped"). `grep -c vlanid= /usr/share/ucode/wifi/ap.uc` and `grep -c "from wpa_psk_file" /usr/sbin/hostapd` must both be non-zero. A VLAN key does not work: `uci show wireless \| grep psk` should list it, `cat /var/run/hostapd-<ifname>.psk` should have its `vlanid=` line, and `logread \| grep "from wpa_psk_file"` shows the VLAN hostapd assigned. openUF logs a key it left out because the VLAN had no network |
-| A WLAN Schedule has no effect: the SSID stays up outside its schedule | The schedule waits for a trusted clock: `ls /var/run/openuf.clock-ok` must exist (openUF writes it once a controller answer's `server_time_in_utc` is within a minute of the local clock; after a reboot that is the first answered inform). Then `uci get wireless.<section>.openuf_schedule` lists the on-time lines (`1=07:00-22:00` is Monday) and `logread \| grep wlansched` shows each down/up. Windows are in the device's local time (`system.@system[0].timezone`) |
+| A WLAN Schedule has no effect: the SSID stays up outside its schedule | The schedule waits for a trusted clock: `ls /var/run/openuf.clock-ok` must exist. It is written by OpenWrt's ntpd once it has the time (`/etc/hotplug.d/ntp/90-openuf`), or by openUF once a controller answer's `server_time_in_utc` is within a minute of the local clock, whichever comes first after a reboot. Then `uci get wireless.<section>.openuf_schedule` lists the on-time lines (`1=07:00-22:00` is Monday) and `logread \| grep wlansched` shows each down/up. Windows are in the device's local time (`system.@system[0].timezone`) |
 | A wired AP does not fail over to the mesh when its cable is pulled; the parent's downlink sees no join attempt | No uplink station: `uci show wireless \| grep openuf_bh_ul` is empty and the log says `backhaul: no mesh uplink in the push ("Allow meshing to another access point" is off for this AP)`. openUF builds the standby station only when the controller sends it. Turn "Allow meshing to another access point" on for that AP in the controller (Devices -> the AP -> Settings) and wait for the push; the station then appears, disabled until the cable goes |
 | A mesh child's SSID on the mesh radio (5 GHz on most boards) is missing from scans after a settings change, and `logread` has `hostapd: handle_probe_req: send failed` | The AP was left silent by the Wi-Fi reload (hostapd says ENABLED, `ip link show <phyN-apM>` says NO-CARRIER). openUF restarts its beacon within two heartbeats (`backhaul: <ifname> is up with no carrier while the station is joined -- restarted its beacon`). By hand: `hostapd_cli -i <ifname> raw STOP_AP; hostapd_cli -i <ifname> update_beacon` |
 | Fast roaming between two openUF APs fails, and `logread` has `rrb-unifi: ... ignored: clock differs by N s (NTP?)` | The two clocks disagree. openUF compares each controller answer's time with the local clock and, when they are more than 60 s apart, restarts ntpd (`openuf: the clock is N s behind the controller's -- restarting ntpd`), at most every 5 minutes and less often while that does not help. If it keeps saying so, ntpd cannot reach its servers (`uci show system.ntp`, DNS, a default route), or the controller's own clock is wrong |

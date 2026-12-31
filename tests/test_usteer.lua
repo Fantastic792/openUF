@@ -221,6 +221,84 @@ return {
 		end
 	},
 	{
+		name = "usteer: watchdog restarts a daemon that missed two checks in a row, and only then",
+		fn = function()
+			with_usteer(function(db, cmds)
+				local answers = true
+				usteer._run_cmd = function(c) cmds[#cmds + 1] = c; return c:find("restart", 1, true) and true or answers end
+				usteer._unanswered = 0
+				db.usteer = {["local"] = {openuf_active = "0"}}
+				assert_false(usteer.watchdog(), "not ours")
+				assert_eq(#cmds, 0, "nothing asked when openUF does not run it")
+				db.usteer["local"].openuf_active = "1"
+				answers = false
+				assert_false(usteer.watchdog(), "one miss is not a hang")
+				answers = true
+				assert_false(usteer.watchdog(), "answered: the count starts again")
+				answers = false
+				assert_false(usteer.watchdog(), "first miss")
+				assert_false(cmds_contain(cmds, "restart"), "no restart so far")
+				assert_true(usteer.watchdog() and cmds_contain(cmds, "/etc/init.d/usteer restart"), "second miss: restarted")
+			end)
+		end
+	},
+	{
+		name = "usteer: watchdog gives a daemon that lost its settings its settings again",
+		fn = function()
+			with_usteer(function(db, cmds)
+				db.usteer = {["local"] = {openuf_active = "1"}}
+				usteer._run_cmd = function(c) cmds[#cmds + 1] = c; return true end
+				local config, real = '{"interfaces":["br-lan"]}', usteer._popen
+				usteer._popen = function(c) return c:find("get_config", 1, true) and config or "{}" end
+				local ok, err = pcall(function()
+					usteer.watchdog()
+					config = ""; usteer.watchdog()
+					assert_false(cmds_contain(cmds, "usteer reload"), "has them, or no answer: left alone")
+					config = '{"interfaces":[]}'; usteer.watchdog()
+					assert_true(cmds_contain(cmds, "/etc/init.d/usteer reload"), "no interface: it never got them")
+					assert_false(cmds_contain(cmds, "usteer restart"), "a restart could lose them again")
+				end)
+				usteer._popen = real
+				if not ok then error(err, 0) end
+			end)
+		end
+	},
+	{
+		name = "usteer: watchdog restarts a daemon that has no name for a running SSID, three times at most",
+		fn = function()
+			with_usteer(function(db, cmds)
+				db.usteer = {["local"] = {openuf_active = "1"}}
+				usteer._run_cmd = function(c) cmds[#cmds + 1] = c; return true end
+				local name, status = "", "DISABLED"
+				local real = usteer._popen
+				usteer._popen = function(c)
+					if c:find("get_config", 1, true) then return '{"interfaces":["br-lan"]}' end
+					if c:find("local_info", 1, true) then
+						return '{"hostapd.phy0-ap0":{"ssid":"Home"},"hostapd.phy1-ap0":{"ssid":"' .. name .. '"}}'
+					end
+					assert_true(c:find("hostapd.phy1-ap0", 1, true) ~= nil, "asks only about the nameless one: " .. c)
+					return '{"status":"' .. status .. '","ssid":"Home"}'
+				end
+				local function restarts() local n = 0; for _, c in ipairs(cmds) do if c:find("restart", 1, true) then n = n + 1 end end; return n end
+				usteer._nameless, usteer._name_tries = 0, 0
+				local ok, err = pcall(function()
+					for _ = 1, 3 do usteer.watchdog() end
+					assert_eq(restarts(), 0, "not started yet: nothing to name")
+					status = "ENABLED"
+					usteer.watchdog(); assert_eq(restarts(), 0, "one look: usteer may be filling its list")
+					usteer.watchdog(); assert_eq(restarts(), 1, "two looks: restarted")
+					for _ = 1, 20 do usteer.watchdog() end
+					assert_eq(restarts(), 3, "no cure: three tries, then left alone")
+					name = "Home"; usteer.watchdog(); name = ""
+					usteer.watchdog(); usteer.watchdog()
+					assert_eq(restarts(), 4, "it was right in between: a new case")
+				end)
+				usteer._popen, usteer._nameless, usteer._name_tries = real, 0, 0
+				if not ok then error(err, 0) end
+			end)
+		end
+	},
+	{
 		name = "usteer: filter_wanted follows openuf_active",
 		fn = function()
 			with_usteer(function(db)

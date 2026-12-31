@@ -25,14 +25,14 @@ case "$1" in
 	check)
 		# `openuf check-update`: refresh the lists now, then say what is offered.
 		touch /tmp/openuf-apk-update 2>/dev/null
-		apk update >/dev/null 2>&1 || { echo "Could not refresh the package lists: is the device online?"; exit 1; }
+		sh "$(dirname "$0")/openuf-autoupdate.sh" refresh || { echo "Could not refresh the package lists: is the device online?"; exit 1; }
 		v=$(apk list -u openuf 2>/dev/null | sed -n 's/^openuf-\([0-9][^ ]*\)-r[0-9]* .*/\1/p')
 		if [ -n "$v" ]; then echo "Update available: openUF $v"; else echo "openUF is up to date"; fi
 		exit 0
 		;;
 	install)
 		# `openuf install-update`: openUF's own installed packages only, never the
-		# whole system. Detached, logged to /tmp/openuf-update.log: upgrading
+		# whole system (openuf-autoupdate.sh own). Detached, logged to /tmp/openuf-update.log: upgrading
 		# luci-app-openuf restarts the web server, which would cut off the page's
 		# call and with it a foreground apk halfway through.
 		pk=""
@@ -41,8 +41,7 @@ case "$1" in
 		done
 		[ -n "$pk" ] || { echo "No openUF package is installed from the feed."; exit 1; }
 		ss=""; command -v setsid >/dev/null 2>&1 && ss=setsid
-		$ss sh -c 'apk add --upgrade "$@" > /tmp/openuf-update.log 2>&1; echo "exit $?" >> /tmp/openuf-update.log' _ $pk \
-			</dev/null >/dev/null 2>&1 &
+		$ss sh "$(dirname "$0")/openuf-autoupdate.sh" own </dev/null >/dev/null 2>&1 &
 		echo "Installing:$pk"
 		exit 0
 		;;

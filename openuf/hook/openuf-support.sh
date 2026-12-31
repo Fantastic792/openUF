@@ -31,7 +31,7 @@ collect() {
 	url=$(sed -n 's/.*"inform_url" *: *"\([^"]*\)".*/\1/p' /etc/openuf/state.json 2>/dev/null)
 	[ -n "$url" ] || url=$(uci -q get openuf.main.inform_url)
 	echo "inform  ${url:-none}"
-	host=$(echo "$url" | sed -n 's|^[a-z]*://\([^/:]*\).*|\1|p')
+	host=$(echo "$url" | sed -n 's|^[a-z]*://\[\([^]%]*\).*|\1|p; t; s|^[a-z]*://\([^/:]*\).*|\1|p')
 
 	run "$DIR/hook/openuf-cli.sh" status
 	sec "openuf probe status"; (cd "$DIR" && lua hook/probe.lua status 2>&1)

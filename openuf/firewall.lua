@@ -121,11 +121,16 @@ end
 	(usteer and DAWN ban through ubus). That makes the sync stateless, so an
 	unblock while openUF was not running is still cleaned up.
 
+	A MAC filter changed without a reload is not in the file yet, so where the
+	caller knows a BSS's configured filter (lists, ucihelper.acl_lists) that
+	counts instead of the file, and an allow list is brought in line too.
+
 	blocked: the MAC list; bsses: the AP BSS netdevs. Returns true when
 	another look is needed: a BSS that did not answer, or a change made that
 	the next call will read back.
 ]]--
-function M.deny_sync(blocked, bsses)
+function M.deny_sync(blocked, bsses, lists)
+	lists = lists or {}
 	local want = {}
 	for _, m in ipairs(blocked or {}) do
 		m = tostring(m):lower()
@@ -141,13 +146,18 @@ function M.deny_sync(blocked, bsses)
 	for _, b in ipairs(names) do
 		script[#script + 1] = "echo '@ " .. b .. "'; hostapd_cli -i " .. b
 			.. " deny_acl SHOW 2>/dev/null || echo FAIL"
+		if lists[b] and lists[b].policy == "allow" then
+			script[#script + 1] = "echo '@@ " .. b .. "'; hostapd_cli -i " .. b
+				.. " accept_acl SHOW 2>/dev/null || echo FAIL"
+		end
 	end
 	script[#script + 1] = "echo '@'; for f in /var/run/hostapd-*.conf; do"
 		.. " grep -E '^(interface|bss|deny_mac_file)=' \"$f\"; done 2>/dev/null"
+	-- An allow list is kept under "@ <bss>", which no netdev name can be.
 	local shown, failed, deny_file = {}, {}, {}
 	local cur, conf_bss
 	for line in M._read(table.concat(script, "; ")):gmatch("[^\n]+") do
-		local marker = line:match("^@ ?(.*)$")
+		local marker = line:match("^@(@ .*)$") or line:match("^@ ?(.*)$")
 		if marker then
 			cur = marker ~= "" and marker or nil
 			if cur then shown[cur] = {} end
@@ -165,21 +175,36 @@ function M.deny_sync(blocked, bsses)
 	end
 
 	local cmds, again = {}, false
+	local function converge(b, acl, have, add, keep)
+		for m in pairs(add) do
+			if not have[m] then
+				cmds[#cmds + 1] = "hostapd_cli -i " .. b .. " " .. acl .. " ADD_MAC " .. m
+			end
+		end
+		for m in pairs(have) do
+			if not add[m] and not keep[m] then
+				cmds[#cmds + 1] = "hostapd_cli -i " .. b .. " " .. acl .. " DEL_MAC " .. m
+			end
+		end
+	end
 	for _, b in ipairs(names) do
+		local l, allow = lists[b], "@ " .. b
 		if failed[b] or not shown[b] then
 			again = true
 		else
-			local keep = deny_file[b] and macs_in(M._read_file(deny_file[b])) or {}
-			for m in pairs(want) do
-				if not shown[b][m] then
-					cmds[#cmds + 1] = "hostapd_cli -i " .. b .. " deny_acl ADD_MAC " .. m
-				end
+			local add, keep = want, {}
+			if not l then
+				keep = deny_file[b] and macs_in(M._read_file(deny_file[b])) or {}
+			elseif l.policy == "deny" then
+				add = {}
+				for m in pairs(want) do add[m] = true end
+				for m in pairs(l.macs) do add[m] = true end
 			end
-			for m in pairs(shown[b]) do
-				if not want[m] and not keep[m] then
-					cmds[#cmds + 1] = "hostapd_cli -i " .. b .. " deny_acl DEL_MAC " .. m
-				end
-			end
+			converge(b, "deny_acl", shown[b], add, keep)
+		end
+		if l and l.policy == "allow" then
+			if failed[allow] or not shown[allow] then again = true
+			else converge(b, "accept_acl", shown[allow], l.macs, {}) end
 		end
 	end
 	if #cmds > 0 then

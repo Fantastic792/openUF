@@ -236,10 +236,13 @@ function M.hairpin_wants(bsses)
 end
 
 -- Re-assert the flags wherever they have gone missing. Writes only a flag
--- that reads back other than 1, and says so: a correction is the OpenWrt
+-- that reads back other than wanted, and says so: a correction is the OpenWrt
 -- race having happened, which should stay visible. Returns the number of
 -- flags rewritten.
-function M.reconcile_hairpin()
+-- isolated: set of netdevs whose WLAN asks for Client Isolation. There hairpin
+-- must be off, or the bridge hands the clients' frames back to each other
+-- (beimeowbei/openUF-mt7531 17a2c22); hostapd turns it on for Proxy ARP.
+function M.reconcile_hairpin(isolated)
 	local bsses = {}
 	for _, path in ipairs(M._list_hostapd_confs()) do
 		for _, b in ipairs(M.parse_hostapd_bsses(M._read(path))) do bsses[#bsses + 1] = b end
@@ -247,16 +250,19 @@ function M.reconcile_hairpin()
 	local fixed = 0
 	for _, w in ipairs(M.hairpin_wants(bsses)) do
 		local base = "/sys/class/net/" .. w.ifname .. "/brport/"
+		local iso = isolated and isolated[w.ifname]
+		local want = iso and "0" or "1"
 		local flags = {"hairpin_mode"}
-		if w.proxyarp then flags[2] = "proxyarp_wifi" end
+		if w.proxyarp and not iso then flags[2] = "proxyarp_wifi" end
 		for _, flag in ipairs(flags) do
 			local cur = M._read(base .. flag)
 			-- nil: the port is not enslaved (yet) -- nothing to fix.
-			if cur and cur:match("^%s*(%d+)") ~= "1" then
-				if M._write(base .. flag, "1") then
+			if cur and cur:match("^%s*(%d+)") ~= want then
+				if M._write(base .. flag, want) then
 					fixed = fixed + 1
-					io.stderr:write("openuf: l2guard: re-asserted " .. flag .. " on " .. w.ifname
-						.. " (ap_isolate is forced on; clients of this BSS could not reach each other)\n")
+					io.stderr:write("openuf: l2guard: " .. (iso and "cleared " or "re-asserted ") .. flag .. " on " .. w.ifname
+						.. (iso and " (Client Isolation is on for this WLAN)\n"
+							or " (ap_isolate is forced on; clients of this BSS could not reach each other)\n"))
 				else
 					io.stderr:write("openuf: l2guard: could not set " .. flag .. " on " .. w.ifname .. "\n")
 				end

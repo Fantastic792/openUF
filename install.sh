@@ -285,6 +285,8 @@ case "$ACTION" in
 		# Install init.d service
 		cp openuf/etc/init.d/openuf "$INIT_SCRIPT"
 		chmod +x "$INIT_SCRIPT"
+		mkdir -p /etc/hotplug.d/ntp
+		cp openuf/etc/hotplug.d/ntp/90-openuf /etc/hotplug.d/ntp/90-openuf
 		# Until 2026-11-02 the tree carried its own 802.11r translator as the
 		# openuf-rrb service. It is a separate install now (d-malinowski's
 		# rrb-unifi, through the plugin hook; USAGE.md § 6), so a device
@@ -507,6 +509,7 @@ case "$ACTION" in
 				echo "Removed the translator's veth pair from /etc/config/network."
 			fi
 
+			rm -f /etc/hotplug.d/ntp/90-openuf
 			# Remove symlink, and the updater command
 			rm -f "$BIN_LINK" /usr/bin/openuf-update /usr/bin/openuf /usr/sbin/openuf-convert /usr/sbin/openuf-deps
 

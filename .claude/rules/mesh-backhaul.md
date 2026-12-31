@@ -61,3 +61,18 @@ Landmines moved from CLAUDE.md; they load when a matching file is touched.
   `CARRIER_POLL_S` and wakes the loop when it changes, and `inform._cycle` caps the wait
   (`backhaul.wait_cap`) while a switch is due or has just been made, starting the backoff
   over. swconfig boards still read the switch port once per heartbeat.
+- **The cable is held before the station comes up beside it** (`backhaul.cable_leads`, since
+  1.0.10 alpha 4). A silent gateway can be a dead router on a live LAN, and then cable and mesh
+  are one network: a loop. Order: nft `bridge openuf_cable` in, then the station; on the way
+  back the station's bridge port shut, then the table out. The gateway's MAC in the bridge FDB
+  cannot tell which path works: the probe is `ping -I <socket>` (ARP out of that socket alone)
+  and the table's own reply counter. Lab trap: a Linux host with several bridges answers ARP
+  for its address on all of them; set `arp_ignore=1` on a "dead" bridge.
+- **The child picks its own parent only when the controller names none** (`st.backhaul_auto`,
+  `backhaul.faster_parent`). Speed is estimated from the signal; each AP on the mesh beacons
+  its own in a separate version 03 element: the version 02 one is read at its exact length by
+  older openUFs, so never append to it. Scans in the tick refresh the dump that follows; the
+  parent chosen is a BSSID pin, so a vanished one must be dropped by time, not by heartbeats
+  (a failed inform's backoff stretched three of them past two minutes, `wait_cap` now caps
+  it). A joined parent that is itself cut off: `M.UNROOTED_SECS`. OpenWrt's Lua raises on
+  `%d` with a fraction, the PC's truncates: use `%.0f`.

@@ -688,7 +688,7 @@ The complete set, per `InformServlet`: `noop`, `setparam`, `cmd`, `upgrade`, `re
 | `noop` | `{"_type":"noop","interval":…,"live_update":false,"include_blocks":[],"server_time_in_utc":"…"}` | Steady state. `interval` is the cadence the controller wants -- `10` normally, but **not constant**: on 2026-09-15 the UCG Ultra answered with 16–19 for two stretches of a minute or two while the RF stats page was open in the UI, then went back to 10. Honoured since that day (clamped to 5–300 s, back to the device's 10 s when absent) -- openUF used to discard it, so its informs would have kept arriving every 10 s against the controller's wish. `live_update` has only ever been observed `false` (row 17 in REVERSE-ENGINEERING.md's backlog); `include_blocks` see block-sta below. |
 | `setparam` | `{"_type":"setparam","mgmt_cfg":"…","system_cfg":"…","server_time_in_utc":"…"}` | Both configs are flat `key=value` blobs. See [system_cfg](#system_cfg-the-real-config-channel). |
 | `cmd` | `{"_type":"cmd","cmd":"…","mac":"…","device_id":"…",…}` | See command table below. |
-| `upgrade` | `{"_type":"upgrade","version":"6.8.2.15592","md5sum":"…","url":"http://fw-download.ubnt.com/…"}` | Fire-and-forget, sent exactly once per attempt; no confirmation expected -- but with auto-upgrade on (the default, 03:00) the controller sends it again every night while the reported version stays below the catalog's. **Accepted virtually since 2026-11-13**: openUF reports the offered `version` from the next inform on (`upgrade_requested_version` with `report_upgraded_version` on; ported from yesrab/openUF `69e1ed0`) after sending the two `Upgrade`/`UpgradeReady` stage notifications a real AP sends (`up_stage` FWDownloading, FWCheckOK); the controller (10.6.109 decompiled, `devmgr.c.h`) marks the device UPGRADING with a timer when it sends the offer and clears it, `upgradable` false, once a reported version satisfies `upgrade_to_firmware`. |
+| `upgrade` | `{"_type":"upgrade","version":"6.8.2.15592","md5sum":"…","url":"http://fw-download.ubnt.com/…"}` | Fire-and-forget, sent exactly once per attempt; no confirmation expected -- but with auto-upgrade on (the default, 03:00) the controller sends it again every night while the reported version stays below the catalog's. **Accepted virtually since 2026-11-13**: openUF reports the offered `version` from the next inform on (`upgrade_requested_version` with `report_upgraded_version` on; ported from yesrab/openUF `69e1ed0`) after sending the two `Upgrade`/`UpgradeReady` stage notifications a real AP sends (`up_stage` FWDownloading, FWCheckOK); the controller (10.6.109 decompiled, `devmgr.c.h`) marks the device UPGRADING with a timer when it sends the offer and clears it, `upgradable` false, once a reported version satisfies `upgrade_to_firmware`.**The offer is a plain "not equal"** (live, 10.6.106, 2026-12-29): an adopted AP on the catalog's version that then reports one build lower is offered the catalog's version again on its next inform, with no config push. `controller_updates` uses that to offer openUF's own updates (`selfupdate.lua`). |
 | `reboot` | `{"_type":"reboot","reboot_type":"soft",…}` | The top-level form is the real one; `{"_type":"cmd","cmd":"restart"}` is not the path this action takes. `reboot_type` is unused by openUF. |
 | `setdefault` | — | Handler exists but has never been observed dispatched live; see [open questions](#open-questions). |
 
@@ -733,7 +733,7 @@ sent, and a client joined.
 |---|---|
 | `ssid` | SSID |
 | `id` | The wlanconf Mongo ObjectId. **Must be echoed back** — see [`vap_table`](#vap_table-entry). |
-| `wpa` | WPA protocol version (`2`/`3`). Stays `2` even for a WPA2/WPA3 transition WLAN. |
+| `wpa` | WPA protocol version: `1` = WPA1, `2` = WPA2, `3` = both (lab, 10.6.106, 2026-12-30, wlanconf `wpa_mode` `wpa1`/`wpa2`/`auto`); never WPA3. Stays `2` even for a WPA2/WPA3 transition WLAN. |
 | `wpa.psk` | Passphrase |
 | `wpa.key.<k>.mgmt` | AKM set (`WPA-PSK`, `SAE`, …). **This**, not `wpa`, is what distinguishes SAE. |
 | `pmf.status` / `pmf.mode` | 802.11w. `mode` is `0`\|`1`\|`2` (disabled/optional/required), mapping 1:1 onto hostapd's `ieee80211w`. On this madwifi model, **WPA2/WPA3 transition intent is carried entirely by these fields** — dropping them silently collapses mixed mode to plain WPA2. |
@@ -788,12 +788,8 @@ wlanconf: `wpa3_support: true`, `wpa3_transition: true`, `pmf_mode: optional`. (
 revision of this document claimed the mixed choice left `wpa3_support` false and that a mixed
 WLAN therefore never emits these keys. Wrong: the WLAN-side gate passes; what suppresses the
 whole SAE block is the *per-device radio* capability check described in the WPA3 section.)
-openUF used to map these to hostapd's `sae_anti_clogging_threshold` / `sae_sync`. **It no
-longer does, and no longer parses them**: both are real hostapd keys but neither is a
-wifi-iface UCI option — upstream checked the wifi-iface schema, `/usr/share/ucode/wifi/`
-and `hostapd.sh`'s `config_add_*` lists on an Archer C5 and an AX3000T (both 25.12.5) and
-found neither name anywhere, so the writes were stored in UCI and dropped in silence. See
-feature 27 in the matrix.
+openUF writes both to hostapd as raw lines (`hostapd_bss_options`): neither is a wifi-iface UCI
+option, so a plain UCI write is dropped in silence. See "SAE tuning" below.
 
 ### `wireless.<n>.*` — per-SSID radio binding and behavior
 
@@ -1006,6 +1002,16 @@ unlike `macacl.*`/`qos.vap.*`. Confirmed by the Port Manager UI listing exactly 
 openUF reports at the time (not the registry's five) and the override landing on wire index
 2, openUF's port_idx 2. This join is why `port_idx` is pinned to a physical socket in the
 modelmaps and must not be renumbered: the controller stores a port's settings against it.
+
+**A port turned off** (captured 2026-12-28 on a 10.6 controller, `forward: disabled` with
+`tagged_vlan_mgmt: block_all`) adds one key and drops the port's `pvid` and matrix keys:
+
+```
+switch.port.2.status=disabled      # .opmode stays "switch"
+```
+
+The key is absent for a port that is on, and it is not sent at all while **Port VLAN** is off.
+`forward: disabled` alone, without `block_all`, changed nothing on the wire.
 
 **C3 — Tagged VLAN Management → Block All.** One key changes:
 
@@ -2199,7 +2205,8 @@ Per `scan_table[]` entry — the consumer DTO `com.ubnt.service.aO.bLwwMKkr` (li
 
 | Field | Notes |
 |---|---|
-| `mac`, `bssid`, `essid`, `channel`, `freq`, `signal`, `rssi`, `security` | |
+| `mac`, `bssid`, `essid`, `channel`, `freq`, `signal`, `security` | |
+| `rssi`, `noise` | `rssi` is dB over a fixed −96 floor (signal −55 → 41), `noise` is −96. From vulturm/openUF `7b4baf0`; openUF sent dBm in `rssi` until 1.0.10 alpha 7 |
 | `radio`, `radio_name` | |
 | **`band`** | A field **distinct from `radio`** but taking the identical enum values. The Environment tab's list selector applies an *unconditional* filter upstream of every visible sidebar filter: `A.filter(A=>!!T.R?.[A?.band]?.[A?.bw>0?A.bw:m.L?.[A?.band]])`. `T.R[undefined]` is `undefined`, so an entry without `band` fails silently for every row — indistinguishable from "no data", regardless of filter state. |
 | **`bw`** | Channel width MHz. The "Ch. Width" cell reads it directly and renders nothing when falsy: `renderCell:({bw:A})=>A?…:null`. Parsed from `iw`'s `BSS operating channel width: N MHz` (only present for HE/VHT-capable neighbours), defaulting to `20` — legacy-safe and valid on both bands. |
@@ -2863,7 +2870,7 @@ through the real UI with the resulting wire payload captured or the effect verif
 | 24 | Security tab WPA2/WPA3 protocol options | **None** | ℹ️ Not capability-driven from anything openUF sends. No security-capability field exists in the payload; `ucihelper`'s `SECURITY_MAP` (`wpa2`→`psk2`, `wpa3`→`sae`, `wpa2/wpa3`→`sae-mixed`, `wpa-enterprise`→`wpa2+ccmp`) is a one-way map of a choice the controller has already made. The dropdown's options come from the controller's own internal per-model database, keyed on the reported `model`/`platform`. Not fixable here. |
 | 25 | Band Steering / BSS Transition / DTIM | `wireless.<n>.no2ghz_oui` / `aaa.<n>.bss_transition` / `wireless.<n>.dtim_period` | ✅ All three confirmed live by individual before/after `system_cfg` diffs. The off switch was inert until 2026-09-28 (`band_steering_threshold` is not usteer's switch; `band_steering_interval` is -- upstream's evidence, in the running daemon). |
 | 26 | Show AP Name in Beacon | `wifi_caps2` bit `0x40` → `wireless.<n>.advertise_ap_name` | ⚠️ Wire protocol and capability gating confirmed live, both directions. **The OpenWrt side does not work and is not implemented.** openUF writes `wps_device_name` + `ap_setup_locked` (both valid wifi-iface options — present in the schema and in `/usr/share/ucode/wifi/`), but OpenWrt emits the WPS/WSC block that carries `device_name` only under `if (config.wps_possible && length(config.config_methods))` (`ap.uc:227`), and `config_methods` is populated solely from `wps_pushbutton`/`wps_label`. openUF sets neither, so WPS never activates and no WSC Device Name IE reaches a beacon. Upstream verified 2026-09-10 on an Archer C5 (ath79) and an AX3000T (filogic), both 25.12.5, same gate on both; no live BSS conf carries any WPS key. Turning WPS on to broadcast a name trades a real security surface for a cosmetic feature — deliberately not done. |
-| 27 | SAE Anti-clogging / Sync Time | `aaa.<n>.sae.anti_clogging` / `.sae.sync` | ❌ **Not applicable on OpenWrt.** Key names, integer shape and `isWpa3()` gating are confirmed via an unambiguous decompiled method body, and the emitting (true WPA3) case could not be live-diffed — forcing pure WPA3 tripped the [config-sync issue](#config-sync-can-get-stuck-after-informs-stabilise). It does not matter: `sae_anti_clogging_threshold` and `sae_sync` are real hostapd config keys but are **not** wifi-iface UCI options. Upstream verified 2026-09-10 on an Archer C5 (ath79) and an AX3000T (filogic), both 25.12.5, against all three places an option can be declared — the wifi-iface schema, `/usr/share/ucode/wifi/` and `hostapd.sh`'s `config_add_*` lists. Neither name appears in any of them, on either board, so openUF's writes were stored in UCI and dropped in silence. Both writes removed (2026-09-13 here); the wire keys are no longer parsed either, since nothing could consume them. |
+| 27 | SAE Anti-clogging / Sync Time | `aaa.<n>.sae.anti_clogging` / `.sae.sync` | **Superseded 2026-10-26: applied as raw hostapd lines, see "SAE tuning" below.** Until then: ❌ not applicable on OpenWrt. Key names, integer shape and `isWpa3()` gating are confirmed via an unambiguous decompiled method body, and the emitting (true WPA3) case could not be live-diffed — forcing pure WPA3 tripped the [config-sync issue](#config-sync-can-get-stuck-after-informs-stabilise). It does not matter: `sae_anti_clogging_threshold` and `sae_sync` are real hostapd config keys but are **not** wifi-iface UCI options. Upstream verified 2026-09-10 on an Archer C5 (ath79) and an AX3000T (filogic), both 25.12.5, against all three places an option can be declared — the wifi-iface schema, `/usr/share/ucode/wifi/` and `hostapd.sh`'s `config_add_*` lists. Neither name appears in any of them, on either board, so openUF's writes were stored in UCI and dropped in silence. Both writes removed (2026-09-13 here); the wire keys are no longer parsed either, since nothing could consume them. |
 | 28 | PMF (802.11w) / Multicast Enhancement | `aaa.<n>.pmf.status`/`.pmf.mode`; `wireless.<n>.mcast.enhance` | ✅ Confirmed live by `system_cfg` diff. PMF is what actually carries WPA2/WPA3 transition intent on this model. |
 | 29 | Channel width | `radio.<n>.ieee_mode` → `wifi-device.htmode` | ✅ Confirmed live both directions: `11nght20`↔`11nght40` follows the per-AP 2.4 GHz Channel Width control, and the pushed value reaches UCI (`radio0` `HT20`, `radio1` `HT40`). Previously parsed by nothing, so width never applied. |
 | 30 | IoT Optimization: Lock 2.4 GHz to Channel 6 | `radio.<n>.channel` (no dedicated key) | ✅ Confirmed live end-to-end: the toggle changes the 2.4 GHz radio's `channel` from `auto` to `6`, and UCI `radio0.channel` follows (verified 11 → 6, so it is not a coincidence of the default). |
@@ -2972,10 +2979,6 @@ ARM64 U6/U7 (incl. U6-IW) stays opaque; nothing below is claimed for it. Method:
 - ~~**hostapd's acceptance of `wps_device_name`/`ap_setup_locked`**~~ — ✅ resolved upstream
   2026-09-10: the option names are valid, but OpenWrt never emits the WPS block that would
   carry them (see feature 26). The feature is now documented as not implemented.
-- **SAE anti-clogging / sync time** cannot be applied on OpenWrt at all:
-  `sae_anti_clogging_threshold` and `sae_sync` are real hostapd keys but are declared in no
-  wifi-iface schema, no ucode generator and no `hostapd.sh` `config_add_*` list, on either
-  of upstream's boards. openUF no longer writes them (see feature 27).
 - **Which `set-adopt` form a controller sends.** The bootstrap shell accepts the bare or
   absolute command path and an optional trailing MAC, which the BZ2 4.3.28 firmware ignores
   (`syswrapper.sh` reads `$1 $2`). No controller build has been captured sending the MAC form
@@ -4451,7 +4454,7 @@ follows, as they wrote it.
 | `auth_cache` | Opportunistic key caching, from the wlanconf's `auth_cache` — `is("auth_cache", true)`, so **default enabled**. REST-only; the 10.6 UI has no control. Emitted **only in the generator branch that also writes `wpa.key.1.mgmt` + `wpa.psk`**, and only ever observed on a WPA-Enterprise WLAN: a WPA2-PSK WLAN's `aaa` block carries no `auth_cache` at all, consistent with OKC being an 802.1X notion. Lab-confirmed 2026-10-26 against 10.6.106: flipping the field flipped `enabled`/`disabled` on both band entries. → OpenWrt `okc` (schema-confirmed on 25.12; `ap.uc`'s own default is on for sae/owe and for FT). |
 | `tdls_prohibit` | Forbid direct station-to-station (TDLS) links, from the wlanconf's `tdls_prohibit` (REST-only), default disabled, on **every** `aaa` block. Lab-confirmed 2026-10-26 the same way. → OpenWrt `tdls_prohibit`, 1:1 (schema-confirmed on 25.12). |
 | `country_beacon` | Advertise the regulatory domain in beacons (the 802.11d Country IE), from the wlanconf's `country_beacon` — `is("country_beacon", false)`, REST-only, on every `aaa` block. Lab-confirmed 2026-10-26 the same way. OpenWrt's counterpart `ieee80211d` is a **wifi-device** option, so openUF collapses the per-BSS key to one setting per radio: *any* WLAN on the radio asking for it turns it on. The element is an advertisement, not a restriction, so the permissive fold costs the other WLANs nothing. No guard on a country being configured is needed — `hostapd.uc`'s `device_country_append()` returns before emitting `ieee80211d` when no radio declares a country, so the option cannot reach hostapd unaccompanied (hostapd itself treats it as fatal). |
-| `wpa.1.pairwise` | The pairwise cipher the controller chose, from the wlanconf's `wpa_enc` through `com.ubnt.i.b.aL.kYktyHCkPVCBdJC`: the enum is `{auto, ccmp, gcmp, ccmp-256, gcmp-256}`, `auto` becomes `CCMP` (or `TKIP CCMP` on a WPA1 WLAN) and every other value is the name upper-cased. Lab-confirmed 2026-10-26: `ccmp`, `ccmp-256` and `gcmp` all reach the wire; **`gcmp-256` is refused by the controller's own validator** and normalised back to `auto`, on both a PSK and an EAP WLAN. → the second `+` token of OpenWrt's `encryption` (`psk2+gcmp`), which is where `iface.uc` reads a cipher from. `CCMP` deliberately writes nothing: it is `iface.uc`'s own final default, so a suffix for it would change nothing and mask a genuine default. `TKIP CCMP` is declined — it appears only on a WPA1 WLAN, openUF maps no security value to WPA1, and TKIP is forbidden by WPA2 and WPA3 certification. **Gated on the radio's cipher suites** — see below. |
+| `wpa.1.pairwise` | The pairwise cipher the controller chose, from the wlanconf's `wpa_enc` through `com.ubnt.i.b.aL.kYktyHCkPVCBdJC`: the enum is `{auto, ccmp, gcmp, ccmp-256, gcmp-256}`, `auto` becomes `CCMP` (or `TKIP CCMP` on a WPA1 WLAN) and every other value is the name upper-cased. Lab-confirmed 2026-10-26: `ccmp`, `ccmp-256` and `gcmp` all reach the wire; **`gcmp-256` is refused by the controller's own validator** and normalised back to `auto`, on both a PSK and an EAP WLAN. → the second `+` token of OpenWrt's `encryption` (`psk2+gcmp`), which is where `iface.uc` reads a cipher from. `CCMP` deliberately writes nothing: it is `iface.uc`'s own final default, so a suffix for it would change nothing and mask a genuine default. `TKIP CCMP` is declined: it appears only on a WPA1 WLAN, which openUF runs as WPA2, and WPA2 and WPA3 certification forbid TKIP. **Gated on the radio's cipher suites** — see below. |
 
 **A pairwise cipher must be gated on the radio, not on the band or the board.**
 `iw` 6.17 on 25.12 prints no Supported Ciphers block at all, so openUF reads the suites
@@ -4501,8 +4504,7 @@ hostapd kept `wpa_pairwise=CCMP`.
   and hostapd defaults it on for any HT/VHT/HE BSS.
 - `aaa.<n>.eapol_version` — derived, not configured: the generator writes
   `securityProtocol.eapolVersion()`, which is `1` for `wpa_mode=wpa1` and `2` for
-  everything else. openUF maps no controller security value to WPA1, so the only value it
-  can ever receive is `2`, which is hostapd's own default.
+  everything else. Not read: openUF runs a WPA1 WLAN as WPA2, where `2`, hostapd's own default, is right.
 - `aaa.<n>.p2p` and `aaa.<n>.p2p_cross_connect` — genuine settings (wlanconf `p2p` /
   `p2p_cross_connect`, default disabled, **lab-confirmed 2026-10-26 to flip on the wire**),
   but there is no consumer: hostapd's `manage_p2p` / `allow_cross_connection` are absent

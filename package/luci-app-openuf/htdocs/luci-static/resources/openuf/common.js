@@ -41,7 +41,7 @@ return baseclass.extend({
 			if (c[k] != null && c[k] !== '')
 				uci.set('openuf', 'main', k, String(c[k]));
 		const flags = [ 'use_only_unifi_wlan', 'l2_announce', 'rrm_enrichment', 'debug_dump_requests',
-			'uplink_monitor', 'honour_controller_width' ];
+			'uplink_monitor', 'honour_controller_width', 'controller_updates' ];
 		for (const k of flags)
 			if (c[k] != null)
 				uci.set('openuf', 'main', k, c[k] ? '1' : '0');
@@ -150,6 +150,12 @@ return baseclass.extend({
 			return '';
 		if (/^https?:\/\/[^\s/]+(\/\S*)?$/.test(v))
 			return v;
+		// An IPv6 address, in brackets when a port or an interface follows.
+		if (/^[0-9A-Fa-f:]*:[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*$/.test(v))
+			return 'http://[' + v + ']:8080/inform';
+		const v6 = v.match(/^(\[[0-9A-Fa-f:.]+(?:%[\w.-]+)?\])(:\d{1,5})?$/);
+		if (v6)
+			return 'http://' + v6[1] + (v6[2] || ':8080') + '/inform';
 		if (/^[A-Za-z0-9.-]+:\d{1,5}$/.test(v))
 			return 'http://' + v + '/inform';
 		if (/^[A-Za-z0-9.-]+$/.test(v))

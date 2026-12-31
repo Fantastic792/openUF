@@ -25,7 +25,81 @@ local function with_capture(fn, trigger, max)
 	if not ok then error(err, 2) end
 end
 
+local COLORS = {white = {"red:status", "green:status", "blue:status"}, blue = {"blue:status"}}
+
+-- A sysfs that behaves: a trigger change drops what the old trigger held
+-- (netdev's device name), and "none" darkens. opts.rule names the LED that
+-- /etc/config/system has a rule for; `led start` applies it.
+local function with_sysfs(opts, fn)
+	local fs = {writes = 0, led_starts = 0, diag = 0, leds = {
+		["red:status"] = {t = "none", b = "1"}, ["green:status"] = {t = "none", b = "0"},
+		["blue:status"] = {t = "none", b = "0"}}}
+	local o = {}
+	for _, k in ipairs({"_write_file", "_read_file", "_list_leds", "_exec", "_popen"}) do o[k] = led[k] end
+	led._list_leds = function() local out = {}; for n in pairs(fs.leds) do out[#out + 1] = n end; return out end
+	led._write_file = function(path, v)
+		fs.writes = fs.writes + 1
+		if fs.refuse then return false end
+		local n, f = path:match("^/sys/class/leds/([^/]+)/([%a_]+)$")
+		local l = fs.leds[n]
+		if f == "trigger" then
+			l.t, l.device_name, l.delay_on, l.delay_off = v, "", nil, nil
+			if v == "none" then l.b = "0" elseif v == "timer" then l.delay_on, l.delay_off = "500", "500" end
+		elseif f == "brightness" then l.b = v
+		else l[f] = v end
+		return true
+	end
+	led._read_file = function(path)
+		local n, f = path:match("^/sys/class/leds/([^/]+)/([%a_]+)$")
+		local l = fs.leds[n]
+		if f == "trigger" then return "none timer netdev [" .. l.t .. "]\n" end
+		if f == "max_brightness" then return "1\n" end
+		if f == "brightness" then return l.b .. "\n" end
+		return l[f] and l[f] .. "\n"
+	end
+	led._popen = function(cmd)
+		return cmd:find("uci -q show system", 1, true) and opts.rule and "system.led_lan.sysfs='" .. opts.rule .. "'\n" or ""
+	end
+	led._exec = function(cmd)
+		if cmd:find("/etc/init.d/led start", 1, true) then
+			fs.led_starts = fs.led_starts + 1
+			assert_true(cmd:find(opts.rule, 1, true) ~= nil, "for that LED: " .. cmd)
+			fs.leds[opts.rule].t, fs.leds[opts.rule].device_name = "netdev", "lan1"
+		elseif cmd:find("diag.sh", 1, true) then
+			fs.diag = fs.diag + 1
+			fs.leds["red:status"].b = "1"
+		end
+		return 0
+	end
+	led._saved_trigger, led._default_trigger, led._siblings = {}, {}, {}
+	local ok, err = pcall(fn, fs)
+	for _, k in ipairs({"_write_file", "_read_file", "_list_leds", "_exec", "_popen"}) do led[k] = o[k] end
+	led._saved_trigger, led._default_trigger, led._siblings = {}, {}, {}
+	if not ok then error(err, 0) end
+end
+
 return {
+	{
+		name = "led: a restart while the LED is off still brings the other colours back",
+		fn = function()
+			local file = os.tmpname()
+			os.remove(file)
+			led._file = file
+			local ok, err = pcall(with_sysfs, {}, function(fs)
+				led.set_enabled("green:status", false)
+				assert_eq(fs.leds["red:status"].b, "0", "dark")
+				led._siblings, led._siblings_read = {}, nil     -- the daemon restarts
+				led.set_enabled("green:status", false)          -- its boot row
+				led.set_enabled("green:status", true)
+				assert_eq(fs.leds["red:status"].b, "1", "red back on")
+				assert_eq(fs.leds["blue:status"].b, "0", "blue stays as it was")
+				assert_nil(io.open(file), "nothing left to remember")
+			end)
+			led._file, led._siblings_read = nil, nil
+			os.remove(file)
+			if not ok then error(err, 0) end
+		end
+	},
 	{
 		name = "led: LED off also darkens the other colours of the same LED, on puts them back",
 		fn = function()
@@ -427,7 +501,6 @@ return {
 			local colors = {white = {"red:status", "green:status", "blue:status"}, blue = {"blue:status"}}
 			local function shown(look)
 				local out
-				led._shown = nil
 				with_capture(function(writes)
 					assert_true(led.show(colors, look), look .. " shown")
 					local t = {}
@@ -448,37 +521,104 @@ return {
 				.. "green:status/trigger=none green:status/brightness=0 red:status/trigger=none red:status/brightness=0")
 			assert_eq(shown("off"), "blue:status/trigger=none blue:status/brightness=0 "
 				.. "green:status/trigger=none green:status/brightness=0 red:status/trigger=none red:status/brightness=0")
-			led._shown = nil
 		end
 	},
 	{
-		name = "led: show writes nothing while the look stays the same",
+		name = "led: show writes nothing while the light already shows the look",
 		fn = function()
 			-- Every heartbeat asks; rewriting a timer trigger restarts the blink.
-			local colors = {white = {"red:status", "green:status", "blue:status"}, blue = {"blue:status"}}
-			led._shown = nil
-			with_capture(function(writes)
-				led.show(colors, "blue_lost")
-				local n = #writes
-				assert_true(led.show(colors, "blue_lost"), "same look")
-				assert_eq(#writes, n, "no second write")
-				led.show(colors, "blue")
-				assert_true(#writes > n, "a new look is written")
-			end, nil, "1")
-			led._shown = nil
+			with_sysfs({}, function(fs)
+				for _, look in ipairs({"blue_lost", "blue", "white", "off", "locate"}) do
+					assert_true(led.show(COLORS, look), look)
+					local n = fs.writes
+					assert_true(led.show(COLORS, look), look .. " again")
+					assert_eq(fs.writes, n, look .. ": no second write")
+				end
+			end)
+		end
+	},
+	{
+		name = "led: show puts back a light something else changed",
+		fn = function()
+			with_sysfs({}, function(fs)
+				led.show(COLORS, "blue")
+				fs.leds["blue:status"].t = "timer"
+				fs.leds["red:status"].b = "1"
+				led.show(COLORS, "blue")
+				assert_eq(fs.leds["blue:status"].t, "none", "steady again")
+				assert_eq(fs.leds["blue:status"].b, "1", "lit")
+				assert_eq(fs.leds["red:status"].b, "0", "red dark again")
+				led.show(COLORS, "blue_lost")
+				fs.leds["blue:status"].delay_on = "500"
+				led.show(COLORS, "blue_lost")
+				assert_eq(fs.leds["blue:status"].delay_on, "4800", "the blink's own rate")
+			end)
+		end
+	},
+	{
+		name = "led: a failed write is reported and tried again",
+		fn = function()
+			with_sysfs({}, function(fs)
+				fs.refuse = true
+				assert_false(led.show(COLORS, "blue"), "said so")
+				fs.refuse = false
+				assert_true(led.show(COLORS, "blue"), "next heartbeat")
+				assert_eq(fs.leds["blue:status"].b, "1", "lit")
+			end)
+			-- sysfs reports a refused value when the buffer is flushed, at close.
+			assert_false(led._write_file("/dev/full", "1"), "a failed close is a failed write")
+		end
+	},
+	{
+		name = "led: an LED on a netdev rule keeps following its port through LED on, off/on and Locate",
+		fn = function()
+			with_sysfs({rule = "green:lan"}, function(fs)
+				local l = {t = "netdev", b = "1", device_name = "lan1"}
+				fs.leds["green:lan"] = l
+				led.set_enabled("green:lan", true)
+				assert_eq(l.device_name, "lan1", "already on: left alone")
+				led.set_enabled("green:lan", false)
+				assert_eq(l.b, "0", "off is off")
+				led.set_enabled("green:lan", true)
+				assert_eq(l.t .. " " .. l.device_name, "netdev lan1", "off and on")
+				led.locate_start("green:lan")
+				led.locate_stop("green:lan")
+				assert_eq(l.t .. " " .. l.device_name, "netdev lan1", "Locate")
+			end)
+			-- No rule in /etc/config/system: nothing to run.
+			with_sysfs({}, function(fs)
+				fs.leds["mt76-phy0"] = {t = "phy0tpt", b = "0"}
+				led.locate_start("mt76-phy0")
+				led.locate_stop("mt76-phy0")
+				assert_eq(fs.leds["mt76-phy0"].t, "phy0tpt", "its own trigger")
+				assert_eq(fs.led_starts, 0, "OpenWrt's led service not touched")
+			end)
+		end
+	},
+	{
+		name = "led: give_back darkens openUF's colours and hands the light to OpenWrt",
+		fn = function()
+			with_sysfs({}, function(fs)
+				led.show(COLORS, "blue_lost")
+				assert_true(led.give_back(COLORS), "given back")
+				assert_eq(fs.leds["blue:status"].t .. fs.leds["blue:status"].b, "none0", "no blue left")
+				assert_eq(fs.leds["red:status"].b, "1", "OpenWrt's running light")
+			end)
+			with_sysfs({}, function(fs)
+				assert_false(led.give_back(nil), "a board without status colours")
+				assert_eq(fs.writes + fs.diag, 0, "is left alone")
+			end)
 		end
 	},
 	{
 		name = "led: show refuses a missing or broken colour table and an unknown look",
 		fn = function()
-			led._shown = nil
 			with_capture(function(writes)
 				assert_false(led.show(nil, "blue"), "no table")
 				assert_false(led.show({blue = "blue:status"}, "blue"), "a part list must be a list")
 				assert_false(led.show({blue = {"blue:status"}}, "purple"), "unknown look")
 				assert_eq(#writes, 0, "nothing written")
 			end)
-			led._shown = nil
 		end
 	},
 }

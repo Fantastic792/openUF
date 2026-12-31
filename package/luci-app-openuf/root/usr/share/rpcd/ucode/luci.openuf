@@ -284,6 +284,7 @@ const methods = {
 				running: shell_ok('/etc/init.d/openuf running'),
 				enabled: shell_ok('/etc/init.d/openuf enabled')
 			};
+			s.led = led_status(s.modelmap?.led);
 			s.deps = deps_state();
 			s.convert = convert_state();
 			return s;

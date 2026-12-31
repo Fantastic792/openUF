@@ -1,0 +1,4 @@
+# OpenWrt's ntpd has the right time (the action dnsmasq's hook trusts too): the
+# mark openUF's WiFi schedule waits for, so a reboot without the controller in
+# reach does not leave every scheduled SSID on. hostwatch.lua CLOCK_OK_FILE.
+[ "$ACTION" = stratum ] && : > /var/run/openuf.clock-ok

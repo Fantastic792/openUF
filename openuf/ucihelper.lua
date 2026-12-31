@@ -640,7 +640,18 @@ local SECURITY_MAP = {
 -- from a second one would silently drop the first one's lines. A plugin
 -- (plugins.lua) may have left M.DELETE there: that is the shared sentinel, so
 -- it counts as empty and gets replaced, never appended to.
+--
+-- The shell wifi scripts (OpenWrt up to 24.10: hostapd.sh, no ap.uc) cut an
+-- entry at every space. hostapd refuses the leftover word as a line and the
+-- whole radio stays down (antoniocosta/unifi-openwrt b552aa3), so such a line
+-- is left out there and OpenWrt's own default stays.
 local function add_bss_option(extra, line)
+	if line:find("%s") and not M._read_file("/usr/share/ucode/wifi/ap.uc")
+		and M._read_file("/lib/netifd/hostapd.sh") then
+		io.stderr:write(("ucihelper: hostapd option %s left out: this OpenWrt's wifi "
+			.. "scripts cannot carry a value with a space\n"):format(line:match("^[^=]*")))
+		return
+	end
 	local t = extra.hostapd_bss_options
 	if type(t) ~= "table" or t == M.DELETE then
 		t = {}
@@ -900,6 +911,30 @@ M._remove_file = function(path) os.remove(path) end
 -- is derived from radio + SSID and so is stable across pushes.
 function M.mac_vlan_path(section)
 	return MACVLAN_DIR .. "/macvlan-" .. section
+end
+
+-- Shell for the event collector's on_auth hook, with the station's MAC in the
+-- named variable: a client with a Virtual Network Override that arrives here
+-- gets every old bridge/switch entry for its address deleted.
+--
+-- While it was on another AP, its frames were learned on this AP's uplink.
+-- Here it lands on a dynamic-VLAN netdev in another bridge, so its own frames
+-- do not displace that entry, and the DHCP answer goes back out of the cable:
+-- the client sits on 169.254 until the entry ages out (minutes; seen by
+-- beimeowbei/openUF-mt7531 on a Buffalo WSR-3200AX4S, c903263).
+--
+-- Kept: `permanent` (the AP's own) and the AP interface it is joining. A mesh
+-- child's port (`<ap>.sta<n>`) is an old place like any other. Each entry needs
+-- its own vlan and master/self in the delete, or it stays.
+function M.mac_vlan_fdb_shell(var)
+	local m = "$" .. var
+	return 'grep -qs "^' .. m .. ' " ' .. MACVLAN_DIR .. "/macvlan-* && "
+		.. 'bridge fdb show 2>/dev/null | grep "^' .. m .. ' " | grep -v permanent'
+		.. " | while read -r _ _ d r; do"
+		.. ' case "$d" in *.sta*) ;; wl*|*-ap[0-9]*) continue ;; esac;'
+		.. ' v=; case "$r" in *"vlan "*) v=${r#*vlan }; v="vlan ${v%% *}" ;; esac;'
+		.. ' k=master; case " $r " in *" self "*) k=self ;; esac;'
+		.. " bridge fdb del " .. m .. ' dev "$d" $k $v 2>/dev/null; done'
 end
 
 -- Decide what (if anything) this VAP's accept file will hold, before the
@@ -1485,6 +1520,40 @@ function M.remove_legacy_ft_veth(cursor)
 	return removed
 end
 
+-- Tell d-malinowski's rrb-unifi which LAN bridge to use, where it cannot know.
+--
+-- Its translator takes the interface from the bridges of the fast-roaming
+-- WLANs and refuses to start when there is more than one ("BSSes are on
+-- different LAN interfaces"). openUF is what makes more than one: each VLAN's
+-- SSIDs get their own bridge. The untagged LAN is the one that worked for
+-- Danixu, with WLANs on three VLANs beside a UniFi gateway (Fantastic792/openUF
+-- issue 3; which of the WLANs roamed is not known). One bridge is left to its own detection, and
+-- a value somebody set is never touched. True when it was written.
+function M.ensure_rrb_lan_iface(cfg)
+	local cursor = get_uci().cursor()
+	local unset = false
+	cursor:foreach("rrb-unifi", "rrb", function(s)
+		if s[".name"] == "main" and (s.lan_iface or "") == "" then unset = true end
+	end)
+	if not unset then return false end
+	local seen, count = {}, 0
+	cursor:foreach("wireless", "wifi-iface", function(s)
+		local net = type(s.network) == "table" and s.network[1] or s.network
+		if s.ieee80211r == "1" and s.disabled ~= "1" and net and not seen[net] then
+			seen[net], count = true, count + 1
+		end
+	end)
+	if count < 2 then return false end
+	local lan = cursor:get("network", cfg and cfg.net and cfg.net.lan_name or "lan", "device")
+	if type(lan) ~= "string" then return false end
+	cursor:set("rrb-unifi", "main", "lan_iface", lan)
+	cursor:commit("rrb-unifi")
+	io.stderr:write("openuf: fast roaming WLANs on several VLANs: rrb-unifi.main.lan_iface set to "
+		.. lan .. "\n")
+	M._run_cmd("/etc/init.d/rrb-unifi enabled 2>/dev/null && /etc/init.d/rrb-unifi restart 2>/dev/null")
+	return true
+end
+
 -- The bridge a netdev is enslaved to, or nil when it carries its own address.
 local function master_of(ifname)
 	return util.master_of(ifname, M._read_file)
@@ -1604,6 +1673,11 @@ function M.prune_vlan_networks(wanted)
 end
 
 -- ─── Radio configuration ─────────────────────────────────────────────────────
+
+-- What ACS had to work with when a pin was set: width and country.
+local function acspin_for(cursor, radio)
+	return tostring(cursor:get("wireless", radio, "htmode")) .. " " .. tostring(cursor:get("wireless", radio, "country"))
+end
 
 -- Configure a radio's channel, mode, and TX power.
 -- radio:  UCI radio name, e.g. "radio0"
@@ -1782,12 +1856,15 @@ function M.rf_config(radio, htmode, chan, txpwr, minrssi_enabled, minrssi_raw, r
 	end
 	-- A channel acs_pin set after ACS gave up holds while the controller still
 	-- asks for Auto, or ACS would fail the same way after every push; a fixed
-	-- channel from the controller ends the pin.
+	-- channel from the controller ends the pin, and so does a change that
+	-- gives ACS another chance (below, once the width is known).
 	local acspin = cursor:get("wireless", radio, "openuf_acspin")
 	if acspin and (chan == "auto" or tostring(chan) == "0") then
 		chan = acspin
 	elseif acspin and chan then
 		cursor:delete("wireless", radio, "openuf_acspin")
+		cursor:delete("wireless", radio, "openuf_acspin_for")
+		acspin = nil
 	end
 	if chan then
 		cursor:set("wireless", radio, "channel", tostring(chan))
@@ -1804,30 +1881,33 @@ function M.rf_config(radio, htmode, chan, txpwr, minrssi_enabled, minrssi_raw, r
 	})
 	local policy = (type(radio_policy) == "table" and band and radio_policy[band]) or nil
 
-	-- What "Auto" means on this board. Read back from UCI rather than from
-	-- `chan`, so a push that omits the channel entirely still gets the policy
-	-- applied to the auto that is already configured.
-	local eff_chan = cursor:get("wireless", radio, "channel")
-	if tostring(eff_chan) == "auto" or tostring(eff_chan) == "0" then
-		if policy and policy.acs_exclude_dfs then
-			cursor:set("wireless", radio, "acs_exclude_dfs", "1")
+	local function auto_policy()
+		-- What "Auto" means on this board. Read back from UCI rather than from
+		-- `chan`, so a push that omits the channel entirely still gets the policy
+		-- applied to the auto that is already configured.
+		local eff_chan = cursor:get("wireless", radio, "channel")
+		if tostring(eff_chan) == "auto" or tostring(eff_chan) == "0" then
+			if policy and policy.acs_exclude_dfs then
+				cursor:set("wireless", radio, "acs_exclude_dfs", "1")
+			else
+				cursor:delete("wireless", radio, "acs_exclude_dfs")
+			end
+			if policy and type(policy.channels) == "table" and #policy.channels > 0 then
+				local list = {}
+				for _, c in ipairs(policy.channels) do list[#list + 1] = tostring(c) end
+				cursor:set("wireless", radio, "channels", list)
+			else
+				cursor:delete("wireless", radio, "channels")
+			end
 		else
+			-- A concrete channel was chosen: neither option means anything to
+			-- hostapd then (both are ACS inputs), and leaving them behind would
+			-- resurrect the restriction the next time Auto is selected.
 			cursor:delete("wireless", radio, "acs_exclude_dfs")
-		end
-		if policy and type(policy.channels) == "table" and #policy.channels > 0 then
-			local list = {}
-			for _, c in ipairs(policy.channels) do list[#list + 1] = tostring(c) end
-			cursor:set("wireless", radio, "channels", list)
-		else
 			cursor:delete("wireless", radio, "channels")
 		end
-	else
-		-- A concrete channel was chosen: neither option means anything to
-		-- hostapd then (both are ACS inputs), and leaving them behind would
-		-- resurrect the restriction the next time Auto is selected.
-		cursor:delete("wireless", radio, "acs_exclude_dfs")
-		cursor:delete("wireless", radio, "channels")
 	end
+	auto_policy()
 
 	if htmode then
 		local want = htmode
@@ -1900,6 +1980,24 @@ function M.rf_config(radio, htmode, chan, txpwr, minrssi_enabled, minrssi_raw, r
 				radio, requested, clamped))
 		end
 		cursor:set("wireless", radio, "htmode", clamped)
+	end
+	if acspin then
+		-- ACS failed for one width and country. With another one it may work,
+		-- and the site may have blocked the pinned channel since: back to Auto.
+		-- acsguard pins again if ACS still fails. An old pin has no stamp yet.
+		local pinned_for = cursor:get("wireless", radio, "openuf_acspin_for")
+		local now_for, blocked = acspin_for(cursor, radio), false
+		for _, c in ipairs(acs_blacklist or {}) do blocked = blocked or tostring(c) == acspin end
+		if blocked or (pinned_for and pinned_for ~= now_for) then
+			io.stderr:write(string.format("openuf: %s: channel %s was a stand-in for Auto -- trying Auto again\n",
+				radio, acspin))
+			cursor:set("wireless", radio, "channel", "auto")
+			cursor:delete("wireless", radio, "openuf_acspin")
+			cursor:delete("wireless", radio, "openuf_acspin_for")
+			auto_policy()
+		elseif not pinned_for then
+			cursor:set("wireless", radio, "openuf_acspin_for", now_for)
+		end
 	end
 	if txpwr == "low" or txpwr == "medium" then
 		-- shortcut: max - 12 / max - 6 dB is a guess. Stock (REVERSE-ENGINEERING.md,
@@ -1983,6 +2081,11 @@ function M.rf_config(radio, htmode, chan, txpwr, minrssi_enabled, minrssi_raw, r
 		-- openUF left at 0.
 		cursor:set("wireless", radio, "ieee80211d",
 			(country_beacon or five) and "1" or "0")
+		-- The country string's third octet, as UniFi writes it: the element
+		-- names the global operating classes (802.11 table E-4). With hostapd's
+		-- default a UniFi neighbour lists this BSS under the country's own
+		-- class (vulturm/openUF b24a3b6). Unused while the element is off.
+		cursor:set("wireless", radio, "country3", "0x04")
 		if five and not country_beacon and not M._warned_11d then
 			M._warned_11d = true
 			io.stderr:write("openuf: " .. tostring(radio) .. ": Country IE off is"
@@ -2390,6 +2493,7 @@ function M.apply_config(resp, cfg, opts)
 	-- rates, VLANs, bcfilter, shaper -- sees what actually goes on the air.
 	local vap_table     = M.usable_vaps(resp.vap_table or {}, cfg, opts)
 	local cpueth = cfg and cfg.net and cfg.net.lan_cpueth
+	local sig_before = opts and opts.live_acl and M._wireless_sig()
 
 	-- "Minimum Data Rate" arrives per WLAN but OpenWrt's rate options are
 	-- per radio, so every VAP sharing a radio has to collapse to one setting.
@@ -2724,10 +2828,10 @@ function M.apply_config(resp, cfg, opts)
 			-- silently authenticated against the wrong secret.
 			--
 			-- Nothing here is invented: no ownip/dynamic_own_ip_addr,
-			-- eap_reauth_period, radius_request_cui, eap_server, ieee8021x or
-			-- wpa_key_mgmt. The wire carries none of them, and a consumer keyed
-			-- on a producer that does not exist is this codebase's recurring
-			-- defect. (radius_das_* IS on the wire -- see below.)
+			-- radius_request_cui, eap_server, ieee8021x or wpa_key_mgmt. The
+			-- wire carries none of them, and a consumer keyed on a producer that
+			-- does not exist is this codebase's recurring defect. (radius_das_*
+			-- IS on the wire, and eap_reauth_period is a constant -- see below.)
 			--
 			-- The AUTHENTICATION servers reach hostapd one of two ways. ap.uc
 			-- calls iface_authentication_server() only from its EAP branch (and
@@ -2737,6 +2841,10 @@ function M.apply_config(resp, cfg, opts)
 			-- iface_accounting_server() IS called unconditionally, so the
 			-- accounting servers always go through UCI.
 			local eap_bss = EAP_ENC[SECURITY_MAP[vap.security] or ""] or false
+			-- hostapd's default is 3600: a full login at the RADIUS server for
+			-- every client, every hour. UniFi firmware writes 0 (vulturm/openUF
+			-- 761a245, read off a U7 Lite and a U7 In-Wall).
+			if eap_bss then extra.eap_reauth_period = "0" end
 			if vap.radius then
 				local function servers(list, kind, addr_opt, port_opt, secret_opt, raw)
 					local first = list and list[1]
@@ -3066,18 +3174,6 @@ function M.apply_config(resp, cfg, opts)
 			if vap.ratelimit_up_kbps then
 				extra.openuf_ratelimit_up = vap.ratelimit_up_kbps
 			end
-			-- NOT written: SAE anti-clogging / sync time. Both are real
-			-- hostapd config keys, but OpenWrt exposes neither as a
-			-- wifi-iface UCI option -- upstream verified this 2026-09-10 on
-			-- an Archer C5 (ath79) and an AX3000T (filogic), both OpenWrt
-			-- 25.12.5, against all three places an option can be declared:
-			-- the wifi-iface schema, /usr/share/ucode/wifi/ and hostapd.sh's
-			-- config_add_* lists. Neither name appears in any of them, so a
-			-- write here was stored in UCI and dropped in silence. The wire
-			-- keys (aaa.<n>.sae.anti_clogging / sae.sync) are no longer
-			-- parsed either -- a producer with no consumer is the same defect
-			-- one level up. See PROTOCOL-VALIDATION.md for what is known
-			-- about them on the wire.
 			-- VLAN comes off the vap itself: the controller derives it from
 			-- aaa.<n>.br.devname ("br0.20"), not from a linked network object.
 			local vlan_enabled = vap.vlan_enabled
@@ -3201,10 +3297,16 @@ function M.apply_config(resp, cfg, opts)
 	end
 
 	-- Everything the loop staged, in one rewrite of /etc/config/wireless.
-	wcursor:commit("wireless")
+	-- libuci answers a refused commit (overlay full) with false and a message,
+	-- not a raise. Unchecked, the reload brought the old WLANs back and the push
+	-- counted as applied (jonasevcik/openUF 29b15d5).
+	local committed, commit_err = wcursor:commit("wireless")
 	do
 		local plugins = get_plugins()
 		if plugins and plugins.end_pass then plugins.end_pass() end
+	end
+	if committed == false or commit_err then
+		error("uci commit wireless failed: " .. tostring(commit_err))
 	end
 
 	-- A VLAN no WLAN uses may still be wanted by a wired port assigned to it
@@ -3245,13 +3347,19 @@ function M.apply_config(resp, cfg, opts)
 	-- setparam re-carries the whole config, and reloading the network on each
 	-- one would bounce the uplink -- and with it the inform connection --
 	-- every few seconds.
+	local net_changed = M._network_dirty
 	if M._network_dirty then
 		M._run_cmd("/etc/init.d/network reload 2>/dev/null")
 		M._network_dirty = false
 	end
 
-	-- Reload wireless
-	M._run_cmd("wifi reload")
+	-- Reload wireless. Not for a changed MAC filter alone: netifd restarts the
+	-- BSS for it, and "Lock to AP" changes it on every WLAN, so one edit for one
+	-- client threw all of them off (antoniocosta/unifi-openwrt ccb1171). hostapd
+	-- takes it at runtime; netifd keeps the old one until the next real reload.
+	local live = sig_before and not net_changed and sig_before == M._wireless_sig()
+		and select(2, M.acl_lists()) == "live" and opts.live_acl()
+	if not live then M._run_cmd("wifi reload") end
 	-- An earlier openUF's own translator veth (LEGACY_FT_VETH_SECTIONS): the
 	-- WLANs that pointed hostapd at it were just rewritten without it, so it
 	-- can go now, and only now.
@@ -3259,6 +3367,7 @@ function M.apply_config(resp, cfg, opts)
 		M._run_cmd("/etc/init.d/network reload 2>/dev/null")
 		M._network_dirty = false
 	end
+	M.ensure_rrb_lan_iface(cfg)
 	-- netifd may hand the interfaces new netdev names on the way back up, and
 	-- the wireless config this reload just wrote is the very thing the radio
 	-- rows were read from, so the lookups below must not reuse anything read
@@ -3323,6 +3432,7 @@ function M.forget()
 		if s.openuf_acspin then
 			cursor:set("wireless", name, "channel", "auto")
 			cursor:delete("wireless", name, "openuf_acspin")
+			cursor:delete("wireless", name, "openuf_acspin_for")
 		end
 		for _, opt in ipairs(FORGET_RADIO_OPTS) do
 			if s[opt] ~= nil then cursor:delete("wireless", name, opt) end
@@ -3653,13 +3763,52 @@ end
 -- wireless backhaul -- is not a VAP and is left out: l2guard's tag-drop on
 -- an uplink would cut the AP off. Empty when wireless is not up or ubus
 -- cannot be asked; callers treat that as "nothing to protect yet".
+-- A netdev hostapd runs has a live channel; one it gave up on has none, though
+-- netifd goes on calling the radio "up".
+local function on_air(ifname)
+	return (M._popen("iw dev " .. ifname .. " info 2>/dev/null") or ""):match("channel%s+%d+") ~= nil
+end
+
+-- The SSIDs of enabled radios that are not on the air, as {ssid, radio,
+-- channel, ifname (nil when there is no netdev)}: a channel the country does
+-- not allow, an option hostapd refuses. Listening for radar is waiting, not
+-- failing. A radio with a station on it (the mesh uplink) follows its parent
+-- and is skipped.
+function M.silent_vaps()
+	local out, radios = {}, {}
+	local status = wireless_status()
+	for radio, entry in pairs(type(status) == "table" and status or {}) do
+		if type(entry) == "table" and not entry.disabled and not entry.pending
+				and type(entry.interfaces) == "table" then radios[#radios + 1] = radio end
+	end
+	table.sort(radios)
+	local cursor = get_uci().cursor()
+	for _, radio in ipairs(radios) do
+		local silent, sta = {}, false
+		for _, i in ipairs(status[radio].interfaces) do
+			local c = type(i.config) == "table" and i.config or {}
+			local dev = util.valid_ifname(i.ifname) and i.ifname or nil
+			if c.mode == "sta" then
+				sta = true
+			elseif (c.mode == nil or c.mode == "ap") and not (dev and (on_air(dev)
+					or (M._popen("hostapd_cli -i " .. dev .. " status 2>/dev/null") or ""):find("state=DFS", 1, true))) then
+				silent[#silent + 1] = {ssid = c.ssid or "?", radio = radio, ifname = dev,
+					channel = cursor:get("wireless", radio, "channel") or "?"}
+			end
+		end
+		for _, v in ipairs(sta and {} or silent) do out[#out + 1] = v end
+	end
+	return out
+end
+
 -- Radios on Auto whose AP interfaces have no live channel: hostapd's channel
 -- selection gave up (acsguard.lua). A radio with a station on it (the mesh
 -- uplink) runs on its parent's channel and is skipped, as is one with no AP
 -- interface or no band/hwmode in UCI ("auto" is no channel number to guess a
 -- band from). One `iw dev` fork per radio on Auto per call; the first live
 -- channel ends the look.
-function M.acs_failing()
+-- held: set of netdevs openUF took down itself, which say nothing about ACS.
+function M.acs_failing(held)
 	local status = wireless_status()
 	local out = {}
 	if type(status) ~= "table" then return out end
@@ -3670,25 +3819,26 @@ function M.acs_failing()
 		local hw = cursor:get("wireless", radio, "hwmode")
 		if (ch == "auto" or ch == "0") and (sb or hw) and type(entry) == "table"
 				and cursor:get("wireless", radio, "disabled") ~= "1" then
-			local ap, sta, live = 0, false, false
+			local ap, sta, live, ifname, ssids = 0, false, false, nil, {}
 			for _, i in ipairs(type(entry.interfaces) == "table" and entry.interfaces or {}) do
 				local mode = type(i.config) == "table" and i.config.mode or nil
 				if mode == "sta" then
 					sta = true
 				elseif mode == nil or mode == "ap" then
-					ap = ap + 1
-					-- Interpolated into a shell command line.
-					if not live and type(i.ifname) == "string" and i.ifname:match("^[%w%-%._]+$")
-							and (M._popen("iw dev " .. i.ifname .. " info 2>/dev/null") or "")
-								:match("channel%s+%d+") then
-						live = true
+					if type(i.config) == "table" and i.config.ssid then ssids[i.config.ssid] = true end
+					local on_purpose = held and held[i.ifname or ""]
+					if not on_purpose then ap = ap + 1 end
+					if util.valid_ifname(i.ifname) and not on_purpose then
+						ifname = ifname or i.ifname
+						live = live or on_air(i.ifname)
 					end
 				end
 			end
 			if ap > 0 and not sta and not live then
 				local band = band_for_device({band = sb, hwmode = hw})
 				local caps = M.phy_caps()[band]
-				out[#out + 1] = {name = radio, band = band, legal = caps and caps.channels,
+				out[#out + 1] = {name = radio, band = band, ifname = ifname, ssids = ssids,
+					legal = caps and caps.channels,
 					chanlist = cursor:get("wireless", radio, "chanlist")}
 			end
 		end
@@ -3703,9 +3853,22 @@ function M.acs_pin(radio, ch)
 	local cursor = get_uci().cursor()
 	cursor:set("wireless", radio, "channel", tostring(ch))
 	cursor:set("wireless", radio, "openuf_acspin", tostring(ch))
+	cursor:set("wireless", radio, "openuf_acspin_for", acspin_for(cursor, radio))
 	cursor:commit("wireless")
 	M._run_cmd("wifi reload")
 	M._ws_cache = nil
+end
+
+-- Set of the netdevs whose wifi-iface has `isolate` on (Client Isolation).
+function M.isolated_ifnames()
+	local out = {}
+	for _, r in pairs(wireless_status() or {}) do
+		for _, i in ipairs(type(r) == "table" and type(r.interfaces) == "table" and r.interfaces or {}) do
+			local iso = type(i.config) == "table" and i.config.isolate
+			if type(i.ifname) == "string" and (iso == true or iso == 1 or iso == "1") then out[i.ifname] = true end
+		end
+	end
+	return out
 end
 
 function M.ap_ifnames()
@@ -3736,6 +3899,77 @@ function M.ap_ifnames()
 	end
 	return out
 end
+
+-- {policy, macs} of a wifi-iface's MAC filter, UCI's or netifd's copy of it.
+local function acl_of(s)
+	local policy = (s.macfilter == "allow" or s.macfilter == "deny") and s.macfilter or nil
+	local macs = {}
+	if policy then
+		for _, m in ipairs(type(s.maclist) == "table" and s.maclist or {s.maclist}) do
+			m = tostring(m):lower()
+			if m:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") then macs[m] = true end
+		end
+	end
+	return {policy = policy, macs = macs}
+end
+
+-- The MAC filter UCI has for each live BSS of a managed WLAN, for
+-- firewall.deny_sync: {[ifname] = {policy, macs}}. Then "live" when netifd still
+-- holds another filter that hostapd can take at runtime, "reload" when one of
+-- them switches to or from allow (hostapd's macaddr_acl is config), and
+-- whether any WLAN has a filter (or netifd an old one) at all.
+-- A WLAN with a MAC-to-VLAN file is left out: that file is its accept list.
+function M.acl_lists()
+	local lists, how, any = {}, nil, false
+	local status = wireless_status()
+	if type(status) ~= "table" then return lists, how, any end
+	local cursor = get_uci().cursor()
+	local secs = {}
+	cursor:foreach("wireless", "wifi-iface", function(s) secs[s[".name"]] = s end)
+	for _, entry in pairs(status) do
+		local ifaces = type(entry) == "table" and entry.interfaces
+		for _, i in ipairs(type(ifaces) == "table" and ifaces or {}) do
+			local name = type(i.section) == "string" and i.section or ""
+			local s = name:sub(1, #OPENUF_PREFIX) == OPENUF_PREFIX and secs[name]
+			if s and type(i.ifname) == "string" and i.ifname ~= "" then
+				local want, has = acl_of(s), acl_of(type(i.config) == "table" and i.config or {})
+				local raw = s.hostapd_bss_options
+				raw = type(raw) == "table" and table.concat(raw, "\n") or tostring(raw or "")
+				if not (s.macfile or raw:find("accept_mac_file=", 1, true)) then
+					lists[i.ifname] = want
+					local peer = owe_transition_ifname(i)
+					if peer then lists[peer] = want end
+					any = any or want.policy ~= nil or has.policy ~= nil
+					local same = want.policy == has.policy
+					for m in pairs(want.macs) do same = same and has.macs[m] == true end
+					for m in pairs(has.macs) do same = same and want.macs[m] == true end
+					if (want.policy == "allow") ~= (has.policy == "allow") then how = "reload"
+					elseif not same then how = how or "live" end
+				end
+			end
+		end
+	end
+	return lists, how, any
+end
+
+-- /etc/config/wireless as one string, less the MAC filters.
+local function wireless_sig()
+	local cursor, out = get_uci().cursor(), {}
+	for _, stype in ipairs({"wifi-device", "wifi-iface", "wifi-station", "wifi-vlan"}) do
+		cursor:foreach("wireless", stype, function(s)
+			local opts = {}
+			for k, v in pairs(s) do
+				if k:sub(1, 1) ~= "." and k ~= "macfilter" and k ~= "maclist" then
+					opts[#opts + 1] = k .. "=" .. (type(v) == "table" and table.concat(v, "\1") or tostring(v))
+				end
+			end
+			table.sort(opts)
+			out[#out + 1] = stype .. " " .. tostring(s[".name"]) .. "\2" .. table.concat(opts, "\2")
+		end)
+	end
+	return table.concat(out, "\3")
+end
+M._wireless_sig = wireless_sig
 
 -- Resolve a UCI radio name (e.g. "radio0") to its live wireless netdev name
 -- (e.g. "wlan0"), as assigned at runtime by netifd. Needed because sta_table()/

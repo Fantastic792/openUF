@@ -85,6 +85,24 @@ return {
 		end
 	},
 	{
+		name = "syswrapper: set-adopt to a name keeps the SSH peer as the controller's address",
+		fn = function()
+			local real = os.getenv
+			local ok, err = pcall(function()
+				local key = ("ab"):rep(16)
+				os.getenv = function(k) return k == "SSH_CLIENT" and "192.0.2.4 50000 22" or real(k) end
+				reset_state()
+				sw.cmd_set_adopt("http://ctl.example:8080/inform", key)
+				assert_eq(state.load().inform_addr, "ctl.example 192.0.2.4", "for when the name does not resolve")
+				reset_state()
+				sw.cmd_set_adopt("http://192.0.2.7:8080/inform", key)
+				assert_nil(state.load().inform_addr, "an address needs none")
+			end)
+			os.getenv = real
+			if not ok then error(err, 0) end
+		end
+	},
+	{
 		name = "syswrapper: set-adopt normalises authkey to lowercase",
 		fn = function()
 			reset_state()

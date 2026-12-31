@@ -227,11 +227,14 @@ define Package/openuf/install
 	$(LN) ../lib/openuf/hook/openuf-deps.sh $(1)/usr/sbin/openuf-deps
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/openuf/etc/init.d/openuf $(1)/etc/init.d/openuf
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/ntp
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/openuf/etc/hotplug.d/ntp/90-openuf $(1)/etc/hotplug.d/ntp/90-openuf
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/openuf.config $(1)/etc/config/openuf
 	$(INSTALL_DIR) $(1)/etc/openuf
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./files/openuf.upgrade $(1)/lib/upgrade/keep.d/openuf
+	$(INSTALL_DATA) ./files/openuf-sysupgrade.sh $(1)/lib/upgrade/openuf.sh
 endef
 
 $(eval $(call BuildPackage,openuf))

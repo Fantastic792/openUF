@@ -1047,6 +1047,22 @@ return {
 		end
 	},
 	{
+		name = "sysinfo: the mesh speed rides in an element of its own, so older openUFs still read the path",
+		fn = function()
+			assert_eq(sysinfo.peer_speed_ie_hex("00:00:5E:00:53:21", 300), "dd0f026f55" .. "6f5546" .. "03" .. "00005e005321" .. "012c")
+			assert_eq(sysinfo.peer_speed_ie_hex("00:00:5E:00:53:21", 99999):sub(-4), "ffff", "capped")
+			assert_nil(sysinfo.peer_speed_ie_hex("x", 1))
+			local orig = sysinfo._run_cmd
+			sysinfo._run_cmd = function() return "02:00:00:00:0c:01 00:00:5e:00:53:21 v2 1 02:00:00:00:00:01 00:00:5e:00:53:22 s300\n"
+				.. "02:00:00:00:0c:02 00:00:5e:00:53:23 v2 1 00:00:00:00:00:00 \n" .. sysinfo.PEER_SCAN_DONE .. "\n" end
+			local _, done, mesh = sysinfo.peer_macs("phy1-sta0")
+			sysinfo._run_cmd = orig
+			assert_true(done)
+			assert_eq(mesh["02:00:00:00:0c:01"].path, 300); assert_eq(mesh["02:00:00:00:0c:01"].ancestors[1], "00:00:5e:00:53:22")
+			assert_nil(mesh["02:00:00:00:0c:02"].path, "an older one says nothing")
+		end
+	},
+	{
 		name = "sysinfo: peer_path_ie_hex() builds the mesh downlink's version 2 element",
 		fn = function()
 			assert_eq(sysinfo.peer_path_ie_hex("00:00:5E:00:53:21", true, "02:00:00:00:00:01",
@@ -2330,6 +2346,37 @@ return {
 		end
 	},
 	{
+		name = "sysinfo: an unanswered ARP entry does not hide the gateway",
+		fn = function()
+			-- backhaul's ping -I <cable socket> leaves one behind (6401, 2026-12-30).
+			local orig_cmd, orig_rf = sysinfo._run_cmd, sysinfo._read_file
+			sysinfo._uplink_cache = {}
+			local dead = "192.0.2.1 0x1 0x0 00:00:00:00:00:00 * wan\n"
+			local live = "192.0.2.1 0x1 0x2 AA:bb:cc:00:00:01 * br-lan\n"
+			local arp
+			sysinfo._run_cmd = function(cmd)
+				if cmd:find("ip route") then return "default via 192.0.2.1 dev br-lan \n" end
+				if cmd:find("fdb") then return "aa:bb:cc:00:00:01 dev wan master br-lan \n" end
+				return ""
+			end
+			sysinfo._read_file = function(path)
+				return path == "/proc/net/arp" and arp or nil
+			end
+			arp = dead .. live
+			local first, port = sysinfo._default_gateway_mac(), sysinfo.uplink_bridge_port("br-lan")
+			arp = live .. dead
+			local last = sysinfo._default_gateway_mac()
+			arp = dead
+			local none = sysinfo._default_gateway_mac()
+			sysinfo._run_cmd, sysinfo._read_file = orig_cmd, orig_rf
+			sysinfo._uplink_cache = {}
+			assert_eq(first, "aa:bb:cc:00:00:01", "the answered entry, listed second")
+			assert_eq(port, "wan", "so the uplink port is known")
+			assert_eq(last, "aa:bb:cc:00:00:01", "and listed first")
+			assert_nil(none, "only the unanswered one: not known")
+		end
+	},
+	{
 		name = "sysinfo: a device with no default route yet keeps asking",
 		fn = function()
 			-- "No default route" and "not a bridge port" are ordinary states
@@ -2572,6 +2619,55 @@ return {
 			assert_eq(sysinfo._shq("a;reboot"), "'a;reboot'", "a separator is quoted")
 			assert_eq(sysinfo._shq("a'b"), "'a'\\''b'", "a single quote is closed, escaped, reopened")
 			assert_eq(sysinfo._shq("x y"), "'x y'", "a space is quoted")
+		end
+	},
+	{
+		name = "sysinfo: bridge_host_macs() reads only the host entries on the bridge device",
+		fn = function()
+			local out = table.concat({
+				"00:00:5e:00:53:01 dev br-lan vlan 1 master br-lan permanent",
+				"00:00:5e:00:53:01 dev br-lan master br-lan permanent",
+				-- A port's own address: permanent, but on the port.
+				"00:00:5e:00:53:02 dev wan master br-lan permanent",
+				-- A learned host.
+				"00:00:5e:00:53:03 dev wan master br-lan ",
+				-- The bridge's own unicast/multicast list.
+				"00:00:5e:00:53:04 dev br-lan self permanent",
+				"33:33:00:00:00:01 dev br-lan self permanent",
+				-- A bridge whose name starts with this one's.
+				"00:00:5e:00:53:05 dev br-lan2 master br-lan2 permanent",
+			}, "\n") .. "\n"
+			local forks = 0
+			with_fixtures({}, {}, function()
+				sysinfo._run_cmd = function(cmd)
+					if cmd:find("bridge fdb show br br-lan", 1, true) then forks = forks + 1 return out end
+					return ""
+				end
+				sysinfo.begin_pass()
+				local h = sysinfo.bridge_host_macs("br-lan")
+				local n = 0
+				for _ in pairs(h) do n = n + 1 end
+				assert_true(h["00:00:5e:00:53:01"], "the host entry is read")
+				assert_eq(n, 1, "and nothing else")
+				assert_eq(sysinfo.bridge_fdb_ports("br-lan")["00:00:5e:00:53:03"], "wan",
+					"the learned-host reader answers from the same dump")
+				assert_eq(forks, 1, "one dump per pass for both readers")
+				sysinfo.end_pass()
+			end)
+		end
+	},
+	{
+		name = "sysinfo: bridge_vlan_filtering() reads the bridge's sysfs flag",
+		fn = function()
+			with_fixtures({
+				["/sys/class/net/br-openuf10/bridge/vlan_filtering"] = "1\n",
+				["/sys/class/net/br-lan/bridge/vlan_filtering"] = "0\n",
+			}, {}, function()
+				assert_eq(sysinfo.bridge_vlan_filtering("br-openuf10"), true, "VLAN-aware")
+				assert_eq(sysinfo.bridge_vlan_filtering("br-lan"), false, "VLAN-unaware")
+				assert_eq(sysinfo.bridge_vlan_filtering("br-gone"), nil, "unreadable")
+				assert_eq(sysinfo.bridge_vlan_filtering("../x"), nil, "unsafe name")
+			end)
 		end
 	},
 }

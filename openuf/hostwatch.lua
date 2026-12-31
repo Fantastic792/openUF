@@ -63,6 +63,11 @@ M._l2guard_next = 0
 -- on a device whose push carried no uplink station.
 function M._backhaul_tick(st, cfg)
 	if not (M._backhaul and M._backhaul.tick) then return nil end
+	-- An answered inform proves the uplink; the gateway is asked only without one.
+	local s = M._status or {}
+	if s.last_ok or s.last_fail then
+		M._backhaul.informed = (s.last_ok or 0) > (s.last_fail or 0)
+	end
 	return M._backhaul.tick(st, cfg, M._ucihelper, M._sysinfo, M._state)
 end
 
@@ -188,7 +193,9 @@ function M._hairpin_resync()
 	local now = M._time()
 	if M._not_due(M._hairpin_next, now, M.HAIRPIN_CHECK_INTERVAL) then return 0 end
 	M._hairpin_next = now + M.HAIRPIN_CHECK_INTERVAL
-	return M._l2guard.reconcile_hairpin()
+	local u = M._ucihelper
+	local ok, isolated = pcall(function() return u.isolated_ifnames() end)
+	return M._l2guard.reconcile_hairpin(ok and isolated or nil)
 end
 
 -- Once a minute, on an AP (no network.wan): a router service setup.sh disabled
@@ -240,6 +247,7 @@ function M._usteer_filter_resync()
 	local now = M._time()
 	if M._not_due(M._usteer_filter_next, now, M.USTEER_FILTER_INTERVAL) then return false end
 	M._usteer_filter_next = now + M.USTEER_FILTER_INTERVAL
+	if u.watchdog then pcall(u.watchdog) end
 	local names = {}
 	if u.filter_wanted() then
 		names = M._l2guard_live_ifnames()
@@ -646,15 +654,15 @@ end
 -- 802.11r translator. A device upgraded from such a build still has those
 -- WLAN options and the veth sections; the sections may only go once the
 -- WLANs no longer name the veth (ucihelper.remove_legacy_ft_veth, after the
--- reload of a push), so the controller is asked to push again, once.
+-- reload of a push), so the last push is applied again, once.
 function M._migrate_legacy_rrb(st, cfg)
 	local ok, present = pcall(M._ucihelper.legacy_ft_veth_present)
 	if not (ok and present) then return false end
 	if st.adopted and st.cfgversion ~= "" then
-		st.cfgversion = ""
+		M._ask_again(st)
 		M._state.save(st)
 		io.stderr:write("openuf: this device still carries the veth of openUF's former built-in "
-			.. "802.11r translator; the controller is asked to push the WLANs again, after which "
+			.. "802.11r translator; the WLANs are written again, after which "
 			.. "the veth is removed (the translator is a separate install now, see USAGE.md)\n")
 	end
 	return true
@@ -711,19 +719,37 @@ end
 -- SSID back on the air while the uplink is dead, nor the uplink returning
 -- one the schedule has off. conf.lua's uplink_monitor (true/false) overrides
 -- the controller's switch; uplink_monitor_host names the host to ping.
+-- The netdevs openUF itself holds down: off the air, but not broken.
+local function held_down(st)
+	local held = {}
+	for _, k in ipairs({"sched_vaps_down", "uplinkmon_down", "guest_vaps_down"}) do
+		for _, n in ipairs(st[k] or {}) do held[n] = true end
+	end
+	return held
+end
+
 -- Once a minute: a radio on Auto whose hostapd channel selection gave up gets
 -- a channel (acsguard.lua). The since-times live in memory, not state.json: a
 -- restart only starts the minute over.
 M._acs_since, M._acs_last = {}, nil
-function M._acsguard_resync()
+function M._acsguard_resync(st)
 	local ag, ufuci = M._acsguard, M._ucihelper
 	if not (ag and ufuci and ufuci.acs_failing and ufuci.acs_pin) then return false end
 	local now = M._time()
 	if M._acs_last and now - M._acs_last < 60 then return false end
 	M._acs_last = now
-	local ok, failing = pcall(ufuci.acs_failing)
+	local ok, failing = pcall(ufuci.acs_failing, held_down(st))
 	if not ok or type(failing) ~= "table" then return false end
-	local pins = ag.decide(failing, M._acs_since, now)
+	-- The radio serves nobody, so a sweep of its band disturbs nobody. The
+	-- kernel's cache is empty by now (scan results live 30 s), and hostapd may
+	-- have left the netdev down, where iw refuses to scan.
+	local pins = ag.decide(failing, M._acs_since, now, function(r)
+		if not r.ifname then return nil end
+		ufuci._popen("ip link set dev " .. r.ifname .. " up 2>/dev/null")
+		if not M._force_scan(ufuci, r.ifname, "acsguard") then return nil end
+		local ok_scan, near = pcall(M._sysinfo.scan_table, r.ifname)
+		return ok_scan and near or nil
+	end)
 	for _, p in ipairs(pins) do
 		io.stderr:write(string.format("acsguard: %s has had no channel for %d s on Auto"
 			.. " (hostapd's channel selection failed) -- channel %d until the controller"
@@ -731,6 +757,44 @@ function M._acsguard_resync()
 		pcall(ufuci.acs_pin, p.name, p.channel)
 	end
 	return #pins > 0
+end
+
+-- Once a minute: an SSID that should be on the air and is not. netifd calls the
+-- radio "up" and the controller shows nothing wrong, so it is said here: once,
+-- after AIR_WAIT seconds, and once more when it is back. Only said: what is
+-- wrong (a channel the country does not allow, a refused option) is the
+-- owner's to choose. A radio on Auto also gets a channel, see above.
+M.AIR_WAIT = 60
+M._air_since, M._air_last = {}, nil
+function M._airwatch(st)
+	local ufuci = M._ucihelper
+	if not (ufuci and ufuci.silent_vaps) then return false end
+	local now = M._time()
+	if M._air_last and now >= M._air_last and now - M._air_last < 60 then return false end
+	M._air_last = now
+	local ok, silent = pcall(ufuci.silent_vaps)
+	if not ok or type(silent) ~= "table" then return false end
+	local held = held_down(st)
+	local seen = {}
+	for _, v in ipairs(silent) do
+		if not held[v.ifname or ""] then
+			local key = v.radio .. " " .. v.ssid
+			local rec = M._air_since[key] or {t = now}
+			M._air_since[key], seen[key] = rec, true
+			if not rec.said and now - rec.t >= M.AIR_WAIT then
+				rec.said = true
+				io.stderr:write(string.format("openuf: SSID \"%s\" is not on the air: %s (channel %s) did not"
+					.. " start it -- `logread | grep hostapd` says why\n", v.ssid, v.radio, v.channel))
+			end
+		end
+	end
+	for key, rec in pairs(M._air_since) do
+		if not seen[key] then
+			M._air_since[key] = nil
+			if rec.said then io.stderr:write("openuf: back on the air: " .. key .. "\n") end
+		end
+	end
+	return true
 end
 
 function M._uplinkmon_resync(st, cfg)
@@ -785,9 +849,9 @@ function M._uplinkmon_resync(st, cfg)
 end
 
 -- The firmware's /var/run/ntp.ready, which its ntpclient writes once it has
--- set the clock. OpenWrt's ntpd leaves no such mark, so openUF writes its
--- own once a controller answer's server_time_in_utc agrees with the local
--- clock. Under /var/run like the firmware's: it outlives a restart of
+-- set the clock. openUF's own is written by whichever comes first: OpenWrt's
+-- ntpd (etc/hotplug.d/ntp/90-openuf), or a controller answer whose
+-- server_time_in_utc agrees with the local clock. Under /var/run like the firmware's: it outlives a restart of
 -- openUF, not a reboot.
 M.CLOCK_OK_FILE = "/var/run/openuf.clock-ok"
 M.CLOCK_MAX_SKEW = 60

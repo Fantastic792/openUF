@@ -31,8 +31,9 @@
 	nftables caveat.
 
 	**DSA is verified on real hardware upstream** -- a Xiaomi AX3000T (mt7530)
-	against a real UCG Ultra, including the one-address-table hazard that makes
-	`learning '0'` mandatory and the nft tap that gives the reporting back. The
+	against a real UCG Ultra, including the one-address-table hazard in both
+	directions (the VLAN-aware VLAN bridge, `learning '0'`), the nft tap that gives
+	the reporting back, and the uplink host entries that stop the flood. The
 	JioRouter boards' mt7531 is the same driver family, but NONE of the DSA path
 	has been exercised on them yet: the drop, the ~140 s convergence and the
 	tap are upstream's measurements, not this fork's.
@@ -388,6 +389,9 @@ function M.apply(sw, cfg, st, wireless_vlans, uplink_phys, uplink_ifname)
 	--     a tagged membership is always safe to drop.
 	--   * P untagged in some pushed VLAN W -> drop P's untagged token from
 	--     every OTHER stock section (the one-untagged-VLAN rule).
+	--   * A port turned off in the controller leaves every stock section.
+	--     swconfig has no portable "port down", so its link stays up and it
+	--     forwards nothing.
 	--   * CPU ports are never touched; the uplink cannot appear (its
 	--     port_idx is unmappable by design).
 	--   * The management VLAN is never stripped of its last downstream
@@ -396,11 +400,13 @@ function M.apply(sw, cfg, st, wireless_vlans, uplink_phys, uplink_ifname)
 	--     above claims any more is put back (see `backup` below).
 	local untagged_home = {}  -- phys -> vlan_id it becomes untagged in
 	local excluded      = {}  -- vlan_id -> { [phys] = true }
+	local off           = {}  -- phys -> true: turned off in the controller
 	for port_idx, p in pairs((sw and sw.enabled and sw.ports) or {}) do
 		-- uplink_phys as above: without it a dynamic-uplink board fails
 		-- closed here and the moved port is never stripped from stock.
 		local phys = M.physical_port(cfg, port_idx, uplink_phys)
 		if phys then
+			off[phys] = p.disabled
 			for vlan_id, mode in pairs(p.vlans) do
 				if mode == "untagged" and desired[vlan_id] then
 					untagged_home[phys] = vlan_id
@@ -420,6 +426,7 @@ function M.apply(sw, cfg, st, wireless_vlans, uplink_phys, uplink_ifname)
 		local num, tag = tok:match("^(%d+)(t?)$")
 		if not num or cpu_ports[num] then return true end
 		local phys = tonumber(num)
+		if off[phys] then return false end
 		local home = untagged_home[phys]
 		if excluded[vid] and excluded[vid][phys] then
 			return not (tag == "t" or (home and home ~= vid))
@@ -786,14 +793,25 @@ function M.dsa_apply(sw, cfg, st, uplink_ifname)
 		for _, ifname in ipairs(list) do assigned[ifname] = vid end
 	end
 
+	-- A socket turned off in the controller leaves br-lan and joins no other
+	-- bridge. That is the whole job: netifd takes down a netdev nothing uses,
+	-- and since it is UCI that says so, it stays down across a reboot.
+	local away = {}   -- ifname -> true: assigned elsewhere or turned off
+	for _, p in ipairs((cfg and cfg.net and cfg.net.ports) or {}) do
+		local push = sw and sw.enabled and sw.ports and sw.ports[p.idx]
+		if p.ifname and managed[p.ifname] then
+			away[p.ifname] = (assigned[p.ifname] or (push and push.disabled)) and true or nil
+		end
+	end
+
 	local changed = false
 
-	-- br-lan: it keeps every port that is not assigned elsewhere. Ports
-	-- outside `managed` pass through untouched whatever the push says.
+	-- br-lan: it keeps every port that is not away. Ports outside `managed`
+	-- pass through untouched whatever the push says.
 	local lan_ports = as_list(cursor:get("network", lan_sec, "ports"))
 	local keep, dropped = {}, false
 	for _, ifname in ipairs(lan_ports) do
-		if assigned[ifname] and managed[ifname] then
+		if away[ifname] then
 			dropped = true
 		else
 			keep[#keep + 1] = ifname
@@ -802,7 +820,7 @@ function M.dsa_apply(sw, cfg, st, uplink_ifname)
 	-- ...and takes back any managed socket this push no longer assigns.
 	for _, p in ipairs((cfg and cfg.net and cfg.net.ports) or {}) do
 		local ifname = p.ifname
-		if ifname and managed[ifname] and not assigned[ifname] then
+		if ifname and managed[ifname] and not away[ifname] then
 			local present = false
 			for _, k in ipairs(keep) do if k == ifname then present = true end end
 			if not present then keep[#keep + 1] = ifname; dropped = true end
@@ -846,6 +864,46 @@ function M.dsa_apply(sw, cfg, st, uplink_ifname)
 				cursor:set("network", sec, "ports", out)
 				changed = true
 			end
+
+			-- VLAN filtering ON while the bridge holds a moved socket.
+			--
+			-- The socket is still a port on the same ASIC as the uplink, and
+			-- with every bridge VLAN-unaware they share one address table
+			-- keyed on VID 0: the uplink (`wan`, learning on in br-lan) files
+			-- the gateway there. A frame the attached device sends to the
+			-- gateway then HITS that entry, `wan` is outside the socket's
+			-- port matrix, and the switch drops it in hardware -- the
+			-- mirror image of the learning hazard below, and just as
+			-- invisible: the port's own MIB counted RxFiltering ==
+			-- RxUnicast, every unicast frame the device ever sent, while
+			-- the CPU saw only its broadcasts and multicasts.
+			--
+			-- A VLAN-aware bridge makes the socket classify frames on its
+			-- PVID (1, the kernel default), and mt7530 learns per VLAN
+			-- (IVL_MAC), so the lookup misses the uplink's VID-0 entries,
+			-- floods within the port matrix to the CPU, and the software
+			-- bridge delivers it. br-lan and the uplink stay VLAN-unaware
+			-- (mt7530 sets the mode per port), and with no `bridge-vlan`
+			-- sections netifd leaves VLAN 1 on every member -- including the
+			-- VAPs wpad recreates -- so none of the bridge-vlan hazards
+			-- PROTOCOL-VALIDATION.md records apply.
+			--
+			-- A bridge with no socket stays VLAN-unaware: a tagged SSID alone
+			-- never touches the ASIC and needs nothing. The price of the
+			-- VLAN-aware one is paid toward its hosts, and reconcile_host_fdb
+			-- below pays it back.
+			local has_socket = false
+			for _, ifname in ipairs(out) do
+				if managed[ifname] then has_socket = true break end
+			end
+			local vf = tostring(cursor:get("network", sec, "vlan_filtering") or "")
+			if has_socket and vf ~= "1" then
+				cursor:set("network", sec, "vlan_filtering", "1")
+				changed = true
+			elseif not has_socket and vf ~= "" then
+				cursor:delete("network", sec, "vlan_filtering")
+				changed = true
+			end
 		end
 	end
 
@@ -887,6 +945,12 @@ function M.dsa_apply(sw, cfg, st, uplink_ifname)
 	-- (`bridge fdb del ... self` answers ENOENT, `bridge fdb flush` EOPNOTSUPP)
 	-- and does not clear on a link bounce. It ages out on its own -- measured
 	-- at ~140 s -- and the port works from that moment. Nothing to do but wait.
+	--
+	-- Since the bridge went VLAN-aware (above) the socket learns under VID 1
+	-- and the uplink looks up under VID 0, so learning ON was measured to work
+	-- as well: 111/111 gateway-to-device pings with the device filed as
+	-- `dev lan2 vlan 1 self`. The override stays because the tap below keys on
+	-- it and is still the only source of the device's IP.
 	for vid in pairs(vids) do
 		for _, p in ipairs((cfg and cfg.net and cfg.net.ports) or {}) do
 			local ifname = p.ifname
@@ -933,10 +997,9 @@ end
 -- There is no way to keep the software half of learning and drop the hardware
 -- half. One BR_LEARNING flag per bridge port, mirrored into the driver by DSA;
 -- the ASIC entry cannot be deleted (ENOENT) or flushed (EOPNOTSUPP) and is
--- re-learned on the client's next frame anyway. The switch-level fix is to make
--- the switch VLAN-aware (`vlan_filtering` + `config bridge-vlan`), which would
--- restore learning AND hardware offload -- PROTOCOL-VALIDATION.md records why
--- that is not what this does.
+-- re-learned on the client's next frame anyway. Even with learning back on
+-- (possible since the VLAN bridge is VLAN-aware), the FDB never knows the
+-- device's IP, and the AP holds no address on that VLAN to ARP with.
 --
 -- So openUF observes the socket somewhere the FDB is not: a bridge-family
 -- prerouting rule that files each frame's source address into a dynamic set.
@@ -1067,6 +1130,123 @@ function M.reconcile_mac_taps(cursor)
 	return ok
 end
 
+-- === Keeping the uplink's unicast off the other sockets ====================
+--
+-- The VLAN-aware VLAN bridge (dsa_apply) fixes the moved socket's own frames
+-- and leaves the other direction flooding. The uplink socket sits in the
+-- VLAN-unaware management bridge, so the ASIC looks up every frame arriving on
+-- it under VID 0 -- including the VLAN's tagged frames, which only software
+-- (`<uplink>.<vid>`) sees as a separate network. The VLAN's hosts are never
+-- known under VID 0: the moved socket learns nothing (learning '0'), and the
+-- VLAN bridge's WiFi stations are offloaded by DSA under that bridge's PVID
+-- (VID 1) now that it is VLAN-aware. So the gateway's unicast to any of them
+-- is unknown unicast, flooded still tagged to every socket in the uplink's
+-- port matrix as well as the CPU. Measured on the AX3000T: one frame on lan4
+-- per ping to a host on an assigned socket or to a station on that VLAN's
+-- SSID. The station half came with the VLAN-aware bridge; while the bridge was
+-- VLAN-unaware its stations were offloaded under VID 0 and did not flood.
+--
+-- The fix is a host entry for each such MAC on the uplink bridge:
+-- `bridge fdb replace <mac> dev <bridge> self local`, which DSA programs as a
+-- static VID-0 entry pointing at the CPU port -- the one place those frames
+-- need to go. Measured: the flood drops to background, and the host still
+-- answers.
+--
+-- The cost is the software half. The uplink bridge now treats that MAC as its
+-- own, so were the host to show up on the management network of this switch
+-- (a phone that keeps its MAC across SSIDs), frames to it from the uplink
+-- bridge's ports would be consumed by the AP until the entry goes. inform.lua
+-- therefore asks only for MACs it can see on the VLAN side right now -- live
+-- stations and tap entries of a socket with carrier -- and never one the
+-- uplink bridge has learned itself; a roam or unplug clears it within one
+-- heartbeat.
+--
+-- The ledger (a tmpfs file, so it survives a daemon restart exactly as long as
+-- the kernel entries do) records what openUF installed. Only those are ever
+-- deleted; a MAC leaves the ledger once the kernel no longer has it.
+M.HOST_FDB_LEDGER = "/tmp/openuf-hostfdb"
+M._host_fdb = nil   -- {[mac] = bridge}, loaded from the ledger on first use
+
+local function host_fdb_load()
+	if M._host_fdb then return M._host_fdb end
+	local led = {}
+	for line in tostring(util.read_file(M.HOST_FDB_LEDGER) or ""):gmatch("[^\n]+") do
+		local br, mac = line:match("^(%S+)%s+(%S+)$")
+		if br and util.valid_ifname(br) and util.is_mac(mac) then led[mac:lower()] = br end
+	end
+	M._host_fdb = led
+	return led
+end
+
+local function host_fdb_save(led)
+	local rows = {}
+	for mac, br in pairs(led) do rows[#rows + 1] = br .. " " .. mac end
+	table.sort(rows)
+	local f = io.open(M.HOST_FDB_LEDGER, "w")
+	if f then f:write(table.concat(rows, "\n"), #rows > 0 and "\n" or ""); f:close() end
+end
+
+-- Make the host entries on `bridge` match `want` ({[mac] = true}). `present`
+-- is what the kernel holds now ({[mac] = true}, sysinfo.bridge_host_macs).
+-- Forks only when something differs: one shell line for every change.
+-- Returns the number of commands run.
+function M.reconcile_host_fdb(bridge, want, present)
+	if not util.valid_ifname(bridge) then return 0 end
+	local led = host_fdb_load()
+	want, present = want or {}, present or {}
+	local cmds, next_led, changed = {}, {}, false
+	for mac in pairs(want) do
+		if util.is_mac(mac) then
+			if not present[mac] then
+				cmds[#cmds + 1] = "bridge fdb replace " .. mac .. " dev " .. bridge .. " self local"
+			end
+			next_led[mac] = bridge
+		end
+	end
+	for mac, br in pairs(led) do
+		if next_led[mac] == nil then
+			if br == bridge and present[mac] then
+				cmds[#cmds + 1] = "bridge fdb del " .. mac .. " dev " .. bridge .. " self"
+				-- Stays recorded until a later pass sees it gone, so a failed
+				-- delete is retried rather than orphaned.
+				next_led[mac] = br
+			elseif br ~= bridge then
+				next_led[mac] = br
+			end
+		end
+	end
+	for mac, br in pairs(next_led) do if led[mac] ~= br then changed = true break end end
+	if not changed then
+		for mac in pairs(led) do if next_led[mac] == nil then changed = true break end end
+	end
+	if #cmds > 0 then
+		table.sort(cmds)
+		M._exec(table.concat(cmds, " 2>/dev/null; ") .. " 2>/dev/null")
+	end
+	if changed then
+		M._host_fdb = next_led
+		host_fdb_save(next_led)
+	end
+	return #cmds
+end
+
+-- Remove every host entry the ledger records. The init script's stop path:
+-- a stopped daemon cannot withdraw an entry when its host moves.
+function M.host_fdb_clear()
+	local led = host_fdb_load()
+	local cmds = {}
+	for mac, br in pairs(led) do
+		cmds[#cmds + 1] = "bridge fdb del " .. mac .. " dev " .. br .. " self"
+	end
+	if #cmds > 0 then
+		table.sort(cmds)
+		M._exec(table.concat(cmds, " 2>/dev/null; ") .. " 2>/dev/null")
+	end
+	M._host_fdb = {}
+	os.remove(M.HOST_FDB_LEDGER)
+	return #cmds
+end
+
 -- Undo dsa_apply: put br-lan's original port list back and drop openUF's
 -- socket members from the VLAN bridges. The bridges themselves belong to
 -- ucihelper (a tagged SSID may still need them) and are left standing.
@@ -1090,6 +1270,12 @@ function M.dsa_restore(st, cfg)
 			if was[ifname] then diff = true else out[#out + 1] = ifname end
 		end
 		if diff then cursor:set("network", s[".name"], "ports", out); changed = true end
+		-- VLAN filtering went on for the sockets (dsa_apply); with them gone
+		-- the bridge goes back to VLAN-unaware.
+		if s.vlan_filtering ~= nil then
+			cursor:delete("network", s[".name"], "vlan_filtering")
+			changed = true
+		end
 	end)
 
 	-- The per-socket learning overrides go with the assignment that needed

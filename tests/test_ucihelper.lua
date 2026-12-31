@@ -1792,6 +1792,51 @@ return {
 		end
 	},
 	{
+		-- OpenWrt 25.12 restarts the BSS for a changed maclist, and "Lock to AP"
+		-- changes it on every WLAN: one edit for one client threw all of them off
+		-- (antoniocosta/unifi-openwrt ccb1171).
+		name = "ucihelper: a push that changes only MAC filters goes live, without a wifi reload",
+		fn = function()
+			with_ucihelper(function(_, cmds)
+				seed_radios({"radio0"})
+				local A, B = "00:00:5e:00:53:01", "00:00:5e:00:53:02"
+				local loaded = '"macfilter":"deny","maclist":["' .. A:upper() .. '"]'   -- what netifd runs
+				ucihelper._popen = function(cmd)
+					if not cmd:find("network.wireless", 1, true) then return "" end
+					return '{"radio0":{"interfaces":[{"section":"openuf_radio0_corp","ifname":"phy0-ap0",'
+						.. '"config":{"mode":"ap","ssid":"corp"' .. (loaded ~= "" and "," .. loaded or "") .. '}}]}}'
+				end
+				local lives, answer = 0, true
+				local function push(policy, macs, more)
+					local vap = {ssid = "corp", radio = "radio0", security = "wpa2",
+						x_passphrase = "hunter22", mac_filter_policy = policy, mac_filter_list = macs}
+					for k, v in pairs(more or {}) do vap[k] = v end
+					local n, l = #cmds, lives
+					ucihelper.apply_config({radio_table = {}, vap_table = {vap}}, nil,
+						{live_acl = function() lives = lives + 1; return answer end})
+					local reload = false
+					for i = n + 1, #cmds do reload = reload or cmds[i] == "wifi reload" end
+					return (reload and "reload" or "-") .. (lives > l and " live" or "")
+				end
+				assert_eq(push("deny", {A}), "reload", "a new WLAN")
+				assert_eq(push("deny", {A}), "reload", "nothing changed: as before")
+				assert_eq(push("deny", {A, B}), "- live", "one more client")
+				assert_eq(ucihelper.acl_lists()["phy0-ap0"].macs[B], true, "the list the live half works from")
+				assert_eq(push("deny", {A, B}), "- live",
+					"the next push: netifd still holds the old list and would restart the BSS")
+				assert_eq(push(nil, nil), "- live", "deny filter off")
+				assert_eq(push("deny", {B}, {hide_ssid = true}), "reload", "something else changed too")
+				assert_eq(push("allow", {A}, {hide_ssid = true}), "reload", "to allow: hostapd needs macaddr_acl")
+				loaded = '"macfilter":"allow","maclist":["' .. A .. '"]'
+				assert_eq(push("allow", {A, B}, {hide_ssid = true}), "- live", "an allow list that grew")
+				assert_eq(push("deny", {A}, {hide_ssid = true}), "reload", "from allow")
+				loaded = ""
+				answer = false
+				assert_eq(push("deny", {A}, {hide_ssid = true}), "reload live", "hostapd did not take it: reload")
+			end)
+		end
+	},
+	{
 		-- F-5: the controller sends an allow filter with no MAC yet as an empty
 		-- list; libuci-lua refuses an empty table ("Cannot set an uci option to
 		-- an empty table value") and the whole wifi push failed. An empty list
@@ -2650,6 +2695,34 @@ return {
 		end
 	},
 	{
+		-- 24.10's hostapd.sh splits every hostapd_bss_options entry at its spaces;
+		-- hostapd refuses the leftover word and the whole radio stays down.
+		name = "ucihelper: raw options with a space are left out on the shell wifi scripts (24.10)",
+		fn = function()
+			local function opts(files)
+				local out
+				with_ucihelper(function(db)
+					local saved = ucihelper._read_file
+					ucihelper._read_file = function(p)
+						if files[p] ~= nil then return files[p] or nil end
+						return saved(p)
+					end
+					local ok, err = pcall(ucihelper.apply_config, {radio_table = {}, vap_table = {
+						{ssid = "corp", radio = "radio0", security = "wpa2/wpa3", x_passphrase = "hunter22",
+						 sae_sync = "7", sae_groups = "19 20"}}}, nil)
+					ucihelper._read_file = saved
+					assert_true(ok, tostring(err))
+					out = table.concat(db.wireless.openuf_radio0_corp.hostapd_bss_options, ",")
+				end)
+				return out
+			end
+			local uc, sh = "/usr/share/ucode/wifi/ap.uc", "/lib/netifd/hostapd.sh"
+			assert_eq(opts({[uc] = false, [sh] = "x"}), "sae_sync=7", "24.10: only the one-word line")
+			assert_eq(opts({[uc] = "x", [sh] = "x"}), "sae_groups=19 20,sae_sync=7,wpa_key_mgmt=SAE WPA-PSK",
+				"25.12 ships both files: all lines")
+		end
+	},
+	{
 		name = "ucihelper: an EAP vap gets its RADIUS servers and no passphrase",
 		fn = function()
 			with_ucihelper(function(db)
@@ -2677,8 +2750,9 @@ return {
 				assert_eq(s.radius_acct_interim_interval, "600", "interim interval")
 				assert_eq(s.nas_identifier, "ap-office", "NAS id")
 				assert_eq(s.dynamic_vlan, "2", "dynamic VLAN")
+				assert_eq(s.eap_reauth_period, "0", "no full login again every hour")
 				-- Nothing invented: the wire carries none of these.
-				for _, k in ipairs({"ownip", "dynamic_own_ip_addr", "eap_reauth_period",
+				for _, k in ipairs({"ownip", "dynamic_own_ip_addr",
 						"radius_request_cui", "radius_das_client", "radius_das_port",
 						"eap_server", "ieee8021x", "wpa_key_mgmt"}) do
 					assert_nil(s[k], k .. " is not written")
@@ -4814,7 +4888,7 @@ Wiphy phy2
 				ucihelper._popen = function(cmd)
 					if cmd:find("^ubus") then
 						return '{"radio0":{"up":true,"interfaces":[{"section":"a","ifname":"phy0-ap0","config":{"mode":"ap"}}]},'
-							.. '"radio1":{"up":true,"interfaces":[{"section":"b","ifname":"phy1-ap0","config":{"mode":"ap"}}]},'
+							.. '"radio1":{"up":true,"interfaces":[{"section":"b","ifname":"phy1-ap0","config":{"mode":"ap","ssid":"Mine"}}]},'
 							.. '"radio2":{"up":true,"interfaces":[{"section":"c","ifname":"phy2-ap0","config":{"mode":"ap"}},'
 							.. '{"section":"d","ifname":"phy2-sta0","config":{"mode":"sta"}}]}}'
 					end
@@ -4829,8 +4903,43 @@ Wiphy phy2
 				assert_eq(#out, 1, "radio0 has a channel, radio2 carries the uplink")
 				assert_eq(out[1].name, "radio1"); assert_eq(out[1].band, "na")
 				assert_true(type(out[1].legal) == "table" and #out[1].legal > 0, "legal channels read")
+				assert_eq(out[1].ifname, "phy1-ap0", "the netdev to scan with")
+				assert_true(out[1].ssids.Mine, "the AP's own names")
+				assert_eq(#ucihelper.acs_failing({["phy1-ap0"] = true}), 0, "taken down on purpose is not a failure")
+				assert_eq(#ucihelper.acs_failing({["phy0-ap0"] = true}), 1, "another radio's hold does not excuse it")
 				cursor:set("wireless", "radio1", "channel", "36")
 				assert_eq(#ucihelper.acs_failing(), 0, "a fixed channel is not ACS")
+			end)
+		end
+	},
+	{
+		name = "ucihelper: silent_vaps names the SSIDs of an enabled radio that have no channel",
+		fn = function()
+			with_ucihelper(function()
+				seed_radios({"radio0", "radio1", "radio2", "radio3"})
+				ucihelper._uci.cursor():set("wireless", "radio1", "channel", "52")
+				local dfs = false
+				ucihelper._popen = function(cmd)
+					if cmd:find("^ubus") then
+						return '{"radio0":{"up":true,"interfaces":[{"section":"a","ifname":"phy0-ap0","config":{"mode":"ap","ssid":"On"}}]},'
+							.. '"radio1":{"up":true,"interfaces":[{"section":"b","ifname":"phy1-ap0","config":{"mode":"ap","ssid":"Home"}},'
+							.. '{"section":"e","config":{"mode":"ap","ssid":"NoDev"}}]},'
+							.. '"radio2":{"up":false,"disabled":true,"interfaces":[{"section":"c","config":{"mode":"ap","ssid":"Off"}}]},'
+							.. '"radio3":{"up":true,"interfaces":[{"section":"d","ifname":"phy3-ap0","config":{"mode":"ap","ssid":"Child"}},'
+							.. '{"section":"s","ifname":"phy3-sta0","config":{"mode":"sta"}}]}}'
+					end
+					if cmd:find("iw dev phy0-ap0", 1, true) then return "\tchannel 6 (2437 MHz), width: 20 MHz\n" end
+					if cmd:find("hostapd_cli -i phy1-ap0", 1, true) and dfs then return "state=DFS\n" end
+					return ""
+				end
+				ucihelper.end_pass()
+				local out = ucihelper.silent_vaps()
+				assert_eq(#out, 2, "not the live one, not the radio that is off, not the mesh child's")
+				assert_eq(out[1].ssid .. " " .. out[1].radio .. " " .. out[1].channel .. " " .. out[1].ifname, "Home radio1 52 phy1-ap0")
+				assert_eq(out[2].ssid, "NoDev", "no netdev at all")
+				dfs = true
+				out = ucihelper.silent_vaps()
+				assert_eq(#out, 1, "listening for radar (up to 10 minutes) is not a failure")
 			end)
 		end
 	},
@@ -4854,6 +4963,49 @@ Wiphy phy2
 				pcall(ucihelper.forget)
 				assert_eq(db.wireless.radio1.channel, "auto", "forget: back on Auto")
 				assert_nil(db.wireless.radio1.openuf_acspin, "stamp gone")
+				assert_nil(db.wireless.radio1.openuf_acspin_for, "both")
+			end)
+		end
+	},
+	{
+		name = "ucihelper: an ACS pin ends when width, country or blacklist change what Auto can do",
+		fn = function()
+			with_ucihelper(function(db)
+				seed_radios({"radio1"})
+				local cursor = ucihelper._uci.cursor()
+				cursor:set("wireless", "radio1", "band", "5g")
+				local r = db.wireless.radio1
+				local policy = {na = {acs_exclude_dfs = true}}
+				local function push(width, country, opts)
+					ucihelper.rf_config("radio1", width, "auto", nil, nil, nil, nil, nil, country, policy, opts or {})
+				end
+				local function pin()
+					push("VHT40", "IN")
+					ucihelper.acs_pin("radio1", 36)
+					push("VHT40", "IN")
+					assert_eq(r.channel, "36", "the same settings again: pin holds")
+				end
+				pin()
+				push("VHT80", "IN")
+				assert_eq(r.channel, "auto", "another width: Auto gets a new try")
+				assert_nil(r.openuf_acspin, "pin gone")
+				assert_nil(r.openuf_acspin_for, "and its stamp")
+				assert_eq(r.acs_exclude_dfs, "1", "with the board's Auto rules")
+				pin()
+				push("VHT40", "US")
+				assert_eq(r.channel, "auto", "another country")
+				pin()
+				push("VHT40", "IN", {acs_blacklist = {149}})
+				assert_eq(r.channel, "36", "a blacklist without the pinned channel")
+				push("VHT40", "IN", {acs_blacklist = {36}})
+				assert_eq(r.channel, "auto", "the site blocks the pinned channel")
+				-- Pinned by 1.0.9, which left no stamp.
+				ucihelper.acs_pin("radio1", 36)
+				cursor:delete("wireless", "radio1", "openuf_acspin_for")
+				push("VHT40", "IN")
+				assert_eq(r.channel, "36", "an old pin holds")
+				push("VHT80", "IN")
+				assert_eq(r.channel, "auto", "and ends at the next change")
 			end)
 		end
 	},
@@ -4876,6 +5028,45 @@ Wiphy phy2
 			ucihelper._popen = function() return "" end
 			assert_eq(#ucihelper.ap_ifnames(), 0, "no ubus answer -> empty")
 			ucihelper._popen = orig
+		end
+	},
+	{
+		name = "ucihelper: isolated_ifnames names the netdevs whose WLAN asks for Client Isolation",
+		fn = function()
+			local saved = ucihelper._popen
+			ucihelper._popen = function()
+				return '{"radio0":{"interfaces":[{"ifname":"phy0-ap0","config":{"mode":"ap","isolate":true}},'
+					.. '{"ifname":"phy0-ap1","config":{"mode":"ap","isolate":false}},{"config":{"isolate":true}}]},'
+					.. '"radio1":{"interfaces":[{"ifname":"phy1-ap0","config":{"mode":"ap","isolate":"1"}}]}}'
+			end
+			local ok, set = pcall(ucihelper.isolated_ifnames)
+			ucihelper._popen = function() return "" end
+			local ok2, none = pcall(ucihelper.isolated_ifnames)
+			ucihelper._popen = saved
+			assert_true(ok and ok2, tostring(set))
+			assert_true(set["phy0-ap0"] and set["phy1-ap0"], "both spellings")
+			assert_nil(set["phy0-ap1"], "not isolated")
+			assert_nil(next(none), "no ubus answer: empty")
+		end
+	},
+	{
+		name = "ucihelper: a refused wireless commit raises, so the push is replayed",
+		fn = function()
+			for _, refuse in ipairs({function() return false, "I/O error" end, function() return nil, "I/O error" end}) do
+				with_ucihelper(function()
+					local c = ucihelper._uci.cursor()
+					local saved = c.commit
+					c.commit = function(self, config)
+						if config == "wireless" then return refuse() end
+						return saved(self, config)
+					end
+					local ok, err = pcall(ucihelper.apply_config, {radio_table = {}, vap_table = {
+						{ssid = "corp", radio = "radio0", security = "wpa2", x_passphrase = "hunter22"}}}, nil)
+					c.commit = saved
+					assert_false(ok, "not reported as applied")
+					assert_contains(tostring(err), "I/O error", "says why")
+				end)
+			end
 		end
 	},
 	{
@@ -5112,6 +5303,8 @@ Wiphy phy2
 					"and the order the WLANs arrive in makes no difference")
 				assert_eq(db.wireless.radio3.ieee80211d, "0",
 					"nobody asked: written off, so the applied state is visible")
+				assert_eq(db.wireless.radio0.country3, "0x04", "the global operating classes")
+				assert_nil(db.wireless.radio2.country3, "left alone with it")
 				assert_nil(db.wireless.radio2.ieee80211d,
 					"a radio no WLAN carried the key for is left alone")
 			end)
@@ -6185,6 +6378,75 @@ Wiphy phy2
 		end
 	},
 	{
+		name = "ucihelper: rrb-unifi gets the LAN bridge when fast-roaming WLANs sit on several bridges",
+		fn = function()
+			local function run(nets, lan_iface, disabled)
+				local got, restarted, changed
+				with_ucihelper(function(db, cmds, commits)
+					local c = ucihelper._uci.cursor()
+					c:set("network", "lan", "interface")
+					c:set("network", "lan", "device", "br-lan")
+					if lan_iface ~= false then
+						c:set("rrb-unifi", "main", "rrb")
+						if lan_iface then c:set("rrb-unifi", "main", "lan_iface", lan_iface) end
+					end
+					for i, n in ipairs(nets) do
+						c:set("wireless", "w" .. i, "wifi-iface")
+						c:set("wireless", "w" .. i, "network", n)
+						c:set("wireless", "w" .. i, "ieee80211r", "1")
+					end
+					if disabled then c:set("wireless", disabled, "disabled", "1") end
+					changed = ucihelper.ensure_rrb_lan_iface({net = {lan_name = "lan"}})
+					got = db["rrb-unifi"] and db["rrb-unifi"].main.lan_iface
+					for _, cmd in ipairs(cmds) do
+						if cmd:find("rrb-unifi restart", 1, true) then restarted = true end
+					end
+				end)
+				return got, changed, restarted
+			end
+			-- Fantastic792/openUF issue 3: "BSSes are on different LAN interfaces".
+			local got, changed, restarted = run({"lan", {"openuf_vlan20"}})
+			assert_eq(got, "br-lan", "the LAN bridge fills the gap")
+			assert_true(changed, "says so")
+			assert_true(restarted, "the translator reads it at its start only")
+
+			got, changed, restarted = run({"lan", "openuf_vlan20"}, "br-home")
+			assert_eq(got, "br-home", "the user's own value stays")
+			assert_false(changed, "nothing changed")
+			assert_nil(restarted, "and no restart")
+
+			assert_nil((run({"openuf_vlan20", "openuf_vlan20"})), "one bridge: its own detection works")
+			assert_nil((run({"lan", "openuf_vlan20"}, nil, "w2")), "a WLAN that is off does not count")
+			got, changed = run({"lan", "openuf_vlan20"}, false)
+			assert_nil(got, "no rrb-unifi, no config file made")
+			assert_false(changed, "and nothing changed")
+		end
+	},
+	{
+		name = "ucihelper: a push fills rrb-unifi's LAN bridge after the WLANs are written",
+		fn = function()
+			with_ucihelper(function(db, cmds)
+				local c = ucihelper._uci.cursor()
+				c:set("network", "lan", "interface")
+				c:set("network", "lan", "device", "br-lan")
+				c:set("rrb-unifi", "main", "rrb")
+				ucihelper.apply_config({radio_table = {}, vap_table = {
+					{ssid = "a", radio = "radio0", security = "wpa2",
+					 x_passphrase = "hunter22", fast_roaming_enabled = true},
+					{ssid = "b", radio = "radio0", security = "wpa2", vlan = 20, vlan_enabled = true,
+					 x_passphrase = "hunter22", fast_roaming_enabled = true},
+				}}, {net = {lan_name = "lan", lan_cpueth = "eth0"}, config = {}})
+				assert_eq(db["rrb-unifi"].main.lan_iface, "br-lan", "set by the push")
+				local wifi_at, rrb_at
+				for i, cmd in ipairs(cmds) do
+					if cmd == "wifi reload" then wifi_at = i end
+					if cmd:find("rrb-unifi restart", 1, true) then rrb_at = i end
+				end
+				assert_true(wifi_at and rrb_at and rrb_at > wifi_at, "restarted after the WiFi reload")
+			end)
+		end
+	},
+	{
 		name = "ucihelper: a push that raises mid-loop commits no wireless change, so the old WLANs stay",
 		fn = function()
 			with_ucihelper(function(db, _, commits)
@@ -6430,6 +6692,41 @@ Wiphy phy1
 				assert_eq(#got, 1, "only openUF's VAP without an id")
 				assert_eq(got[1] and got[1].ssid, "NoId", "by its SSID")
 			end)
+		end
+	},
+	{
+		name = "ucihelper: mac_vlan_fdb_shell clears an override client's old entries, and only those",
+		fn = function()
+			local dir = os.tmpname(); os.remove(dir); os.execute("mkdir -p " .. dir)
+			local function put(name, body)
+				local f = assert(io.open(dir .. "/" .. name, "w")); f:write(body); f:close()
+			end
+			put("macvlan-openuf_x", "\n# note\n00:00:5e:00:53:01 88\n")
+			put("show", table.concat({
+				"00:00:5e:00:53:01 dev wan vlan 88 master br-lan ",
+				"00:00:5e:00:53:01 dev wan self ",
+				"00:00:5e:00:53:01 dev phy1-ap3.sta1 master br-lan ",
+				"00:00:5e:00:53:01 dev phy1-ap0-88 master br-openuf88 ",
+				"00:00:5e:00:53:01 dev lan2 master br-lan permanent",
+				"00:00:5e:00:53:02 dev wan master br-lan ",
+			}, "\n") .. "\n")
+			put("bridge", '#!/bin/sh\n[ "$2" = show ] && cat ' .. dir .. '/show || echo "$*" >> ' .. dir .. "/log\n")
+			os.execute("chmod +x " .. dir .. "/bridge")
+			local sh = ucihelper.mac_vlan_fdb_shell("m"):gsub("/etc/openuf", dir)
+			local function run(mac)
+				os.remove(dir .. "/log")
+				put("run", "PATH=" .. dir .. ":$PATH; m=" .. mac .. "; " .. sh .. "\n")
+				os.execute("sh " .. dir .. "/run")
+				local f = io.open(dir .. "/log"); if not f then return "" end
+				local s = f:read("*a"); f:close(); return s
+			end
+			local log, other = run("00:00:5e:00:53:01"), run("00:00:5e:00:53:02")
+			os.execute("rm -r " .. dir)
+			assert_eq(log, "fdb del 00:00:5e:00:53:01 dev wan master vlan 88\n"
+				.. "fdb del 00:00:5e:00:53:01 dev wan self\n"
+				.. "fdb del 00:00:5e:00:53:01 dev phy1-ap3.sta1 master\n",
+				"uplink, switch and mesh child; not its own AP interface or a permanent one")
+			assert_eq(other, "", "a client without an override is left alone")
 		end
 	},
 }

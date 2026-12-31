@@ -607,6 +607,19 @@ function M.peer_path_ie_hex(identity, rooted, sta, ancestors)
 	return "dd" .. ("%02x"):format(#body / 2) .. body
 end
 
+-- The path speed (Mbit/s to the wire, big-endian) of an AP on the mesh, in an
+-- element of its own beside the two above:
+--   dd 0f | 02 6f 55 | 6f 55 46 | 03 | identity MAC | speed
+-- Appended to the version 2 one it would blind the loop guard of every older
+-- openUF, whose reader takes that element at its exact length only.
+M.PEER_IE_VER3 = "03"
+function M.peer_speed_ie_hex(identity, speed)
+	local id = mac_hex(identity)
+	if not id or type(speed) ~= "number" then return nil end
+	return "dd0f" .. M.PEER_IE_OUI:gsub(":", "") .. M.PEER_IE_MAGIC .. M.PEER_IE_VER3 .. id
+		.. ("%04x"):format(math.max(0, math.min(65535, math.floor(speed))))
+end
+
 -- Reading it back cannot go through `iw`: OpenWrt's default iw build strips
 -- the printer for vendor elements it does not know, so ours never appears in
 -- `iw scan dump` output, with or without -u. Checked live 2026-09-26 on both
@@ -631,14 +644,17 @@ local function ucode_bytes(hex)
 end
 
 -- The ucode function pm(d): the MAC an element body d announces, or null.
--- A version 2 element answers "<mac> v2 <flags> <station> <a1,a2,...>".
+-- A version 2 element answers "<mac> v2 <flags> <station> <a1,a2,...>", the
+-- speed element "s<Mbit/s>".
 -- Kept separate so it can be run on a device against fixed inputs.
 function M.peer_match_ucode()
 	local head = ucode_bytes(M.PEER_IE_OUI:gsub(":", "") .. M.PEER_IE_MAGIC .. M.PEER_IE_VER)
 	local head2 = ucode_bytes(M.PEER_IE_OUI:gsub(":", "") .. M.PEER_IE_MAGIC .. M.PEER_IE_VER2)
+	local head3 = ucode_bytes(M.PEER_IE_OUI:gsub(":", "") .. M.PEER_IE_MAGIC .. M.PEER_IE_VER3)
 	return 'function mac(d,o){let m=[];for(let i=o;i<o+6;i++)push(m,sprintf("%02x",ord(d,i)));return join(":",m);}'
 		.. 'function pm(d){let n=length(d);'
 		.. 'if(n==13&&substr(d,0,7)=="' .. head .. '")return mac(d,7);'
+		.. 'if(n==15&&substr(d,0,7)=="' .. head3 .. '")return "s"+(ord(d,13)*256+ord(d,14));'
 		.. 'if(n>=21&&substr(d,0,7)=="' .. head2 .. '"&&n==21+6*ord(d,20)){let p=[];'
 		.. 'for(let i=21;i<n;i+=6)push(p,mac(d,i));'
 		.. 'return mac(d,7)+" v2 "+ord(d,13)+" "+mac(d,14)+" "+join(",",p);}'
@@ -661,11 +677,12 @@ function M.peer_scan_cmd(ifname)
 		.. 'let nl=require("nl80211");'
 		.. 'let r=nl.request(nl.const.NL80211_CMD_GET_SCAN,nl.const.NLM_F_DUMP,{dev:"' .. ifname .. '"});'
 		.. 'for(let x in (r||[])){let b=x.bss;if(!b)continue;'
-		.. 'for(let l in [b.information_elements||[],b.beacon_ies||[]]){let hit=null;'
+		.. 'for(let l in [b.information_elements||[],b.beacon_ies||[]]){let hit=null,sp="";'
 		-- A version 2 element wins over the version 1 one beside it.
 		.. 'for(let e in l){if(e.type==221){let h=pm(e.data);'
-		.. 'if(h&&(!hit||index(h," v2 ")>=0))hit=h;}}'
-		.. 'if(hit){print(b.bssid," ",hit,"\\n");break;}}}'
+		.. 'if(h&&substr(h,0,1)=="s")sp=" "+h;'
+		.. 'else if(h&&(!hit||index(h," v2 ")>=0))hit=h;}}'
+		.. 'if(hit){print(b.bssid," ",hit,sp,"\\n");break;}}}'
 		.. 'if(r!=null)print("' .. M.PEER_SCAN_DONE .. '\\n");'
 	return "ucode -e '" .. script .. "' 2>/dev/null"
 end
@@ -686,13 +703,16 @@ function M.peer_macs(ifname)
 		if bssid then
 			bssid = bssid:lower()
 			peers[bssid] = mac:lower()
+			local speed = rest:match(" s(%d+)$")
+			rest = rest:gsub(" s%d+$", "")
 			local flags, sta, path = rest:match("^ v2 (%d+) (" .. MAC_PAT .. ") ?([%x:,]*)$")
 			if flags then
 				local anc = {}
 				for a in path:gmatch(MAC_PAT) do anc[#anc + 1] = a:lower() end
 				sta = sta:lower()
 				mesh[bssid] = {rooted = tonumber(flags) % 2 == 1,
-					sta = sta ~= "00:00:00:00:00:00" and sta or nil, ancestors = anc}
+					sta = sta ~= "00:00:00:00:00:00" and sta or nil, ancestors = anc,
+					path = tonumber(speed)}
 			end
 		end
 	end
@@ -1617,6 +1637,49 @@ function M.lan_bridge(ifname)
 	return M.bridge_of(ifname)
 end
 
+-- One `bridge fdb show br <bridge>` per pass, shared by every reader of that
+-- bridge's FDB below: the learned hosts (bridge_fdb_ports) and the host
+-- entries switchvlan installs (bridge_host_macs) come out of the same dump.
+function M.bridge_fdb_text(bridge)
+	if not bridge then return nil end
+	return pass_memo("fdb_text:" .. bridge, function()
+		return M._run_cmd("bridge fdb show br " .. shq(bridge)) or ""
+	end)
+end
+
+-- {[mac] = true} for the host entries on the bridge device itself -- what
+-- `bridge fdb add <mac> dev <bridge> self local` creates, and what DSA
+-- programs into the switch as "deliver to the CPU port". They print as
+-- `<mac> dev <bridge> [vlan N] master <bridge> permanent`; a port's own
+-- address names the port after `dev`, and the bridge's own uc/mc list prints
+-- with `self`, so neither matches.
+function M.bridge_host_macs(bridge)
+	local set = {}
+	local out = M.bridge_fdb_text(bridge)
+	if not out or out == "" then return set end
+	local dev = " dev " .. bridge .. " "
+	for line in out:gmatch("[^\n]+") do
+		if line:find(dev, 1, true) and line:find("permanent", 1, true)
+			and not line:find("self", 1, true) then
+			local mac = line:match("^(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)%s")
+			if mac then set[mac:lower()] = true end
+		end
+	end
+	return set
+end
+
+-- Whether a bridge is VLAN-aware, from sysfs: true, false, or nil when the
+-- bridge cannot be read (gone, or not a bridge).
+function M.bridge_vlan_filtering(bridge)
+	if not bridge or not util.valid_ifname(bridge) then return nil end
+	return pass_memo("vlanf:" .. bridge, function()
+		local v = M._read_file("/sys/class/net/" .. bridge .. "/bridge/vlan_filtering")
+		v = v and v:match("%d")
+		if v == nil then return nil end
+		return v == "1"
+	end)
+end
+
 -- {[mac] = port_ifname} for every host the bridge has LEARNED, from one
 -- `bridge fdb show br <bridge>`. The DSA analogue of switch_status().arl.
 --
@@ -1641,7 +1704,7 @@ function M.bridge_fdb_ports(bridge)
 	-- strict subset of what is already here.
 	return pass_memo("fdb_br:" .. bridge, function()
 	local ports = {}
-	local out = M._run_cmd("bridge fdb show br " .. shq(bridge))
+	local out = M.bridge_fdb_text(bridge)
 	if not out or out == "" then return ports end
 	for line in out:gmatch("[^\n]+") do
 		if line:find("master") and not line:find("self")
@@ -1772,7 +1835,9 @@ function M._default_gateway_mac()
 	if not arp_out then return nil end
 	for line in arp_out:gmatch("[^\n]+") do
 		local ip, mac = line:match("^(%S+)%s+%S+%s+%S+%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
-		if ip == gw_ip and mac then return mac:lower() end
+		-- All zero: never answered on that device (backhaul's ping -I <socket>
+		-- leaves one); the entry that did answer may come after it.
+		if ip == gw_ip and mac and mac ~= "00:00:00:00:00:00" then return mac:lower() end
 	end
 	return nil
 end

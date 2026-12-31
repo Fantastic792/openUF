@@ -7,7 +7,7 @@
 #   sh tools/selfcheck.sh mesh guest -- only the named groups
 #
 # Groups: deps daemon ppsk owe schedule speed blocker l2guard mesh uplinkmon
-#         guest apname airtime
+#         guest apname airtime air roam
 #
 # Read-only: it reads UCI, state.json, nft, tc, iw, hostapd and sysfs, and
 # sends at most one ping. It never writes or reloads anything.
@@ -412,6 +412,64 @@ if want airtime; then
 			if grep -q AIRTIME_TX "$f"; then on=true; else on=false; fi
 			if [ "$on" = "$atf" ]; then ok "$phy: fairness $on, as the controller asked"; else fail "$phy: fairness $on, the controller asked $atf"; fi
 		done
+	fi
+fi
+
+# ── Every SSID on the air ───────────────────────────────────────────────────
+# netifd calls a radio "up" even when hostapd gave up on it, so ask iw.
+if want air; then
+	echo ""
+	echo "[ air ]"
+	held=" $(st_get sched_vaps_down) $(st_get uplinkmon_down) $(st_get guest_vaps_down) "
+	vaps=$(ubus call network.wireless status 2>/dev/null | lua -e '
+		local ok, st = pcall(function() return require("cjson").decode(io.read("*a")) end)
+		for r, e in pairs(ok and type(st) == "table" and st or {}) do
+			local sta, aps = false, {}
+			for _, i in ipairs(not e.disabled and e.interfaces or {}) do
+				local c = i.config or {}
+				if c.mode == "sta" then sta = true
+				elseif c.mode == nil or c.mode == "ap" then aps[#aps + 1] = r .. " " .. (i.ifname or "-") .. " " .. (c.ssid or "?") end
+			end
+			for _, l in ipairs(aps) do print((sta and "mesh " or "own ") .. l) end
+		end' 2>/dev/null)
+	[ -n "$vaps" ] || skip "no SSID on an enabled radio"
+	# Not a pipe: ok and fail count in this shell.
+	while read -r kind radio dev ssid; do
+		[ -n "$dev" ] || continue
+		ch=$(iw dev "$dev" info 2>/dev/null | awk '$1 == "channel" { print $2; exit }')
+		if [ -n "$ch" ]; then ok "$ssid ($radio): on the air, channel $ch"
+		elif case "$held" in *" $dev "*) true ;; *) false ;; esac; then info "$ssid ($radio): openUF holds it down (schedule, uplink monitor or guest)"
+		elif hostapd_cli -i "$dev" status 2>/dev/null | grep -q '^state=DFS'; then info "$ssid ($radio): listening for radar, up to 10 minutes"
+		elif [ "$kind" = mesh ]; then info "$ssid ($radio): off, this radio waits for its mesh parent"
+		else fail "$ssid ($radio): not on the air -- logread | grep hostapd says why"; fi
+	done <<-EOF
+	$vaps
+	EOF
+fi
+
+# ── APs hear each other ─────────────────────────────────────────────────────
+if want roam; then
+	echo ""
+	echo "[ roam ]"
+	if [ "$(uci -q get usteer.local.openuf_active)" != 1 ]; then
+		skip "band steering and roaming assistant are off: usteer does not run for openUF"
+	elif ! mine=$(ubus -t 3 call usteer local_info 2>/dev/null); then
+		fail "usteer does not answer -- /etc/init.d/usteer restart"
+	else
+		if echo "$mine" | grep -q '"ssid": ""'; then
+			fail "usteer has no name for an SSID, so nobody is steered on it -- openUF restarts usteer within about 3 minutes; if this stays: /etc/init.d/usteer restart"
+		else ok "usteer knows the name of every SSID here"; fi
+		peers=$(ubus -t 3 call usteer remote_hosts 2>/dev/null | sed -n 's/^	"\(.*\)": {.*/\1/p')
+		# A sibling AP openUF heard over WiFi. Its time is saved once a day
+		# (backhaul.lua SEEN_REFRESH), so "lately" is two days.
+		sib=$(OUF_FILE="$STATE" lua -e '
+			local ok, st = pcall(function() return require("cjson").decode(io.open(os.getenv("OUF_FILE")):read("*a")) end)
+			for _, r in pairs(ok and type(st.backhaul_seen) == "table" and st.backhaul_seen or {}) do
+				if type(r) == "table" and r.id and os.time() - (tonumber(r.t) or 0) < 172800 then print(r.id) break end
+			end' 2>/dev/null)
+		if [ -n "$peers" ]; then ok "usteer hears $(echo "$peers" | wc -l) other AP(s): $(echo $peers)"
+		elif [ -n "$sib" ]; then fail "usteer hears no other AP, but openUF saw one in the last two days ($sib) -- is that AP on, usteer running there, UDP port 16720 open between them?"
+		else info "usteer hears no other AP (right when this is the only one)"; fi
 	fi
 fi
 

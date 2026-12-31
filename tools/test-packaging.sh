@@ -96,15 +96,17 @@ check "channel: backend reads alpha" has "l == 'alpha'" package/luci-app-openuf/
 # install-update: only openUF's own installed packages, never the whole system.
 FB=$(mktemp -d)
 printf '#!/bin/sh
-case "$1 $2" in "list -I") [ "$3" = openuf ] && echo "openuf-1.0.0-r1 x86_64 {openuf} (GPL-2.0) [installed]" ;; "add --upgrade") echo "$*" > "%s/args" ;; esac
+case "$1 $2" in "list -I") [ "$3" = openuf ] && echo "openuf-1.0.0-r1 x86_64 {openuf} (GPL-2.0) [installed]" ;; esac
 exit 0
-' "$FB" > "$FB/apk"; chmod +x "$FB/apk"
+' > "$FB/apk"; chmod +x "$FB/apk"
 check "install-update: names only installed openUF packages" test "$(PATH="$FB:$PATH" ch install)" = "Installing: openuf"
-sleep 1
-check "install-update: upgrades just those" test "$(cat "$FB/args" 2>/dev/null)" = "add --upgrade openuf"
+check "install-update: the exact, dry-run-first way" has 'openuf-autoupdate.sh" own' openuf/hook/openuf-channel.sh
+check "check-update: only our own feed counts" has 'openuf-autoupdate.sh" refresh' openuf/hook/openuf-channel.sh
+check "check-update: waits for a list refresh still running" has "apk --wait 60 update" openuf/hook/openuf-autoupdate.sh
+# Moved in: the detached install above may be running the old one ("Text file busy").
 printf '#!/bin/sh
 exit 0
-' > "$FB/apk"
+' > "$FB/apk.new"; chmod +x "$FB/apk.new"; mv "$FB/apk.new" "$FB/apk"
 check "install-update: nothing installed is an error" sh -c '! PATH="$1:$PATH" OPENUF_APK_ETC="$2" sh openuf/hook/openuf-channel.sh install >/dev/null' _ "$FB" "$CH"
 rm -rf "$FB"
 check "channel: stable feed line" has "/openUF/apk/packages.adb" "$CH/repositories.d/openuf.list"
@@ -112,6 +114,10 @@ check "channel: a bad word is refused" sh -c '! OPENUF_APK_ETC="$1" sh openuf/ho
 rm -f "$CH/repositories.d/openuf.list"
 check "channel: no openUF feed is an error" sh -c '! OPENUF_APK_ETC="$1" sh openuf/hook/openuf-channel.sh 2>/dev/null' _ "$CH"
 rm -rf "$CH"
+
+# The controller's Update button (option controller_updates).
+AU=$(sh tools/test-autoupdate.sh); echo "$AU"
+check "autoupdate: every case passes" sh -c 'echo "$1" | grep -q ^PASS && ! echo "$1" | grep -q ^FAIL' _ "$AU"
 
 # Which gh-pages feeds a release tag fills (the Release workflow's feed job).
 # The alpha test comes first: 1.0.9_beta8_alpha1 contains "_beta" too.
@@ -797,6 +803,58 @@ for _src in $(grep -l "sed -n '[0-9]*,[0-9]*p' \"\$0\"" openuf/hook/*.sh); do
 done
 check "every shipped hook keeps the header its --help prints (bad:${_bad:- none})" test -z "$_bad"
 check "the header check saw the four hooks that print one (saw $_seen)" test "$_seen" -ge 4
+
+# ── back after an OpenWrt firmware update ───────────────────────────────────
+newroot sysup; mkdir -p "$R/etc/apk/keys" "$R/etc/apk/repositories.d" "$R/etc/uci-defaults" "$R/etc/openuf" "$R/usr/lib/openuf/hook" "$R/tmp"
+printf '%s\n' base-files=1718 luci usteer 'openuf' 'luci-app-openuf' '!wpad-basic-mbedtls' wpad-mbedtls 'kmod-leds-gpio' > "$R/etc/apk/world"
+echo https://fantastic792.github.io/openUF/apk-alpha/packages.adb > "$R/etc/apk/repositories.d/openuf.list"
+echo https://downloads.openwrt.org/x > "$R/etc/apk/repositories.d/distfeeds.list"
+echo key > "$R/etc/apk/keys/openuf-feed.pem"
+cp openuf/hook/openuf-reinstall.sh "$R/usr/lib/openuf/hook/" 2>/dev/null
+reroot < package/openuf/files/openuf-sysupgrade.sh > "$R/hook.sh"
+sysup() { # variables...: what sysupgrade does with /lib/upgrade
+	: > "$R/keep"; rm -f "$R/etc/openuf/reinstall" "$R/etc/uci-defaults/"*
+	( eval "$1"; sysupgrade_init_conffiles=first; . "$R/hook.sh"; first() { :; }
+		for h in $sysupgrade_init_conffiles; do $h "$R/keep"; done )
+}
+sysup 'IMAGE=; CONF_BACKUP=/tmp/b.tgz; CONF_BACKUP_LIST=0'
+check "a config backup (sysupgrade -b) carries no reinstall" test ! -s "$R/keep" -a ! -e "$R/etc/openuf/reinstall"
+sysup 'IMAGE=/tmp/fw.bin; CONF_BACKUP=; CONF_BACKUP_LIST=0'
+check "a firmware update carries feed, key, list and first-boot script" eval \
+	'for f in apk/repositories.d/openuf.list apk/keys/openuf-feed.pem openuf/reinstall uci-defaults/99-openuf-reinstall; do grep -qx "$R/etc/$f" "$R/keep" || exit 1; done'
+check "the old release's own feeds stay behind" hasnt distfeeds "$R/keep"
+check "openUF's packages and the wpad choice, no others" test \
+	"$(sort "$R/etc/openuf/reinstall" | tr '\n' ' ')" = "!wpad-basic-mbedtls kmod-leds-gpio luci-app-openuf openuf wpad-mbedtls "
+# First boot: the feed answers at the second try, one extra package is gone.
+printf '#!/bin/sh\nexit 0\n' > "$R/bin/logger"; cp "$R/bin/logger" "$R/bin/wifi"; cp "$R/bin/logger" "$R/bin/sleep"
+for _f in usr/sbin/openuf-deps etc/init.d/openuf; do printf '#!/bin/sh\necho "$1" >> "%s"\n' "$R/deps.log" > "$R/$_f"; chmod +x "$R/$_f"; done
+cat > "$R/bin/apk" <<EOF
+#!/bin/sh
+echo "\$*" >> "$R/apk.log"
+case "\$1" in
+	update) [ -e "$R/net" ] && : > "$R/index"; [ -e "$R/net" ] || { : > "$R/net"; exit 1; } ;;
+	add) [ -e "$R/index" ] && [ "\$2" != kmod-leds-gpio ] ;;
+esac
+EOF
+chmod +x "$R/bin/"*
+_trig=$R/etc/uci-defaults/99-openuf-reinstall
+reroot < "$_trig" > "$R/trig.sh" 2>/dev/null
+( PATH=$R/bin:$PATH; . "$R/trig.sh" ) >/dev/null 2>&1; _rc=$?
+check "the first-boot script stays for the next boot until it is done" test "$_rc" -ne 0
+for _i in 1 2 3 4 5 6 7 8 9 10; do [ -e "$R/etc/openuf/reinstall" ] || break; sleep 0.3; done
+check "openUF and wpad go in as one step, after the feed answered" eval \
+	'grep -E "^add .*openuf" "$R/apk.log" | grep -F "!wpad-basic-mbedtls" | grep -qw wpad-mbedtls'
+check "a package that is gone does not stop the others" has "^add luci-app-openuf" "$R/apk.log"
+check "then wpad is enabled and openUF started: it refused to while the basic wpad was in" eval 'has "^--install" "$R/deps.log" && has "^start" "$R/deps.log"'
+check "done: list and script are gone" test ! -e "$R/etc/openuf/reinstall" -a ! -e "$_trig"
+( PATH=$R/bin:$PATH; . "$R/trig.sh" ) >/dev/null 2>&1; _rc=$?
+check "nothing to do: the script goes" test "$_rc" -eq 0
+check "the package ships the sysupgrade hook" has 'openuf-sysupgrade.sh $(1)/lib/upgrade/openuf.sh' package/openuf/Makefile
+
+# ── release notes: full links only ──────────────────────────────────────────
+# GitHub copies the notes onto the release page, where a relative link is a 404.
+_rel=$(grep -nE '\]\(' docs/release-notes/*.md | grep -vE '\]\((https?://|#)' | cut -d: -f1,2 | tr '\n' ' ')
+check "release notes have no relative links (bad: ${_rel:-none})" test -z "$_rel"
 
 echo "test-packaging: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
