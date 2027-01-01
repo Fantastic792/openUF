@@ -77,16 +77,17 @@ return {
 		end
 	},
 	{
-		name = "usteer: set_enabled(true) runs the daemon at its default steering interval",
+		name = "usteer: set_enabled(true) asks gently: every 120 s, no disconnect",
 		fn = function()
 			with_usteer(function(db, cmds)
 				local ok = usteer.set_enabled(true, nil)
 				assert_true(ok, "set_enabled returns true")
 				local s = db.usteer["local"]
-				-- Unset, not a number of our own: usteer's default interval
-				-- is the one that steered a real client (band_steering.c;
-				-- 0 is the only value that disables it).
-				assert_nil(s.band_steering_interval, "daemon default interval")
+				-- usteer 2026-12-16 (OpenWrt 25.12) changed its defaults to a
+				-- request every 30 s with a disassociation timer
+				-- (aggressiveness 3), which disconnects a client that stays.
+				assert_eq(s.band_steering_interval, "120000", "the interval of the older usteer")
+				assert_eq(s.aggressiveness, "1", "a plain request, no timer")
 				assert_nil(s.band_steering_threshold, "inert threshold not written")
 				assert_true(cmds_contain(cmds, "usteer enable"), "enables the daemon")
 				assert_true(cmds_contain(cmds, "usteer restart"), "restarts the daemon")
@@ -131,6 +132,7 @@ return {
 				-- is roamassist.lua's, per WLAN.
 				assert_nil(s.roam_trigger_snr, "no roam_trigger_snr")
 				assert_nil(s.signal_diff_threshold, "no signal_diff_threshold")
+				assert_nil(s.aggressiveness, "nothing to soften")
 			end)
 		end
 	},
@@ -167,6 +169,32 @@ return {
 					"the threshold the old version wrote is removed")
 				usteer.set_enabled(true, nil)
 				assert_eq(commits.usteer, 1, "then steady")
+			end)
+		end
+	},
+	{
+		name = "usteer: refresh brings a daemon an older openUF set up to today's values, once",
+		fn = function()
+			with_usteer(function(db, cmds, commits)
+				assert_false(usteer.refresh(nil), "never ours: nothing")
+				assert_nil(db.usteer, "nothing written")
+				db.usteer = {["local"] = {[".name"] = "local", network = "lan", openuf_active = "1"}}
+				assert_true(usteer.refresh(nil), "an old setup with Band Steering on")
+				local s = db.usteer["local"]
+				assert_eq(s.aggressiveness, "1", "gentle now")
+				assert_eq(s.band_steering_interval, "120000", "interval now")
+				assert_eq(commits.usteer, 1, "one write")
+				local n = #cmds
+				usteer.refresh(nil)
+				assert_eq(#cmds, n, "the next start restarts nothing")
+				-- Roaming Assistant alone stays without band steering
+				db.usteer = {["local"] = {[".name"] = "local", network = "lan", openuf_active = "1",
+					band_steering_interval = "0"}}
+				usteer.refresh(nil)
+				assert_eq(db.usteer["local"].band_steering_interval, "0", "still off")
+				assert_nil(db.usteer["local"].aggressiveness, "untouched")
+				db.usteer = {["local"] = {openuf_active = "0"}}
+				assert_false(usteer.refresh(nil), "stopped: left alone")
 			end)
 		end
 	},

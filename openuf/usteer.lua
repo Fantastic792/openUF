@@ -44,7 +44,7 @@ M._run_cmd = os.execute
 -- wants a value for it and deleted when it wants none, so the daemon falls
 -- back to its own default. band_steering_threshold is listed only so that a
 -- value an earlier openUF wrote gets removed.
-M.OWNED_OPTIONS = {"band_steering_interval", "band_steering_threshold"}
+M.OWNED_OPTIONS = {"band_steering_interval", "aggressiveness", "band_steering_threshold"}
 
 local function get_uci()
 	if M._uci then return M._uci end
@@ -70,9 +70,13 @@ function M.set_enabled(enabled, cfg, roam_assist)
 	local cursor = uci.cursor()
 	local network = (cfg and cfg.net and cfg.net.lan_name) or "lan"
 	local run = (enabled or roam_assist) and "1" or "0"
-	-- nil = delete: the daemon's own default interval is the one that
-	-- steered a real client on hardware (PROTOCOL-VALIDATION.md, #25).
-	local want = {band_steering_interval = (not enabled) and "0" or nil}
+	-- The defaults of usteer 2022-08-18 (OpenWrt 24.10), which steered a real
+	-- client on hardware (PROTOCOL-VALIDATION.md, #25). usteer 2026-12-16 (25.12)
+	-- asks every 30 s and adds a disassociation timer (aggressiveness 3): a client
+	-- that stays on 2.4 GHz is disconnected, 40 times in 39 h on yesrab/openUF's
+	-- AP (c482d16). 1 is a plain request. The older init script skips the option.
+	local want = {band_steering_interval = enabled and "120000" or "0",
+		aggressiveness = enabled and "1" or nil}
 
 	-- No-op discipline (same hazard class as switchvlan's reload guard):
 	-- this runs on EVERY WiFi setparam, and unconditionally committing +
@@ -80,8 +84,8 @@ function M.set_enabled(enabled, cfg, roam_assist)
 	-- table -- on every steady-state inform. Skip when UCI already matches.
 	--
 	-- openuf_active records whether openUF last ran or stopped the daemon.
-	-- The options alone can't: with Band Steering on they are all unset,
-	-- exactly as on a device openUF never touched. usteer's init script
+	-- The options alone can't: they are the same for a daemon kept for Roaming
+	-- Assistant and for a stopped one. usteer's init script
 	-- reads a fixed list of option names, so this stamp never reaches the
 	-- daemon.
 	local same = cursor:get("usteer", "local", "network") == network
@@ -112,6 +116,14 @@ function M.set_enabled(enabled, cfg, roam_assist)
 	end
 
 	return true
+end
+
+-- At daemon start: a usteer that an older openUF set up gets this version's
+-- values now, not at the controller's next WiFi push.
+function M.refresh(cfg)
+	local cursor = get_uci().cursor()
+	if cursor:get("usteer", "local", "openuf_active") ~= "1" then return false end
+	return M.set_enabled(cursor:get("usteer", "local", "band_steering_interval") ~= "0", cfg, true)
 end
 
 -- ─── Keep usteer's AP-to-AP sync off the air ────────────────────────────────
