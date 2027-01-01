@@ -127,7 +127,11 @@ function M.line(st, s)
 	-- serial is the MAC) into the same token.
 	local subj = s
 	s = subj:gsub("()(%x%x([:%-])%x%x%3%x%x%3%x%x%3%x%x%3%x%x)()", function(p, m, _, q)
-		if subj:sub(p - 1, p - 1):match("[%x:%-]") or subj:sub(q, q):match("[%x:%-]") then return nil end
+		-- Part of something longer (IPv6): a hex group next to it, not the
+		-- plain colon of "addr:<mac>" or "<mac>: text".
+		local before, after = subj:sub(1, p - 1):match("(%w*)[:%-]$"), subj:sub(q):match("^[:%-](%w*)")
+		if subj:sub(p - 1, p - 1):match("%x") or subj:sub(q, q):match("%x")
+			or (before and before:find("^%x%x?%x?%x?$")) or (after and after:find("^%x%x?%x?%x?$")) then return nil end
 		m = m:lower():gsub("%-", ":")
 		if m == "ff:ff:ff:ff:ff:ff" or m == "00:00:00:00:00:00" then return nil end
 		return token(st, "MAC", m)

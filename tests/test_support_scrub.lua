@@ -57,6 +57,17 @@ local function run_all(st)
 	return table.concat(out, "\n"), out
 end
 
+local function test_mac_beside_colon()
+	local st = fresh()
+	local out = scrub.line(st, "own address as source address (addr:" .. MAC2 .. ", vlan:0)")
+	assert_true(not out:find(MAC2, 1, true) and out:find("addr:MAC%-%d+, vlan:0") ~= nil, out)
+	out = scrub.line(st, "phy0-ap0: " .. MAC2 .. ": did not answer")
+	assert_true(not out:find(MAC2, 1, true) and out:find("MAC%-%d+: did not") ~= nil, out)
+	-- Six pairs inside a longer IPv6 address are not a MAC: the whole address goes.
+	out = scrub.line(st, "via 2001:db8:11:22:33:44:55:66 dev x")
+	assert_true(out:find("^via IP6%-%d+ dev x$") ~= nil, out)
+end
+
 local function test_nothing_leaks()
 	local text = run_all(fresh())
 	for _, bad in ipairs({ GW, SELF, V6, SSID, PSK, HOST, AUTHKEY, MAC1, MAC1_UP:lower(),
@@ -94,5 +105,6 @@ end
 
 return {
 	{ name = "support-scrub: no address, MAC, name or secret survives", fn = test_nothing_leaks },
+	{ name = "support-scrub: a MAC right after or before a colon", fn = test_mac_beside_colon },
 	{ name = "support-scrub: tokens are stable across lines and spellings", fn = test_tokens_stable },
 }
