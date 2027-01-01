@@ -882,10 +882,91 @@ return {
 				silently(function()
 					assert_true(switchvlan.apply(override(), cfg, {}, nil, 1), "applied")
 				end)
-				assert_eq(u.db.network.openuf_swvlan20.ports, "0t 2", "port untagged in VLAN 20")
+				assert_eq(u.db.network.openuf_swvlan20.ports, "0t 1t 2", "port untagged in VLAN 20, uplink tagged")
 				assert_eq(u.db.network.stock_vlan1.ports, "0t 1 3 4",
 					"moved port stripped from stock VLAN 1, uplink socket kept")
 			end)
+		end
+	},
+	{
+		-- A second switch_vlan section with the number of a stock one replaces
+		-- its port list, uplink included.
+		name = "switchvlan: a VLAN the board already has is edited in place, and given back",
+		fn = function()
+			local cfg = {net = {lan_vlanid = 1, ports = {
+				{idx = 1, swport = "lan1"}, {idx = 2, swport = "lan2"}, {idx = 3, swport = "lan3"},
+			}}, vlan = CFG.vlan}
+			local function push(vid, mode)
+				return {enabled = true, vlans = {}, ports = {[2] = {pvid = vid, vlans = {[1] = "exclude", [vid] = mode}}}}
+			end
+			with_capture(function(cmds)
+				local u = swconfig_board()
+				u.cursor:set("network", "stock_vlan30", "switch_vlan")
+				u.cursor:set("network", "stock_vlan30", "vlan", "30")
+				u.cursor:set("network", "stock_vlan30", "ports", "0t 1t")
+				switchvlan._uci = u.mock
+				local st = {}
+				assert_true(switchvlan.apply(push(30, "untagged"), cfg, st, {30}, 1), "applied")
+				assert_nil(u.db.network.openuf_swvlan30, "no second section for VLAN 30")
+				assert_eq(u.db.network.stock_vlan30.ports, "0t 1t 2", "the socket joins the board's own")
+				assert_eq(u.db.network.stock_vlan1.ports, "0t 1 3 4", "and leaves VLAN 1")
+				assert_eq(st.swvlan_backup["30"], "0t 1t", "the ledger has the board's own list")
+				local n = #cmds
+				assert_false(switchvlan.apply(push(30, "untagged"), cfg, st, {30}, 1), "steady")
+				assert_eq(#cmds, n, "no reload")
+				-- back to the default network
+				assert_true(switchvlan.apply({enabled = true, vlans = {}, ports = {}}, cfg, st, {30}, 1), "moved back")
+				assert_eq(u.db.network.stock_vlan30.ports, "0t 1t", "out again")
+				assert_eq(u.db.network.stock_vlan1.ports, "0t 1 2 3 4", "home again")
+				switchvlan.apply(push(30, "tagged"), cfg, st, nil, 1)
+				assert_eq(u.db.network.stock_vlan30.ports, "0t 1t 2t", "tagged")
+				switchvlan.restore(st)
+				assert_eq(u.db.network.stock_vlan30.ports, "0t 1t", "restore")
+				assert_nil(st.swvlan_added, "ledger cleared")
+			end)
+		end
+	},
+	{
+		name = "switchvlan: a WiFi VLAN the board already has gets its trunk in place",
+		fn = function()
+			with_capture(function()
+				local u = swconfig_board()
+				u.cursor:set("network", "stock_vlan30", "switch_vlan")
+				u.cursor:set("network", "stock_vlan30", "vlan", "30")
+				u.cursor:set("network", "stock_vlan30", "ports", "3 4")
+				switchvlan._uci = u.mock
+				local st = {}
+				switchvlan.apply(nil, CFG, st, {30}, 1)
+				assert_nil(u.db.network.openuf_swvlan30, "no second section")
+				assert_eq(u.db.network.stock_vlan30.ports, "3 4 0t 1t", "CPU and uplink added, tagged")
+			end)
+		end
+	},
+	{
+		name = "switchvlan: a port sent to the WAN's VLAN, or to one the switch cannot hold, stays where it is",
+		fn = function()
+			local cfg = {net = {lan_vlanid = 1, ports = {{idx = 1, swport = "lan1"}, {idx = 2, swport = "lan2"}}},
+				vlan = CFG.vlan}
+			for vid, why in pairs({[2] = "WAN side", [40] = "exceeds this switch"}) do
+				with_capture(function(cmds)
+					local u = swconfig_board()
+					u.cursor:set("network", "stock_wan", "switch_vlan")
+					u.cursor:set("network", "stock_wan", "vlan", "2")
+					u.cursor:set("network", "stock_wan", "ports", "5 6t")
+					switchvlan._uci = u.mock
+					local popen, real, msg = switchvlan._popen, io.stderr, {}
+					switchvlan._popen = function() return "switch0: ports: 7 (cpu @ 0), vlans: 16\n" end
+					io.stderr = {write = function(_, s) msg[#msg + 1] = s end}
+					local ok, r = pcall(switchvlan.apply, {enabled = true, vlans = {}, ports = {[2] = {pvid = vid,
+						vlans = {[1] = "exclude", [vid] = "untagged"}}}}, cfg, {}, nil, 1)
+					switchvlan._popen, io.stderr = popen, real
+					assert_true(ok, tostring(r))
+					assert_eq(u.db.network.stock_wan.ports, "5 6t", "WAN untouched, VLAN " .. vid)
+					assert_eq(u.db.network.stock_vlan1.ports, "0t 1 2 3 4", "the socket keeps its network, VLAN " .. vid)
+					assert_eq(#cmds, 0, "no reload, VLAN " .. vid)
+					assert_contains(table.concat(msg), why, "said")
+				end)
+			end
 		end
 	},
 	{
