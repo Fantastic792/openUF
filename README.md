@@ -85,7 +85,8 @@ More: [every feature and its test state](docs/FEATURES.md)
 - 🧪 OpenWrt 24.10 routers can be adopted
 
 This is a test release, so things may break. More:
-[short notes](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta1.md) ·
+[beta 2](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta2.md) ·
+[beta 1](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta1.md) ·
 [all details](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta1_details.md)
 
 ## Install

@@ -67,8 +67,9 @@ here (some have upstream's own results, [see here](TESTING.md#inherited-results-
 In the beta and alpha channels, **not in the stable release** ([how to switch](INSTALL-OPTIONS.md)). It is a test
 release and may break things.
 
-**Read more:** [short notes](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta1.md) ·
-[detailed notes](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta1_details.md)
+**Read more:** [beta 2](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta2.md) ·
+[beta 1](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta1.md) ·
+[beta 1 in detail](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta1_details.md)
 (every fix, who found it, how it was tested)
 
 ✅ passed on a JioRouter JIDU6401 · 🧪 VM lab only · ⚪ unit tests only
@@ -96,9 +97,15 @@ release and may break things.
 - 🧪 Fast roaming with genuine UniFi APs starts when the WiFi networks are on several VLANs
   (a user's AP beside a UniFi gateway: works, [issue 3](https://github.com/Fantastic792/openUF/issues/3))
 - ⚪ WPA-Enterprise clients no longer log in again every hour
-- ⚪ Band steering only asks a device to move, and never disconnects it, also with the newer usteer of OpenWrt 25.12 (beta 2)
+- ✅ Band steering only asks a device to move, and never disconnects it, also with the newer usteer of OpenWrt 25.12 (beta 2;
+  the settings checked on two routers, not with a device)
+- 🧪 Port VLANs and WiFi on a VLAN work beside your own `config bridge-vlan` list on `br-lan` (beta 2)
 - ⚪ WPA-Enterprise and RADIUS MAC login on OpenWrt 24.10 (beta 2)
 - ⚪ The controller shows the WiFi generation a device joined with, also while it is quiet (beta 2)
+- 🧪 A WiFi on a VLAN works on a meshed Xiaomi AX3000T, Cudy AP3000 Outdoor or BT Home Hub 5A, and whichever port
+  the cable is in (next beta)
+- ⚪ Private keys with a VLAN no longer take all WiFi down where the driver cannot do them (next beta)
+- 🧪 After an openUF update the last settings are applied again by themselves (packages only, next beta)
 
 **Coming after beta 2**
 - 🧪 Test and Commit: an AP that a tested change cut off goes back to its old settings by itself. Proven with a push we

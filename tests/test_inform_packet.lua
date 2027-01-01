@@ -97,6 +97,10 @@ local function new_apply_env()
 	local section_order = {}
 	local cursor = {}
 	function cursor:set(config, section, a, b)
+		-- libuci's own refusal, in its words.
+		if type(b) == "table" and next(b) == nil then
+			error("Cannot set an uci option to an empty table value", 2)
+		end
 		-- libuci accepts only [A-Za-z0-9_] in a section name and discards
 		-- anything else without an error; a permissive mock hides that (see
 		-- test_ucihelper.lua's mock for the hyphen incident).
@@ -5921,12 +5925,13 @@ return {
 		name = "inform: a damaged state.json read while running changes nothing",
 		fn = function()
 			local o = {r = inform._run_cmd, f = inform._read_file, s = inform._state, g = inform._forget_controller}
-			local forgot = false
+			local forgot, saved = false
 			inform._run_cmd = function() return "" end
 			inform._read_file = function() return '{"adopted":tr' end
 			inform._state = {
 				_state_file = "/etc/openuf/state.json",
 				load = function() return {adopted = false, authkey = "default"}, true end,
+				save = function(t) saved = t.authkey end,
 			}
 			inform._forget_controller = function() forgot = true end
 			local st = {adopted = true, authkey = "mine"}
@@ -5935,6 +5940,7 @@ return {
 			assert_eq(st.adopted, true, "still adopted")
 			assert_eq(st.authkey, "mine", "same key")
 			assert_false(forgot, "the WLANs stay up")
+			assert_eq(saved, "mine", "a good file at once: a reboot must not lose the adoption")
 			assert_eq(token, '{"adopted":tr', "and the file is not read again every heartbeat")
 		end
 	},

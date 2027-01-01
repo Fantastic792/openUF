@@ -5938,6 +5938,8 @@ end
 -- then enabled. When that set (or a plugin's source) has changed since, write
 -- them again (_ask_again), instead of waiting for a change in the controller.
 -- A device that has never been pushed to has nothing stale.
+-- The same after an update of the openUF package, which may write a push
+-- differently: from the kept copy only, once per version.
 function M._reconcile_plugins(st, cfg)
 	local plugins = M._plugins
 	if not plugins then return end
@@ -5946,6 +5948,14 @@ function M._reconcile_plugins(st, cfg)
 	if fp ~= (st.plugins_fp or "") then
 		M._ask_again(st)
 		st.plugins_fp = fp
+		M._state.save(st)
+	end
+	local running = M._selfupdate and M._selfupdate.running
+	if running and running ~= st.written_by then
+		if st.adopted then
+			M._apply_again = M._apply_again or M._state.kept_push(st.cfgversion)
+		end
+		st.written_by = running
 		M._state.save(st)
 	end
 end
@@ -6382,8 +6392,11 @@ function M._reload_if_changed(st, cfg, last_mtime)
 	local mac, ip, hostname = st.mac, st.ip, st.hostname
 	local fresh, damaged = M._state.load()
 	-- Not an instruction from anybody (load has said why): keep what is in
-	-- memory, WLANs and all. The next save writes a good file again.
-	if damaged then return mtime end
+	-- memory, WLANs and all, and write it out: a reboot would lose it.
+	if damaged then
+		pcall(M._state.save, st)
+		return mtime
+	end
 	for k in pairs(st) do st[k] = nil end
 	for k, v in pairs(fresh) do st[k] = v end
 	st.mac, st.ip, st.hostname = mac, ip, hostname

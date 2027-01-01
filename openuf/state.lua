@@ -79,6 +79,8 @@ local TYPED = {
 	cfgversion                = "string",
 	-- plugins.fingerprint() of the plugins the last push was built with.
 	plugins_fp                = "string",
+	-- The openUF version that last started here (inform._reconcile_plugins).
+	written_by                = "string",
 	inform_url                = "string",
 	inform_addr               = "string",
 	-- The configured controller address (UCI openuf.main.inform_url or
@@ -144,6 +146,7 @@ local TYPED = {
 	swvlan_backup             = "table",
 	swvlan_added              = "table",  -- what openUF put into stock sections
 	dsa_brlan_ports           = "table",
+	dsa_brvlan_ports          = "table",  -- and out of the user's bridge-vlan sections
 	-- Commit-confirm for a switch VLAN push ({at, fails}), until a controller
 	-- reply confirms it (mainloop.lua _swvlan_rollback).
 	swvlan_rollback           = "table",

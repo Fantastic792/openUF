@@ -18,6 +18,12 @@ What is open now, then what each version fixed.
   ([issue 3](https://github.com/Fantastic792/openUF/issues/3)), who sees it from genuine UniFi APs too, so it looks like a UniFi fault. There is a
   [thread on it](https://community.ui.com/questions/UDR-5G-Max-Express-7-Fast-Roaming-authentication-failures-and-a-possible-switch-ACL-issue/e1180d54-aa89-4803-99a3-de00a9e5cd0a)
   in the UniFi community. Not checked here.
+- **Private pre-shared keys with a VLAN need a WiFi driver that lists `AP/VLAN`** in `iw phy`. Reported for the
+  same feature elsewhere on ath11k (Linksys MX8500), whose standard driver does not. Up to 1.0.10 beta 2 one such key
+  takes down every WiFi of that radio. The next beta leaves those keys out, says so in the log, and keeps the rest up.
+- **A WiFi on a VLAN has no network on a meshed Xiaomi AX3000T, Cudy AP3000 Outdoor or BT Home Hub 5A**, or when the
+  cable is not in the port the profile names. Found by [DEEJCUK](https://github.com/DEEJCUK), in
+  [yesrab/openUF issue 25](https://github.com/yesrab/openUF/issues/25). Fixed in the next beta (lab only).
 - **The guest portal's helper (port 8820) answers on every address of the AP**, not only on
   the guest network. A fix needs a guest-portal test on a router first.
 - **One report: an iPhone that roamed between an openUF AP and a stock U6+ within a second got
