@@ -888,6 +888,7 @@ function M.build_json(st, cfg, ufhw)
 	local cpu_pct    = M._sysinfo.cpu_percent()
 	local load1, load5, load15
 	if M._sysinfo.loadavg then load1, load5, load15 = M._sysinfo.loadavg() end
+	local temperature = M._sysinfo.temperature and M._sysinfo.temperature()
 	local stun_ip, stun_port = M._stun.fields(M._stun_c)
 	local mem_pct    = meminfo.total_kb > 0
 	                    and math.floor((meminfo.total_kb - meminfo.free_kb) * 100 / meminfo.total_kb + 0.5)
@@ -2328,6 +2329,7 @@ function M.build_json(st, cfg, ufhw)
 		ip               = st.ip or "0.0.0.0",
 		inform_url       = st.inform_url,
 		cfgversion       = st.cfgversion,
+		cfgversion_effective = st.cfgversion_effective or st.cfgversion,
 		uptime           = shown_up,
 		time             = os.time(),
 		-- Bare firmware version string only -- NOT model-prefixed. The
@@ -2547,6 +2549,7 @@ function M.build_json(st, cfg, ufhw)
 		-- as a bare ip/port/secret, indistinguishable from a plaintext one,
 		-- and its shared secret goes out in the clear.
 		fw2_caps         = hs20_ok and 0x80000 or 0,
+		fw3_caps         = 0x2,  -- Test and Commit (mainloop.lua _arm_trial)
 		-- Device-level (not per-radio -- see radio_table_stats above)
 		-- Device-level Experience: the VAP scores weighted by their client
 		-- counts (calc_ap_satisfaction, see satisfaction.lua). The controller
@@ -2600,6 +2603,8 @@ function M.build_json(st, cfg, ufhw)
 			mem    = tostring(mem_pct),
 			uptime = tostring(shown_up),
 		},
+		has_temperature     = temperature and true or nil,
+		general_temperature = temperature,
 		if_table         = arr(if_table),
 		radio_table      = arr(radio_table),
 		radio_table_stats = arr(radio_table_stats),
@@ -4723,7 +4728,8 @@ local KNOWN_TOP_FIELDS = {
 	            -- Both read by the setparam branch (the ledger counted them
 	            -- 50 times on each lab AP before 2026-11-13): the cadence,
 	            -- as on a noop, and the blocked-client list.
-	            interval = true, blocked_sta = true},
+	            interval = true, blocked_sta = true,
+	            cfgtimeout = true},  -- _arm_trial
 }
 
 -- pcall'd: the ledger is a diagnostic and must never cost a heartbeat.
@@ -5236,6 +5242,11 @@ function M.handle_response(json_str, st, cfg)
 			-- A new push owns the config now: an older replay copy must not
 			-- run over it, even if this push raises before it re-arms.
 			if not only and M._push_replay_arm then M._push_replay_arm(nil) end
+			if not only then
+				-- pcall'd: a failed arm must not stop the push it guards.
+				local ok_t, err_t = pcall(M._arm_trial, st, resp.cfgtimeout, M._time())
+				if not ok_t then io.stderr:write("inform: test and commit: " .. tostring(err_t) .. "\n") end
+			end
 			M._report_dropped_keys("system_cfg", sys_raw, RECOGNIZED_SYSTEM_CFG)
 
 			local net = M._parse_net_system_cfg(sys_raw)

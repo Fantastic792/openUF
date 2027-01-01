@@ -355,6 +355,21 @@ return {
 		end
 	},
 	{
+		name = "sysinfo: temperature() is the CPU sensor in whole degrees, nothing without one",
+		fn = function()
+			local real = sysinfo._read_file
+			local function t(raw)
+				sysinfo._read_file = function(p)
+					return p == "/sys/class/thermal/thermal_zone0/temp" and raw or nil
+				end
+				return sysinfo.temperature()
+			end
+			local a, b, c, d = t("47756\n"), t(nil), t("-274000\n"), t("x")
+			sysinfo._read_file = real
+			assert_eq(a, 48); assert_nil(b, "no sensor"); assert_nil(c, "a broken one"); assert_nil(d)
+		end
+	},
+	{
 		name = "sysinfo: sta_akms_cached() asks hostapd once per association",
 		fn = function()
 			local files = {["/proc/uptime"] = "1000.00 0\n"}

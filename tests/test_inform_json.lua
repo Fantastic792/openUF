@@ -1522,6 +1522,21 @@ return {
 		end
 	},
 	{
+		name = "inform json: the temperature goes out where the board has a sensor",
+		fn = function()
+			inject_sysinfo(true)
+			inject_ucihelper()
+			local real = inform._sysinfo.temperature
+			inform._sysinfo.temperature = function() return 48 end
+			local d = cjson.decode(inform.build_json({authkey = state.DEFAULT_KEY, adopted = false,
+				cfgversion = "", inform_url = "http://10.0.0.1:8080/inform", mac = "aa:bb:cc:dd:ee:ff",
+				ip = "192.168.1.100", hostname = "testap"}, nil, ufhw))
+			inform._sysinfo.temperature = real
+			assert_eq(d.has_temperature, true)
+			assert_eq(d.general_temperature, 48)
+		end
+	},
+	{
 		name = "inform json: a station below Minimum RSSI is not also handed to Roaming Assistant",
 		fn = function()
 			inject_sysinfo(true)  -- aa:bb:cc:dd:ee:ff at -62 dBm, 11:22:33:44:55:66 at -75 dBm
@@ -2262,6 +2277,9 @@ return {
 				"and it is serialized as a negative integer, not 2148536592")
 			assert_eq(d.fw2_caps, 0,
 				"and no fw2_caps bit where Hotspot 2.0 is not supported")
+			assert_eq(d.fw3_caps, 0x2, "Test and Commit")
+			assert_nil(d.has_temperature, "no sensor, no field")
+			assert_eq(d.cfgversion_effective, d.cfgversion, "what it reports is what runs")
 		end
 	},
 	{

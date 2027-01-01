@@ -105,6 +105,72 @@ return {
 		end
 	},
 	{
+		-- The controller's Test and Commit: a push with cfgtimeout that cuts the
+		-- AP off is the AP's to undo, nobody else can reach it.
+		name = "test and commit: a tested push that loses the controller is undone after its time",
+		fn = function()
+			local h = fresh()
+			local inform, state = h.inform, h.inform._state
+			local seen
+			inform._l2guard_apply_push = function(sys_raw) seen = sys_raw end
+			local NEW = SYS .. "aaa.2.ssid=b\n"
+			local function test_push(ver, timeout)
+				return (push(ver, NEW):gsub("^{", '{"cfgtimeout":' .. timeout .. ","))
+			end
+			quiet(h, function()
+				local st = {adopted = true, cfgversion = ""}
+				inform.handle_response(push("v1"), st, CFG)
+				assert_nil(st.trial, "an ordinary push is not on trial")
+				h.now = 1000
+				inform.handle_response(test_push("v2", 300), st, CFG)
+				assert_eq(seen, NEW, "applied")
+				assert_eq(state.load().trial.window, 300, "on disk: a power cut does not end it")
+				assert_nil(inform._trial_check(st, CFG, true, 1010), "the reload may not have hit yet")
+				assert_nil(inform._trial_check(st, CFG, false, 1299), "its time is not over")
+				assert_eq(inform._trial_check(st, CFG, false, 1300), "rolled_back", "over")
+				assert_eq(seen, SYS, "the configuration before it, through the ordinary path")
+				assert_eq(st.cfgversion, "v2", "not asked for again by the controller")
+				assert_eq(st.cfgversion_effective, "v1", "and what really runs is said")
+				assert_eq(state.kept_push("v2"), SYS, "a plugin change builds on what runs")
+				assert_nil(st.trial, "once")
+				assert_nil(inform._trial_check(st, CFG, false, 9999), "nothing left to do")
+				inform.handle_response(push("v3"), st, CFG)
+				assert_nil(st.cfgversion_effective, "the next push is the truth again")
+				-- reached after it settled: kept
+				h.now = 2000
+				inform.handle_response(test_push("v4", 300), st, CFG)
+				assert_eq(inform._trial_check(st, CFG, true, 2030), "confirmed", "the controller answers")
+				assert_nil(inform._trial_check(st, CFG, false, 9999), "kept")
+				assert_eq(seen, NEW, "still v4")
+				-- two tested pushes in a row go back to the last one that held
+				inform.handle_response(push("v5"), st, CFG)
+				h.now = 3000
+				inform.handle_response(test_push("v6", 300), st, CFG)
+				inform.handle_response(test_push("v7", 1), st, CFG)
+				assert_eq(st.trial.window, 60, "never at once")
+				-- a restart counts the time from its own start
+				h.now = 50
+				inform._trial_boot(st)
+				assert_nil(inform._trial_check(st, CFG, false, 100), "the clock was reset")
+				assert_eq(inform._trial_check(st, CFG, false, 110), "rolled_back")
+				assert_eq(st.cfgversion_effective, "v5", "not v6, which never held")
+				inform.handle_response(test_push("v8", 300), st, CFG)
+				inform._forget_controller({}, CFG, st)
+				assert_nil(io.open(state.push_file(true)), "a Forget removes that copy too")
+				-- nothing to go back to: no promise
+				local first = {adopted = true, cfgversion = ""}
+				inform.handle_response(test_push("v1", 300), first, CFG)
+				assert_nil(first.trial, "no push before it")
+				for _, bad in ipairs({"0", "-5", '"soon"'}) do
+					inform.handle_response(push("w1"), first, CFG)
+					inform.handle_response(test_push("w2", bad), first, CFG)
+					assert_nil(first.trial, "no time: " .. bad)
+				end
+			end)
+			os.remove(state.push_file()); os.remove(state.push_file(true))
+		end
+	},
+	{
 		name = "push replay: M.run applies a queued copy once, without the controller",
 		fn = function()
 			local h = fresh()

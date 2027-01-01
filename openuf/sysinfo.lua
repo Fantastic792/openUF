@@ -133,6 +133,14 @@ function M.loadavg()
 	return a, b, c
 end
 
+-- The SoC's temperature in whole degrees Celsius, nil on a board without a
+-- sensor or with one that gives nonsense.
+function M.temperature()
+	local t = tonumber(M._read_file("/sys/class/thermal/thermal_zone0/temp") or "")
+	if not t or t < -40000 or t > 150000 then return nil end
+	return math.floor(t / 1000 + 0.5)
+end
+
 -- Previous /proc/stat sample for delta-based CPU% (see M.cpu_percent).
 -- Exposed for tests to reset/inspect between calls.
 M._prev_cpu = nil

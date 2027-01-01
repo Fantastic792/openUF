@@ -147,6 +147,10 @@ local TYPED = {
 	-- Commit-confirm for a switch VLAN push ({at, fails}), until a controller
 	-- reply confirms it (mainloop.lua _swvlan_rollback).
 	swvlan_rollback           = "table",
+	-- A push the controller has on trial ({at, window, version}), and after it
+	-- was undone the version that runs again (mainloop.lua _trial_check).
+	trial                     = "table",
+	cfgversion_effective      = "string",
 	-- The controller's ebtables.* intent ({bpdu, tagdrop, ifnames}), so the
 	-- nft rules l2guard builds from it come back after a reboot like the
 	-- blocklist does.
@@ -449,21 +453,27 @@ end
 -- does not send it again while the AP is connected, so what has to be built
 -- anew from it (inform._ask_again) takes it from here. Owner-only: it holds
 -- the WiFi keys, as /etc/config/wireless does.
-function M.push_file() return (M._state_file:match("^.*/") or "") .. "last-push" end
+-- before: the one a push on trial replaced (mainloop._arm_trial).
+function M.push_file(before)
+	return (M._state_file:match("^.*/") or "") .. "last-push" .. (before and "-before" or "")
+end
 
-function M.keep_push(version, sys)
+function M.keep_push(version, sys, before)
 	local body = tostring(version) .. "\n" .. sys
-	if read_raw(M.push_file()) == body then return end
-	replace_file(M.push_file(), body, function(p) M._execute("chmod 600 " .. util.shq(p, true)) end)
+	if read_raw(M.push_file(before)) == body then return end
+	replace_file(M.push_file(before), body, function(p) M._execute("chmod 600 " .. util.shq(p, true)) end)
 end
 
 -- The kept system_cfg when it is the one of this version, else nil.
-function M.kept_push(version)
-	local v, sys = (read_raw(M.push_file()) or ""):match("^([^\n]*)\n(.*)$")
+function M.kept_push(version, before)
+	local v, sys = (read_raw(M.push_file(before)) or ""):match("^([^\n]*)\n(.*)$")
 	return v == version and sys or nil
 end
 
-function M.drop_push() os.remove(M.push_file()) end
+function M.drop_push()
+	os.remove(M.push_file())
+	os.remove(M.push_file(true))
+end
 
 -- Reset state to defaults and persist immediately. Returns the fresh table
 -- and whether it reached the disk: the in-memory defaults are right either

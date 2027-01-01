@@ -100,6 +100,11 @@ release and may break things.
 - ⚪ WPA-Enterprise and RADIUS MAC login on OpenWrt 24.10 (beta 2)
 - ⚪ The controller shows the WiFi generation a device joined with, also while it is quiet (beta 2)
 
+**Coming after beta 2**
+- 🧪 Test and Commit: an AP that a tested change cut off goes back to its old settings by itself. Proven with a push we
+  made by hand: our self-hosted controller (10.6.106) fails with an error of its own when it applies a test
+- ⚪ The controller gets the AP's temperature, where the board has a sensor
+
 **Mesh**
 - ✅ An AP goes to the mesh when its cable has link but no network behind it
 - ✅ The controller's nightly radar clean-up leaves a meshed AP's WiFi on the air

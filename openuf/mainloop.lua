@@ -559,6 +559,60 @@ function M._swvlan_rollback_check(st, cfg, reached, now)
 	return "rolled_back"
 end
 
+-- The controller's Test and Commit (fw3_caps 0x2): while a site tests a
+-- configuration its pushes carry `cfgtimeout` (seconds). Nobody commits in time
+-- = the controller puts the old configuration back with an ordinary push. That
+-- cannot reach an AP the tested one cut off, so such an AP goes back by itself:
+-- the push before it is kept and applied again the ordinary way. Any answer
+-- from the controller ends the trial. The idea and the two field names are
+-- yesrab/openUF's (0d5b484).
+M.TRIAL_SETTLE = 20  -- an answer before the reload has hit says nothing
+function M._arm_trial(st, timeout, now)
+	local held = type(st.trial) == "table" and st.trial.version
+	st.trial, st.cfgversion_effective = nil, nil
+	timeout = tonumber(timeout)
+	if not timeout or timeout <= 0 then return end
+	-- A second tested push: the copy on disk is still the last one that held.
+	if not (held and M._state.kept_push(held, true)) then
+		held = st.cfgversion
+		local sys = M._state.kept_push(held)
+		if not sys then return end
+		M._state.keep_push(held, sys, true)
+	end
+	st.trial = {at = now, window = math.max(60, math.min(3600, timeout)), version = held}
+	M._state.save(st)
+end
+
+-- The window starts again, as for the management address.
+function M._trial_boot(st)
+	if type(st.trial) == "table" then st.trial.at = M._time() end
+end
+
+function M._trial_check(st, cfg, reached, now)
+	local t = st.trial
+	if type(t) ~= "table" then return nil end
+	local age = now - (tonumber(t.at) or 0)
+	if age < 0 then t.at, age = now, 0 end
+	if age < (reached and M.TRIAL_SETTLE or tonumber(t.window) or 300) then return nil end
+	st.trial = nil
+	if reached then
+		pcall(M._state.save, st)
+		return "confirmed"
+	end
+	local sys = M._state.kept_push(t.version, true)
+	if not sys then pcall(M._state.save, st); return nil end
+	io.stderr:write("inform: controller not reached since the configuration it is testing; "
+		.. "putting the one before it back\n")
+	-- Still under the new version: with the old one the controller would send
+	-- the same configuration again.
+	local ok, err = pcall(M.handle_response, cjson.encode({_type = "setparam",
+		system_cfg = sys, cfgversion = st.cfgversion}), st, cfg)
+	if not ok then io.stderr:write("inform: that failed: " .. tostring(err) .. "\n") end
+	st.cfgversion_effective = t.version
+	pcall(M._state.save, st)
+	return "rolled_back"
+end
+
 -- Replay of a partly failed config push (audit #4 option B). A push with
 -- failed stages keeps its system_cfg here, in this module's memory only:
 -- it holds the PSKs, so never in st or on flash, and a restart drops it
@@ -1285,6 +1339,10 @@ function M._tick(st, cfg, ufhw, ctx)
 		local ok_sv, err_sv = pcall(M._swvlan_rollback_check, st, cfg, reached, M._time())
 		if not ok_sv then io.stderr:write("inform: switch VLAN rollback: " .. tostring(err_sv) .. "\n") end
 	end
+	if st.trial ~= nil then
+		local ok_t, err_t = pcall(M._trial_check, st, cfg, reached, M._time())
+		if not ok_t then io.stderr:write("inform: test and commit: " .. tostring(err_t) .. "\n") end
+	end
 	if not body then
 		pcall(M._note_no_answer)
 		if dump_tx then M._debug_append(cfg, "ERR", tostring(err)) end
@@ -1416,6 +1474,7 @@ function M.run(cfg, ufhw)
 	-- is. pcall'd: a malformed record must not stop the daemon.
 	pcall(M._ip_rollback_boot, st)
 	pcall(M._swvlan_rollback_boot, st)
+	pcall(M._trial_boot, st)
 	local ok_ip, err_ip = pcall(M._reapply_static_ip, st, cfg)
 	if not ok_ip then
 		io.stderr:write("inform: could not reapply static IP: " .. tostring(err_ip) .. "\n")
