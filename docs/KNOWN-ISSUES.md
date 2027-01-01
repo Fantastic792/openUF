@@ -91,6 +91,14 @@ What is open now, then what each version fixed.
 - **WPA-Enterprise and RADIUS MAC login** on OpenWrt 24.10: nobody could log in.
 - **VLAN on a LAN port** of a router with a swconfig switch never reached the uplink cable.
 - **A damaged settings file** took WiFi down.
+
+**Fixed in beta 5** ([notes](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta5.md)), on a real router:
+
+- **Moving between two APs on a WiFi with a VLAN** could leave a phone without data for up to 5 minutes.
+- **Passpoint** could take every WiFi of a radio off the air.
+
+Still open:
+
 - **LuCI's Overview** prints only the status LED's name, not what the LED is doing. Trust the openUF device page.
 
 ## 1.0.9

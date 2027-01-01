@@ -47,7 +47,8 @@ here (some have upstream's own results, [see here](TESTING.md#inherited-results-
 - ✅ One-hop mesh: the AP switches to a wireless uplink when its cable goes and back when it
   returns, with a loop guard; cold boot without a cable
 - 🧪 Multi-hop mesh
-- ✅ Fast roaming (802.11r) between openUF APs
+- ✅ Fast roaming (802.11r) between openUF APs, also on a WiFi with a VLAN (needs 1.0.10 beta 5: before, a phone
+  could be without data for minutes after the move)
 - ⚪ Fast roaming to and from genuine UniFi APs, through
   [d-malinowski's rrb-unifi translator](https://github.com/d-malinowski/unifi-openwrt-roaming); a user reports that it
   works ([issue 3](https://github.com/Fantastic792/openUF/issues/3))
