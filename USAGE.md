@@ -826,8 +826,12 @@ reports its firmware version one build lower, so the controller offers an update
 then installs openUF's own packages (never the address in the command) and the real version is
 reported again once the new openUF runs. `hook/openuf-autoupdate.sh` refuses an update that would remove
 or change any other package, and puts the old files back when the new daemon does not run within 2
-minutes or gets no answer from the controller within 10. A version is tried once
-(`/etc/openuf/update-failed`); the log is `/tmp/openuf-update.log`.
+minutes or gets no answer from the controller within 10. Before it starts it checks the free space and
+keeps a copy of the old files in `/usr/lib/openuf-rollback`; after a power cut half way the next boot puts
+them back (`/etc/uci-defaults/00-openuf-rollback`). Both are gone once the update is settled. A version
+that did not work is tried once (`/etc/openuf/update-failed`), one cut off by the power, not downloaded or
+refused for lack of space may be tried again; the log is `/tmp/openuf-update.log`. `openuf install-update` and the
+web page's button take the same way, except that an AP which had no controller before needs none after.
 
 ```lua
 uap = {

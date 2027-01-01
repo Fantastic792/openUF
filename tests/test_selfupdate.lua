@@ -109,6 +109,10 @@ return {
 				assert_true(su.accept({}, ON, "8.8.16.20189"), "the next release")
 				assert_eq(#cmds, 1, "run")
 			end)
+			with({[OFFER] = "1.0.11\n", [FAILED] = "again 1.0.11 did not finish\n"}, function(su, cmds)
+				assert_true(su.accept({}, ON, "8.8.16.20189"), "cut off by the power, or no room: again")
+				assert_eq(#cmds, 1, "run")
+			end)
 		end
 	},
 	{

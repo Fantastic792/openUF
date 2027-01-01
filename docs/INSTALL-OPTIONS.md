@@ -69,7 +69,8 @@ with **Check for updates** (`openuf check-update`). `openuf channel` refreshes t
 `apk` then says `Unable to lock database`, wait a few seconds or use `apk --wait 60 …`. **Install update…** on the Overview shows that
 release's notes and asks before installing (`openuf install-update`: openUF's own packages
 only, in the background, logged to `/tmp/openuf-update.log`; it does a dry run first and stops when an
-OpenWrt package would be upgraded too). Going back to a quieter channel keeps the
+OpenWrt package would be upgraded too or the storage is too full, and the old version comes back by itself
+when the new one does not work or the power goes half way). Going back to a quieter channel keeps the
 installed build until a newer one comes out there (apk does not downgrade by itself). To go back
 at once, switch the channel, run `apk update`, then install the build that feed has now by name:
 `apk search openuf` shows it (each feed keeps only its newest build), for example
