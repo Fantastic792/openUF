@@ -53,6 +53,12 @@ M._exec = os.execute
 M.NFT_TABLE = "bridge openuf_l2guard"
 M.BGA       = "01:80:c2:00:00:00"
 
+-- openuf.main.block_wifi_dhcp, set at start: openUF's own rule in the same
+-- table. UniFi has a DHCP guard for switches only and sends an AP nothing.
+-- Matched on the client's port: only a server ever sends there. Mesh links are
+-- not in the VAP list, so a server behind a mesh child keeps working.
+M.dhcp_guard = nil
+
 -- ─── Parsing ─────────────────────────────────────────────────────────────────
 
 -- The ebtables.* block, or nil when the blob carries none. Each recognised
@@ -118,7 +124,7 @@ local valid_ifname = util.valid_ifname
 -- to enforce it on; the table is deleted either way).
 function M.reconcile(spec, ifnames)
 	local T = M.NFT_TABLE
-	if type(spec) ~= "table" or not (spec.bpdu or spec.tagdrop) then
+	if type(spec) ~= "table" or not (spec.bpdu or spec.tagdrop or M.dhcp_guard) then
 		util.nft_apply(T, nil, M._exec)
 		return 0
 	end
@@ -152,6 +158,10 @@ function M.reconcile(spec, ifnames)
 	end
 	if spec.tagdrop then
 		rule("pre",  "iifname " .. set .. " ether type vlan drop", "VLAN-tag drop")
+	end
+	if M.dhcp_guard then
+		rule("pre", "iifname " .. set .. " ether type ip udp dport 68 drop", "DHCP answer drop")
+		rule("pre", "iifname " .. set .. " ether type ip6 udp dport 546 drop", "DHCPv6 answer drop")
 	end
 	local _, failed = util.nft_apply(T, stmts, M._exec)
 	local n = 0

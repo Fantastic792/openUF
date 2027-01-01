@@ -288,6 +288,11 @@ return view.extend({
 		o.default = '0';
 		o.rmempty = false;
 
+		o = s.taboption('features', form.Flag, 'block_wifi_dhcp', _('Block DHCP servers on WiFi'),
+			_('On: a WiFi client cannot act as a DHCP server and hand out wrong addresses to others. Leave it off if your real DHCP server is connected over WiFi, for example behind a wireless bridge.'));
+		o.default = '0';
+		o.rmempty = false;
+
 		o = s.taboption('features', form.Flag, 'controller_updates', _('Update openUF from the controller'),
 			_('On: when a newer openUF is in this router\'s package feed, the controller offers an update for this access point, and its Update button installs openUF. The controller shows a UniFi version number, not openUF\'s. Its automatic updates count too, so a faulty openUF release could reach every access point in one night. An update that does not work is undone. Off: that button installs nothing.'));
 		o.default = '0';

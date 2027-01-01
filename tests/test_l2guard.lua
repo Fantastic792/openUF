@@ -162,6 +162,47 @@ return {
 		end
 	},
 	{
+		name = "l2guard: block_wifi_dhcp drops DHCP answers from the VAPs, also with the controller's own rules off",
+		fn = function()
+			local function rules(spec, names, on)
+				l2guard.dhcp_guard = on
+				local out
+				local ok, err = pcall(with_capture, function(cmds)
+					l2guard.reconcile(spec, names)
+					out = table.concat(cmds, "\n")
+				end)
+				l2guard.dhcp_guard = nil
+				if not ok then error(err, 0) end
+				return out
+			end
+			local OFF = {bpdu = false, tagdrop = false}
+			assert_false(rules({bpdu = true}, {"phy0-ap0"}):find("dport", 1, true) ~= nil, "off by default")
+			local got = rules({bpdu = true}, {"phy0-ap0", "phy1-ap0"}, true)
+			assert_contains(got, 'pre iifname { "phy0-ap0", "phy1-ap0" } ether type ip udp dport 68 drop')
+			assert_contains(got, 'pre iifname { "phy0-ap0", "phy1-ap0" } ether type ip6 udp dport 546 drop')
+			assert_contains(rules(OFF, {"phy0-ap0"}, true), "udp dport 68 drop", "on its own")
+			assert_false(rules(nil, {}, true):find("dport", 1, true) ~= nil, "a Forget removes it")
+		end
+	},
+	{
+		name = "l2guard: the option reaches the table at start and when the VAPs change",
+		fn = function()
+			local inform = dofile("openuf/inform.lua")
+			local seen = {}
+			inform._l2guard_live_ifnames = function() return {"phy0-ap0"} end
+			inform._l2guard = {reconcile = function(_, n) seen[#seen + 1] = n[1] end}
+			inform._state = {save = function() end}
+			inform._time = function() return 1000 end
+			local st = {l2guard = {bpdu = false, tagdrop = false, ifnames = {}}}
+			inform._FEATURES.l2guard.boot(st, {config = {block_wifi_dhcp = true}})
+			assert_true(inform._l2guard.dhcp_guard); assert_eq(#seen, 1)
+			assert_true(inform._l2guard_resync(st), "a new WiFi network is covered too")
+			assert_eq(#seen, 2)
+			inform._FEATURES.l2guard.boot(st, {config = {}})
+			assert_false(inform._l2guard.dhcp_guard, "switched off")
+		end
+	},
+	{
 		name = "l2guard: a rejected rule is warned about by name, naming kmod-nft-bridge",
 		fn = function()
 			local out = with_stderr(function()

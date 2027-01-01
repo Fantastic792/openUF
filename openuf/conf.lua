@@ -236,6 +236,11 @@ config = {
 	-- with busy neighbours it is often slower, not faster.
 	force_40mhz_24ghz = false,
 
+	-- Drop DHCP answers that come from a WiFi client, so that nobody on the WiFi
+	-- can hand out wrong addresses, by mistake or not. Leave it off when a real
+	-- DHCP server is connected by WiFi (a wireless bridge or repeater).
+	block_wifi_dhcp = false,
+
 	-- Uplink Connectivity Monitor: SSIDs go off the air while the uplink is
 	-- unreachable (uplinkmon.lua). nil = follow the controller's site setting;
 	-- true/false forces it. uplink_monitor_host: what to ping (default: the

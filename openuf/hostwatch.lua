@@ -153,7 +153,7 @@ end
 
 function M._l2guard_resync(st)
 	local g = st and st.l2guard
-	if not (M._l2guard and type(g) == "table" and (g.bpdu or g.tagdrop)) then return false end
+	if not (M._l2guard and type(g) == "table" and (g.bpdu or g.tagdrop or M._l2guard.dhcp_guard)) then return false end
 	local now = M._time()
 	if M._not_due(M._l2guard_next, now, M.L2GUARD_RESYNC_INTERVAL) then return false end
 	M._l2guard_next = now + M.L2GUARD_RESYNC_INTERVAL

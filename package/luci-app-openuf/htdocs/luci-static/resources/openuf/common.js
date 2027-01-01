@@ -59,7 +59,7 @@ return baseclass.extend({
 				uci.set('openuf', 'main', k, String(c[k]));
 		const flags = [ 'use_only_unifi_wlan', 'l2_announce', 'rrm_enrichment', 'debug_dump_requests',
 			'uplink_monitor', 'honour_controller_width', 'controller_updates',
-			'force_40mhz_24ghz' ];
+			'force_40mhz_24ghz', 'block_wifi_dhcp' ];
 		for (const k of flags)
 			if (c[k] != null)
 				uci.set('openuf', 'main', k, c[k] ? '1' : '0');

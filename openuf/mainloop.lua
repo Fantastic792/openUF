@@ -1037,7 +1037,10 @@ M._FEATURES = {
 		-- VAP list, falling back to the names recorded at the last push when
 		-- wireless is not answering yet at this point of the boot;
 		-- _l2guard_resync corrects the list once it is.
-		boot = function(st)
+		boot = function(st, cfg)
+			if M._l2guard then
+				M._l2guard.dhcp_guard = (cfg and cfg.config and cfg.config.block_wifi_dhcp) or false
+			end
 			if M._l2guard and type(st.l2guard) == "table" then
 				pcall(function()
 					local names = M._l2guard_live_ifnames()
