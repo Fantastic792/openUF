@@ -50,6 +50,10 @@ local function fake_socket(opts)
 			if type(p) == "table" and p.err then return nil, p.err end
 			if type(p) == "table" then return p.data, p.from, 3478 end
 			local last = f.sent[#f.sent]
+			-- The server echoes the request's transaction id.
+			if last and p:sub(1, 2) == "\1\1" then
+				p = p:sub(1, 4) .. last.data:sub(5, 20) .. p:sub(21)
+			end
 			return p, f.server or (last and last.to:match("^(.-):%d+$")), 3478
 		end
 		function s:close() f.closed = f.closed + 1 end
@@ -130,7 +134,7 @@ return {
 			assert_eq(f.timeout, 0, "non-blocking")
 			assert_true(stun.send_due(c, 100), "first send at once")
 			assert_eq(f.sent[1].to, "192.0.2.10:3478", "to the resolved server")
-			assert_eq(f.sent[1].data, stun.request(), "the request")
+			assert_eq(f.sent[1].data, stun.request(c.id), "the request")
 			assert_false(stun.send_due(c, 129), "not before 30 s")
 			assert_true(stun.send_due(c, 130), "at 30 s")
 			assert_eq(#f.sent, 2, "two sent")
@@ -289,6 +293,30 @@ return {
 			assert_eq(stun.fields(c), nil, "and not reported")
 			f.queue = {{data = WAKE, from = "192.0.2.4"}}
 			assert_true(stun.receive(c), "the server's own wake counts")
+		end
+	},
+	{
+		-- A UDP sender address can be forged; the id cannot be guessed.
+		name = "stun: a mapping counts only when it echoes this socket's random id",
+		fn = function()
+			local f = fake_socket()
+			local c = stun.new(f)
+			stun.sync(c, "stun://192.0.2.4:3478/", true)
+			stun.send_due(c, 0)
+			local id = f.sent[1].data:sub(5, 20)
+			assert_eq(#id, 16, "16 bytes")
+			assert_true(id ~= string.rep("\0", 16), "not the firmware's zeros")
+			f.queue = {{data = response("192.0.2.66", 4444), from = "192.0.2.4"}}
+			assert_false(stun.receive(c), "the server's address, but not our id")
+			assert_eq(stun.fields(c), nil, "not reported")
+			f.queue = {response("192.0.2.3", 41234)}
+			assert_true(stun.receive(c), "our id: taken")
+			stun.send_due(c, 30)
+			assert_eq(f.sent[2].data:sub(5, 20), id, "one id per socket")
+			stun.close(c)
+			stun.sync(c, "stun://192.0.2.4:3478/", true)
+			stun.send_due(c, 60)
+			assert_true(f.sent[3].data:sub(5, 20) ~= id, "a new socket, a new id")
 		end
 	},
 }

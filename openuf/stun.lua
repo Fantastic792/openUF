@@ -61,9 +61,12 @@ function M.parse_url(url)
 	return host, port
 end
 
--- The firmware's Binding Request, byte for byte.
-function M.request()
-	return be16(T_BINDING_REQUEST) .. be16(8) .. string.rep(string.char(0), 16)
+local ZERO_ID = string.rep(string.char(0), 16)
+
+-- The firmware's Binding Request, byte for byte but for the transaction id:
+-- it sends zeros, openUF a random one per socket.
+function M.request(id)
+	return be16(T_BINDING_REQUEST) .. be16(8) .. (id or ZERO_ID)
 		.. be16(A_CHANGE_REQUEST) .. be16(4) .. string.rep(string.char(0), 4)
 end
 
@@ -98,7 +101,7 @@ end
 function M.close(c)
 	if c.sock then pcall(c.sock.close, c.sock) end
 	c.sock, c.ip, c.mapped_ip, c.mapped_port = nil, nil, nil, nil
-	c.next_send, c.unanswered = nil, 0
+	c.next_send, c.unanswered, c.id = nil, 0, nil
 end
 
 -- Follow the wanted URL: open on a new one, close when there is none.
@@ -122,6 +125,9 @@ function M.sync(c, url, active)
 		if not ok then pcall(s.close, s) return nil, err2 end
 		s:settimeout(0)
 		c.sock = s
+		local f = io.open("/dev/urandom", "rb")
+		c.id = f and f:read(16)
+		if f then f:close() end
 	end
 	return true
 end
@@ -156,7 +162,7 @@ function M.send_due(c, now)
 		end
 		c.ip = ip
 	end
-	local req = M.request()
+	local req = M.request(c.id)
 	local n, err = c.sock:sendto(req, c.ip, c.port)
 	if n ~= #req then
 		-- Re-resolve on the next try, as the firmware does after a failure.
@@ -177,7 +183,9 @@ end
 -- stream of 0x8888 packets, or plant a connect_request address the
 -- controller then sends its wake-ups to (fonix232/openUF 168c362,
 -- COMPLETION-PLAN D3). Nothing can matter before the first Binding Request,
--- and that one sets c.ip.
+-- and that one sets c.ip. A sender address can be forged too, so a mapping
+-- must also echo this socket's transaction id (jonasevcik/openUF d336900). A
+-- connection request carries none: forged, it costs one early inform.
 function M.receive(c)
 	if not c.sock then return false end
 	local wake = false
@@ -192,6 +200,7 @@ function M.receive(c)
 		end
 		local kind, ip, port
 		if server and from == server then kind, ip, port = M.parse(pkt) end
+		if kind == "mapped" and pkt:sub(5, 20) ~= (c.id or ZERO_ID) then kind = nil end
 		if kind == "wake" then
 			wake = true
 		elseif kind == "mapped" then
