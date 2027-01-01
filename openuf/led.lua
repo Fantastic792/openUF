@@ -323,6 +323,38 @@ local function parts_of(colors)
 	return parts
 end
 
+-- The colour the controller picked ("r,g,b", 0-255 each), sent only to a device
+-- that reports a colour LED (hw_caps 0x2); nil when the push carries none.
+function M.parse_color(sys_raw)
+	local s = "\n" .. tostring(sys_raw or "") .. "\n"
+	if not s:find("\nledbar%.status=enabled\r?\n") then return nil end
+	local v = {}
+	for _, k in ipairs({"r", "g", "b"}) do
+		v[#v + 1] = s:match("\nledbar%.color%.1%." .. k .. "=(%d+)\r?\n")
+	end
+	return #v == 3 and table.concat(v, ",") or nil
+end
+
+-- Can this board's LED mix a colour? Only with each part named on its own.
+function M.has_color(colors)
+	return type(colors) == "table" and colors.red and colors.green and colors.blue and true or false
+end
+
+-- shortcut: a part is on or off (7 colours), right for LEDs on plain pins;
+-- scale by ledbar.brightness and max_brightness for a board that can dim.
+local function mix(colors, color)
+	local r, g, b = color:match("^(%d+),(%d+),(%d+)$")
+	if not r then return nil end
+	local v = {red = tonumber(r), green = tonumber(g), blue = tonumber(b)}
+	local top, out = math.max(v.red, v.green, v.blue), {}
+	for part, n in pairs(v) do
+		if n > 0 and n * 2 >= top then
+			for _, led in ipairs(colors[part]) do out[#out + 1] = led end
+		end
+	end
+	return out
+end
+
 -- Puts the look on the LED: its colour's parts lit (steady, or the timer
 -- blink), every other part dark. Compared with sysfs on every heartbeat, not
 -- with what was last written: a light something else changed, or a write that
@@ -330,11 +362,13 @@ end
 -- What already fits is not written, since rewriting a timer restarts the
 -- blink. Takes the parts over from OpenWrt's own triggers (the JioRouter's red
 -- "running" light) until give_back or the next boot.
-function M.show(colors, look)
+-- color: the controller's own (parse_color), in place of the adopted blue.
+function M.show(colors, look, color)
 	local L, parts = M.LOOKS[look], parts_of(colors)
 	if not (L and parts) then return false end
 	local lit, ok = {}, true
-	for _, n in ipairs(L.color and colors[L.color] or {}) do lit[n] = true end
+	local picked = color and L.color == "blue" and look ~= "locate" and M.has_color(colors) and mix(colors, color)
+	for _, n in ipairs(picked or L.color and colors[L.color] or {}) do lit[n] = true end
 	for _, n in ipairs(parts) do
 		local p = _resolve(n)
 		if p and lit[n] and L.on then

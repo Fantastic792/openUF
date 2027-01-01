@@ -121,6 +121,7 @@ local TYPED = {
 	-- a restart.
 	led_enabled               = "boolean",
 	resetbtn_locked           = "boolean",
+	led_color                 = "string",
 	-- mgmt_cfg's capability list asked for STA_ASSOC_TRACKER notifs. Only
 	-- carried by setparam, so it has to outlive a restart.
 	notif_assoc_stat          = "boolean",

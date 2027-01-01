@@ -4698,6 +4698,64 @@ return {
 		end
 	},
 	{
+		-- Lines as a 10.6 controller sends them to an AP with hw_caps 0x2.
+		name = "inform packet: the LED colour of the controller is mixed from the parts, and only while adopted",
+		fn = function()
+			local R, G, B = "red:status", "green:status", "blue:status"
+			local colors = {white = {R, G, B}, red = {R}, green = {G}, blue = {B}}
+			local L = inform._led
+			local function push(r, g, b, status)
+				return ("ledbar.status=%s\nledbar.brightness=255\nledbar.color.1.color=3\nledbar.color.1.r=%d\n"
+					.. "ledbar.color.1.g=%d\nledbar.color.1.b=%d\n"):format(status or "enabled", r, g, b)
+			end
+			assert_eq(L.parse_color(push(18, 171, 0)), "18,171,0")
+			assert_nil(L.parse_color(push(1, 2, 3, "disabled")))
+			assert_nil(L.parse_color("resolv.host.1.name=x\n"), "a board that gets no colour")
+			local w, r = L._write_file, L._read_file
+			local sys
+			L._read_file = function(p) return p:find("max_brightness") and "1" or nil end
+			L._write_file = function(p, v)
+				local n = p:match("leds/(.-)/brightness$"); if n then sys[n] = v end
+				return true
+			end
+			local function lit(look, color)
+				sys = {}; L.show(colors, look, color)
+				return (sys[R] or "-") .. (sys[G] or "-") .. (sys[B] or "-")
+			end
+			local ok, err = pcall(function()
+				assert_eq(lit("blue"), "001", "none sent")
+				assert_eq(lit("blue", "0,0,255"), "001", "the controller's default is what it was")
+				assert_eq(lit("blue", "255,0,0"), "100", "red")
+				assert_eq(lit("blue", "18,171,0"), "010", "the nearest the lamp can do")
+				assert_eq(lit("blue", "90,80,0"), "110", "a dark yellow is still yellow")
+				assert_eq(lit("blue", "0,0,0"), "000", "black")
+				assert_eq(lit("white", "255,0,0"), "111", "not adopted: white")
+				assert_eq(lit("off", "255,0,0"), "000", "off is off")
+			end)
+			L._write_file, L._read_file = w, r
+			if not ok then error(err, 0) end
+			-- told to the controller only where the parts are known
+			local function bits(c)
+				return cjson.decode(inform.build_json(sample_state(), {net = {lan_cpueth = "eth0"}, led_colors = c})).hw_caps
+			end
+			assert_eq(bits(colors), 0x2, "a colour LED")
+			assert_nil(bits({white = {R, G, B}, blue = {B}}), "parts not named apart")
+			assert_nil(bits(nil), "no colour LED")
+			-- and through a push to the lamp
+			local show, seen = L.show, nil
+			L.show = function(_, look, color) seen = look .. " " .. tostring(color); return true end
+			local st = sample_state({adopted = true})
+			local ok2, err2 = pcall(inform.handle_response, cjson.encode({_type = "setparam",
+				system_cfg = push(255, 0, 0), cfgversion = "c1"}), st, {led_colors = colors})
+			pcall(inform.handle_response, cjson.encode({_type = "setparam",
+				system_cfg = "resolv.host.1.name=x\n", cfgversion = "c2"}), st, {led_colors = colors})
+			local kept = st.led_color
+			L.show = show
+			assert_true(ok2, tostring(err2))
+			assert_eq(kept, "255,0,0", "part of a push does not take it away"); assert_eq(seen, "blue 255,0,0")
+		end
+	},
+	{
 		name = "inform packet: handle_response cmd unset-locate clears st.locating",
 		fn = function()
 			local st = sample_state({locating = true})

@@ -166,6 +166,9 @@ dev.conf.led = "green:status"
 dev.conf.led_colors = {
 	white = {"red:status", "green:status", "blue:status"},
 	blue  = {"blue:status"},
+	-- Named alone too, so the controller can pick a colour.
+	red   = {"red:status"},
+	green = {"green:status"},
 }
 
 -- Radio policy: what the controller's "Auto" -- and its blind defaults -- mean

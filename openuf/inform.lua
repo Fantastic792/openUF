@@ -2552,6 +2552,8 @@ function M.build_json(st, cfg, ufhw)
 		-- and its shared secret goes out in the clear.
 		fw2_caps         = hs20_ok and 0x80000 or 0,
 		fw3_caps         = 0x2,  -- Test and Commit (mainloop.lua _arm_trial)
+		-- An LED whose colour can be picked: the controller then sends ledbar.*
+		hw_caps          = M._led and M._led.has_color(cfg and cfg.led_colors) and 0x2 or nil,
 		-- Device-level (not per-radio -- see radio_table_stats above)
 		-- Device-level Experience: the VAP scores weighted by their client
 		-- counts (calc_ap_satisfaction, see satisfaction.lua). The controller
@@ -4864,6 +4866,8 @@ local RECOGNIZED_SYSTEM_CFG = {
 	-- deliberately NOT here: the pushed account does not exist and the jobs
 	-- run as root, so the key stays in the ledger as ignored.
 	"^system%.timezone$",
+	"^ledbar%.status$",    -- the LED colour (led.lua)
+	"^ledbar%.color%.1%.[rgb]$",
 	"^system%.resetbtn$",  -- the reset button lock (resetbtn.lua)
 	"^locale%.timezone$",
 	"^ntpclient%.status$",
@@ -5566,6 +5570,13 @@ function M.handle_response(json_str, st, cfg)
 					end
 				end)
 				if not ok_sc then stage_failed("sysconf", err_sc) end
+			end
+
+			if M._led and M._led.has_color(cfg and cfg.led_colors) then
+				-- Without the lines only a whole push says "no colour".
+				st.led_color = M._led.parse_color(sys_raw)
+					or not sys_raw:find("ebtables%.status=") and st.led_color or nil
+				M._show_led(st, cfg)
 			end
 
 			if M._resetbtn and want("resetbtn") then

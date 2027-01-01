@@ -797,7 +797,8 @@ The modelmap sets:
   that rule through LED off/on and Locate
 - `dev.conf.led_colors`     — the LED's colour parts, on a board that shows UniFi's status
   colours. Compared with the real light on every heartbeat, and handed back to OpenWrt when
-  openUF stops
+  openUF stops. With `red`, `green` and `blue` each named, the controller offers a colour
+  choice; each part is only on or off, so the lamp shows the nearest of seven colours
 - `dev.openuf.uap.ufmodel`  — Which ufmodel file to load (e.g. `"u6iw"`)
 - `dev.openuf.uap.hwassign` — UCI radio names to report to the controller
   (e.g. `{"radio0", "radio1"}`). Every other `wifi-device` on the board is left out of

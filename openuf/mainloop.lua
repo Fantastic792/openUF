@@ -1265,7 +1265,7 @@ end
 -- UniFi's status look on a board that has one; no-op elsewhere.
 function M._show_led(st, cfg)
 	if cfg and cfg.led_colors and M._led then
-		pcall(M._led.show, cfg.led_colors, M._led.look(st, M._status))
+		pcall(M._led.show, cfg.led_colors, M._led.look(st, M._status), st and st.led_color)
 	end
 end
 -- Each phase's own order: the phases do not share one (a Forget moves the mesh

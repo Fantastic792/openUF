@@ -111,6 +111,8 @@ release and may break things.
 - 🧪 Block DHCP servers on WiFi, an openUF option, off by default (LuCI, the openUF settings, or `block_wifi_dhcp`) (next beta)
 - 🧪 Force 40 MHz on 2.4 GHz, an openUF option, off by default (LuCI, the openUF settings, or `force_40mhz_24ghz`):
   without it a radio set to 40 MHz runs at 20 next to other networks (next beta)
+- ⚪ LED colour from the controller on a JioRouter AX6000 (JIDU6401 and its sisters): the nearest of seven colours, no
+  brightness (next beta)
 - 🧪 The controller's reset button lock: pressing the button does nothing while it is on. Forget, or removing openUF, unlocks it;
   holding the button while the router starts (OpenWrt's failsafe mode) still works (next beta)
 - 🧪 Test and Commit: an AP that a tested change cut off goes back to its old settings by itself. Proven with a push we
