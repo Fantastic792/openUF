@@ -96,7 +96,9 @@ release and may break things.
 - 🧪 Fast roaming with genuine UniFi APs starts when the WiFi networks are on several VLANs
   (a user's AP beside a UniFi gateway: works, [issue 3](https://github.com/Fantastic792/openUF/issues/3))
 - ⚪ WPA-Enterprise clients no longer log in again every hour
-- ⚪ Band steering only asks a device to move, and never disconnects it, also with the newer usteer of OpenWrt 25.12 (beta 2)
+- ✅ Band steering only asks a device to move, and never disconnects it, also with the newer usteer of OpenWrt 25.12 (beta 2;
+  the settings checked on two routers, not with a device)
+- 🧪 Port VLANs and WiFi on a VLAN work beside your own `config bridge-vlan` list on `br-lan` (beta 2)
 - ⚪ WPA-Enterprise and RADIUS MAC login on OpenWrt 24.10 (beta 2)
 - ⚪ The controller shows the WiFi generation a device joined with, also while it is quiet (beta 2)
 

@@ -144,6 +144,7 @@ local TYPED = {
 	swvlan_backup             = "table",
 	swvlan_added              = "table",  -- what openUF put into stock sections
 	dsa_brlan_ports           = "table",
+	dsa_brvlan_ports          = "table",  -- and out of the user's bridge-vlan sections
 	-- Commit-confirm for a switch VLAN push ({at, fails}), until a controller
 	-- reply confirms it (mainloop.lua _swvlan_rollback).
 	swvlan_rollback           = "table",

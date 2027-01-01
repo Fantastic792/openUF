@@ -11,6 +11,10 @@ local function new_mock_uci()
 	local cursor = {}
 
 	function cursor:set(config, section, a, b)
+		-- libuci's own refusal, in its words.
+		if type(b) == "table" and next(b) == nil then
+			error("Cannot set an uci option to an empty table value", 2)
+		end
 		-- libuci accepts only [A-Za-z0-9_] in a section name and discards
 		-- anything else without an error; a permissive mock hides that.
 		if not tostring(section):match("^[%w_]+$") then
@@ -371,6 +375,69 @@ return {
 				assert_eq(joined(u, "openuf_brdev10"), "wan.10",
 					"the VLAN bridge survives -- a tagged SSID may still need it")
 				assert_nil(st.dsa_brlan_ports, "ledger spent")
+			end)
+		end
+	},
+	{
+		name = "switchvlan/dsa: a moved socket leaves the user's own bridge-vlan too, and comes back",
+		fn = function()
+			-- netifd adds a port named in a `bridge-vlan` section to that
+			-- section's bridge, whatever br-lan's own `ports` says: a socket
+			-- taken out of br-lan alone stayed in it (seen on OpenWrt 25.12).
+			local u = dsa_board()
+			local net = u.db.network
+			for _, v in ipairs({
+				{"bv1", "br-lan", "1", {"lan2:u*", "lan3:u*", "lan4", "wan:u*"}},
+				{"bv30", "br-lan", "30", {"lan3:t"}},
+				{"bvx", "br-other", "1", {"lan3:t"}},
+			}) do
+				u.cursor:set("network", v[1], "bridge-vlan")
+				u.cursor:set("network", v[1], "device", v[2])
+				u.cursor:set("network", v[1], "vlan", v[3])
+				u.cursor:set("network", v[1], "ports", v[4])
+			end
+			with_capture(function(cmds)
+				switchvlan._uci = u.mock
+				local st = {}
+				switchvlan.apply(dsa_push(3, 10), DSA_CFG, st, {}, nil, "wan")
+				assert_eq(joined(u, "bv1"), "lan2:u*,lan4,wan:u*", "lan3 left VLAN 1 of br-lan")
+				assert_eq(#(net.bv30.ports or {}), 0, "and VLAN 30")
+				assert_eq(joined(u, "bvx"), "lan3:t", "another bridge's section is not ours")
+				local n = #cmds
+				assert_false(switchvlan.apply(dsa_push(3, 10), DSA_CFG, st, {}, nil, "wan"), "settled")
+				assert_eq(#cmds, n, "no second reload")
+
+				switchvlan.apply({enabled = true, vlans = {}, ports = {}}, DSA_CFG, st, {}, nil, "wan")
+				assert_eq(joined(u, "bv1"), "lan2:u*,lan4,wan:u*,lan3:u*", "un-assigned: back in VLAN 1")
+				assert_eq(joined(u, "bv30"), "lan3:t", "with the tagging the user gave it")
+
+				switchvlan.apply(dsa_push(3, 10), DSA_CFG, st, {}, nil, "wan")
+				net.bv1.ports[#net.bv1.ports + 1] = "lan9"   -- a hand edit meanwhile
+				switchvlan.restore(st, DSA_CFG)
+				assert_eq(joined(u, "bv1"), "lan2:u*,lan4,wan:u*,lan9,lan3:u*", "restore: back, the edit kept")
+				assert_eq(joined(u, "bv30"), "lan3:t", "VLAN 30 too")
+				assert_nil(st.dsa_brvlan_ports, "ledger spent")
+			end)
+		end
+	},
+	{
+		name = "switchvlan/dsa: a VLAN bridge left with no port at all is emptied, not a crash",
+		fn = function()
+			local u = dsa_board()
+			u.cursor:delete("network", "openuf_brdev10", "ports")
+			with_capture(function()
+				switchvlan._uci = u.mock
+				local st = {}
+				for _ = 1, 2 do
+					switchvlan.apply(dsa_push(3, 10), DSA_CFG, st, {}, nil, "wan")
+					assert_eq(joined(u, "openuf_brdev10"), "lan3", "lan3 is its only member")
+					switchvlan.apply({enabled = true, vlans = {}, ports = {}}, DSA_CFG, st, {}, nil, "wan")
+					assert_nil(u.db.network.openuf_brdev10.ports, "un-assigned: no ports option")
+				end
+				switchvlan.apply(dsa_push(3, 10), DSA_CFG, st, {}, nil, "wan")
+				assert_true(switchvlan.restore(st, DSA_CFG), "restore ran")
+				assert_nil(u.db.network.openuf_brdev10.ports, "restore: no ports option")
+				assert_eq(joined(u, "brlan"), "lan2,lan3,lan4,wan", "br-lan whole again")
 			end)
 		end
 	},

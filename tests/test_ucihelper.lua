@@ -14,6 +14,10 @@ local function new_mock_uci()
 	local cursor = {}
 
 	function cursor:set(config, section, a, b)
+		-- libuci's own refusal, in its words.
+		if type(b) == "table" and next(b) == nil then
+			error("Cannot set an uci option to an empty table value", 2)
+		end
 		-- libuci accepts only [A-Za-z0-9_] in a section name, and enforces it
 		-- SILENTLY: set() returns true, commit() returns true, and the section
 		-- is discarded before it ever reaches /etc/config. A permissive mock
@@ -4607,6 +4611,50 @@ Wiphy phy2
 				-- The WLAN itself must still provision normally.
 				assert_eq(s.ssid, "corp", "the vap is still written")
 				assert_eq(s.encryption, "sae", "and still gets its WPA3 encryption")
+			end)
+		end
+	},
+	{
+		name = "ucihelper: a VLAN the user's own bridge-vlan carries is taken from that bridge, not off the port",
+		fn = function()
+			-- wan.50 on the port takes VLAN 50 before the bridge sees it, so
+			-- the user's wired VLAN 50 sockets go silent (measured in the lab:
+			-- 0 of 20 frames). antoniocosta/unifi-openwrt #57.
+			with_ucihelper(function(db)
+				local c = ucihelper._uci.cursor()
+				c:set("network", "br_lan", "device")
+				c:set("network", "br_lan", "name", "br-lan")
+				c:set("network", "br_lan", "type", "bridge")
+				ucihelper.ensure_vlan_network("wan", 50)
+				assert_eq(table.concat(db.network.openuf_brdev50.ports, ","), "wan.50", "no bridge-vlan: as ever")
+
+				c:set("network", "bv50", "bridge-vlan")
+				c:set("network", "bv50", "device", "br-lan")
+				c:set("network", "bv50", "vlan", "50")
+				c:set("network", "bv50", "ports", {"lan3:u*", "wan:t"})
+				local ports = db.network.openuf_brdev50.ports
+				ports[#ports + 1] = "lan9"   -- a socket switchvlan put there
+				ucihelper.ensure_vlan_network("wan", 50)
+				assert_eq(table.concat(db.network.openuf_brdev50.ports, ","), "lan9,br-lan.50",
+					"the bridge's VLAN device replaces the port's")
+				assert_eq(db.network.openuf_brport50.name, "br-lan.50", "and its port section follows")
+				ucihelper._network_dirty = false
+				ucihelper.ensure_vlan_network("wan", 50)
+				assert_false(ucihelper._network_dirty, "settled")
+
+				ucihelper.ensure_vlan_network("wan", 60)
+				assert_eq(table.concat(db.network.openuf_brdev60.ports, ","), "wan.60", "a VLAN it does not carry")
+				c:set("network", "bv50", "ports", {"lan3:u*"})
+				ucihelper.ensure_vlan_network("wan", 50)
+				assert_eq(table.concat(db.network.openuf_brdev50.ports, ","), "lan9,wan.50", "uplink taken out: back")
+
+				c:set("network", "bv50", "ports", {"wan:t"})
+				c:set("network", "cams", "interface")
+				c:set("network", "cams", "device", "br-lan.50")
+				c:set("network", "cams", "proto", "static")
+				ucihelper.ensure_vlan_network("wan", 50)
+				assert_eq(table.concat(db.network.openuf_brdev50.ports, ","), "lan9,wan.50",
+					"a VLAN device with the user's own address on it is left alone")
 			end)
 		end
 	},

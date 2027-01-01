@@ -824,6 +824,12 @@ local function as_list(v)
 	return {}
 end
 
+-- libuci throws on an empty list, so no ports means no option.
+local function set_ports(cursor, section, ports)
+	if #ports > 0 then cursor:set("network", section, "ports", ports)
+	else cursor:delete("network", section, "ports") end
+end
+
 -- The `config device` section that defines br-lan, and its port list. Found by
 -- the bridge's NAME rather than by a section name, because it is the board's
 -- own anonymous section (network.@device[0]) and openUF must not assume where
@@ -834,6 +840,41 @@ local function find_lan_bridge(cursor, br_name)
 		if s.name == br_name and s.type == "bridge" then found = s[".name"] end
 	end)
 	return found
+end
+
+-- Keep the user's own `config bridge-vlan` sections on br-lan in step with the
+-- sockets openUF moved. netifd adds a port named there to the bridge whatever
+-- the bridge's own `ports` says, so a socket taken out of br-lan alone stays in
+-- it. Entries ("lan3:u*") of a socket in `away` are taken out and kept in
+-- st.dsa_brvlan_ports ({[vid] = {entry, ...}}); every other kept entry goes
+-- back. Returns true when UCI changed.
+local function sync_user_bridge_vlans(cursor, lan_name, away, st)
+	if not st then return false end
+	local ledger, secs, changed = st.dsa_brvlan_ports or {}, {}, false
+	cursor:foreach("network", "bridge-vlan", function(s)
+		if s.device == lan_name and s.vlan then secs[#secs + 1] = s end
+	end)
+	for _, s in ipairs(secs) do
+		local vid, out, held, diff = tostring(s.vlan), {}, {}, false
+		local have = {}
+		for _, e in ipairs(as_list(s.ports)) do
+			local ifname = e:match("^[^:]+")
+			if away[ifname] then held[#held + 1] = e; diff = true
+			else out[#out + 1] = e; have[ifname] = true end
+		end
+		for _, e in ipairs(ledger[vid] or {}) do
+			local ifname = e:match("^[^:]+")
+			if away[ifname] then held[#held + 1] = e
+			elseif not have[ifname] then out[#out + 1] = e; diff = true end
+		end
+		ledger[vid] = #held > 0 and held or nil
+		if diff then
+			set_ports(cursor, s[".name"], out)
+			changed = true
+		end
+	end
+	st.dsa_brvlan_ports = next(ledger) and ledger or nil
+	return changed
 end
 
 -- Apply a parsed switch table on a DSA board.
@@ -914,9 +955,10 @@ function M.dsa_apply(sw, cfg, st, uplink_ifname)
 		-- board's original and make restore() a no-op that looks like a
 		-- success. Same discipline as swvlan_backup above.
 		if st and st.dsa_brlan_ports == nil then st.dsa_brlan_ports = lan_ports end
-		cursor:set("network", lan_sec, "ports", keep)
+		set_ports(cursor, lan_sec, keep)
 		changed = true
 	end
+	if sync_user_bridge_vlans(cursor, lan_name, away, st) then changed = true end
 
 	-- Each VLAN bridge: openUF's socket members, leaving the tagged uplink
 	-- sub-device (ucihelper's) and anything else alone.
@@ -943,7 +985,7 @@ function M.dsa_apply(sw, cfg, st, uplink_ifname)
 				if want[ifname] then out[#out + 1] = ifname; diff = true end
 			end
 			if diff then
-				cursor:set("network", sec, "ports", out)
+				set_ports(cursor, sec, out)
 				changed = true
 			end
 
@@ -1351,7 +1393,7 @@ function M.dsa_restore(st, cfg)
 			-- uplink sub-device (which br-lan never had) stays.
 			if was[ifname] then diff = true else out[#out + 1] = ifname end
 		end
-		if diff then cursor:set("network", s[".name"], "ports", out); changed = true end
+		if diff then set_ports(cursor, s[".name"], out); changed = true end
 		-- VLAN filtering went on for the sockets (dsa_apply); with them gone
 		-- the bridge goes back to VLAN-unaware.
 		if s.vlan_filtering ~= nil then
@@ -1382,10 +1424,11 @@ function M.dsa_restore(st, cfg)
 	local lan_name = "br-" .. ((cfg and cfg.net and cfg.net.lan_name) or "lan")
 	local lan_sec  = find_lan_bridge(cursor, lan_name)
 	if lan_sec then
-		cursor:set("network", lan_sec, "ports", orig)
+		set_ports(cursor, lan_sec, orig)
 		changed = true
 	end
-	st.dsa_brlan_ports = nil
+	if sync_user_bridge_vlans(cursor, lan_name, {}, st) then changed = true end
+	st.dsa_brlan_ports, st.dsa_brvlan_ports = nil, nil
 
 	if changed then
 		cursor:commit("network")

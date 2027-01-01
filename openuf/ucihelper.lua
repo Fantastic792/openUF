@@ -1383,6 +1383,28 @@ local function netifd_uses_device_sections(cursor)
 	return modern
 end
 
+-- The bridge's own VLAN device ("br-lan.50") when a `config bridge-vlan` of the
+-- user's already carries vlan_id on the uplink, else nil. A "wan.50" on the
+-- port would take that VLAN before the bridge sees it and silence the wired
+-- ports in it. Not when an interface with an address sits on that device:
+-- enslaving it would take the address off the network.
+local function user_vlan_device(cursor, cpueth, vlan_id)
+	local dev
+	cursor:foreach("network", "bridge-vlan", function(s)
+		if tostring(s.vlan) ~= tostring(vlan_id) or not s.device then return end
+		local ports = type(s.ports) == "table" and s.ports or {s.ports}
+		for _, p in ipairs(ports) do
+			if p:match("^[^:]+") == cpueth then dev = s.device .. "." .. tostring(vlan_id) end
+		end
+	end)
+	if dev then
+		cursor:foreach("network", "interface", function(s)
+			if (s.device or s.ifname) == dev and s.proto and s.proto ~= "none" then dev = nil end
+		end)
+	end
+	return dev
+end
+
 -- Idempotently create (or reuse) the L2 a VLAN-tagged SSID lives on: a bridge
 -- holding the tagged uplink sub-device (e.g. "eth1.20" for VLAN 20 on cpueth
 -- "eth1"). The VAP joins by naming the returned interface section, and netifd
@@ -1405,7 +1427,7 @@ function M.ensure_vlan_network(cpueth, vlan_id)
 	local uci = get_uci()
 	local cursor = uci.cursor()
 	local section_name = OPENUF_PREFIX .. "vlan" .. tostring(vlan_id)
-	local ifname = cpueth .. "." .. tostring(vlan_id)
+	local ifname = user_vlan_device(cursor, cpueth, vlan_id) or (cpueth .. "." .. tostring(vlan_id))
 	local br_section = OPENUF_PREFIX .. "brdev" .. tostring(vlan_id)
 	local br_name = "br-" .. OPENUF_PREFIX:gsub("_$", "") .. tostring(vlan_id)
 	local port_section = OPENUF_PREFIX .. "brport" .. tostring(vlan_id)
@@ -1434,7 +1456,13 @@ function M.ensure_vlan_network(cpueth, vlan_id)
 			if type(ports) == "string" then ports = {ports} end
 			ports = ports or {}
 			local have = false
-			for _, p in ipairs(ports) do if p == ifname then have = true end end
+			-- The uplink member may change name (user_vlan_device); the port
+			-- section still holds the one written before.
+			local old = cursor:get("network", port_section, "name")
+			for i = #ports, 1, -1 do
+				if ports[i] == ifname then have = true
+				elseif ports[i] == old then table.remove(ports, i) end
+			end
 			if not have then
 				ports[#ports + 1] = ifname
 				cursor:set("network", br_section, "ports", ports)

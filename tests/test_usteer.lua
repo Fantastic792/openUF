@@ -12,6 +12,10 @@ local function new_mock_uci()
 	local cursor = {}
 
 	function cursor:set(config, section, a, b)
+		-- libuci's own refusal, in its words.
+		if type(b) == "table" and next(b) == nil then
+			error("Cannot set an uci option to an empty table value", 2)
+		end
 		db[config] = db[config] or {}
 		if not db[config][section] then
 			db[config][section] = {[".name"] = section}

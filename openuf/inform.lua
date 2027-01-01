@@ -6371,8 +6371,11 @@ function M._reload_if_changed(st, cfg, last_mtime)
 	local mac, ip, hostname = st.mac, st.ip, st.hostname
 	local fresh, damaged = M._state.load()
 	-- Not an instruction from anybody (load has said why): keep what is in
-	-- memory, WLANs and all. The next save writes a good file again.
-	if damaged then return mtime end
+	-- memory, WLANs and all, and write it out: a reboot would lose it.
+	if damaged then
+		pcall(M._state.save, st)
+		return mtime
+	end
 	for k in pairs(st) do st[k] = nil end
 	for k, v in pairs(fresh) do st[k] = v end
 	st.mac, st.ip, st.hostname = mac, ip, hostname

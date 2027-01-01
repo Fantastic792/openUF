@@ -18,6 +18,9 @@ What is open now, then what each version fixed.
   ([issue 3](https://github.com/Fantastic792/openUF/issues/3)), who sees it from genuine UniFi APs too, so it looks like a UniFi fault. There is a
   [thread on it](https://community.ui.com/questions/UDR-5G-Max-Express-7-Fast-Roaming-authentication-failures-and-a-possible-switch-ACL-issue/e1180d54-aa89-4803-99a3-de00a9e5cd0a)
   in the UniFi community. Not checked here.
+- **Private pre-shared keys with a VLAN need a WiFi driver that lists `AP/VLAN`** in `iw phy`. Reported for the
+  same feature elsewhere on ath11k (Linksys MX8500), whose standard driver does not: the WiFi did not come up. Not
+  checked here, and openUF does not warn about it yet.
 - **The guest portal's helper (port 8820) answers on every address of the AP**, not only on
   the guest network. A fix needs a guest-portal test on a router first.
 - **One report: an iPhone that roamed between an openUF AP and a stock U6+ within a second got
