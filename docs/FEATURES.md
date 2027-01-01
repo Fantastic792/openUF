@@ -113,7 +113,7 @@ release and may break things.
   without it a radio set to 40 MHz runs at 20 next to other networks (next beta)
 - ⚪ LED colour from the controller on a JioRouter AX6000 (JIDU6401 and its sisters): the nearest of seven colours, no
   brightness (next beta)
-- 🧪 The controller's support file button: the AP sends its `openuf support` log, names, addresses and keys already
+- ✅ The controller's support file button (needs TCP port 28082 open on the controller): the AP sends its `openuf support` log, names, addresses and keys already
   replaced (next beta)
 - 🧪 DNS Assistance per WiFi network, off by default (option `dns_assistance`, needs the `dnsmasq` package): a DNS cache
   on the AP with backup servers. Only for networks without a VLAN, IPv4, and clients that use the AP's own DNS server
@@ -122,7 +122,7 @@ release and may break things.
   holding the button while the router starts (OpenWrt's failsafe mode) still works (next beta)
 - 🧪 Test and Commit: an AP that a tested change cut off goes back to its old settings by itself. Proven with a push we
   made by hand: our self-hosted controller (10.6.106) fails with an error of its own when it applies a test
-- ⚪ The controller gets the AP's temperature, where the board has a sensor
+- ⚪ The AP reports its temperature, where the board has a sensor. Our controller (10.6.106) notes the sensor but shows no number
 
 **Mesh**
 - ✅ An AP goes to the mesh when its cable has link but no network behind it
