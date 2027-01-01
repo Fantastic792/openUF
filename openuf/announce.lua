@@ -256,12 +256,16 @@ function M.get_ip(iface)
 		if ip then return ip end
 	end
 	M._holder = nil
+	local lan_empty = false
 	for _, dev in ipairs(candidates(iface)) do
 		local ip = ipv4_of(dev)
 		if ip then
-			M._holder = {iface = iface, dev = dev, at = now}
+			-- br-lan may only be waiting for its DHCP lease: ask it again next
+			-- time, or a VLAN bridge's address is reported for HOLDER_TTL.
+			if not lan_empty then M._holder = {iface = iface, dev = dev, at = now} end
 			return ip
 		end
+		lan_empty = lan_empty or dev == "br-lan"
 	end
 	return nil
 end

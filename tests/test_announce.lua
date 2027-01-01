@@ -574,6 +574,32 @@ return {
 		end
 	},
 	{
+		name = "announce: an address found behind an empty br-lan is not remembered",
+		fn = function()
+			-- DHCP on br-lan starts while the bridge of a VLAN WiFi has an
+			-- address of its own: that one must not stay for HOLDER_TTL.
+			local orig, orig_read = announce._popen, announce._read_file
+			local lease = false
+			announce._popen = function(cmd)
+				if cmd == "ip -4 addr show dev br-lan" and lease then return "    inet 192.0.2.2/24 scope global br-lan\n" end
+				if cmd == "ip -4 addr show dev br-openuf77" then return "    inet 198.51.100.2/24 scope global br-openuf77\n" end
+				return ""
+			end
+			announce._read_file = function(path)
+				if path == "/sys/class/net/br-lan.77/master/uevent" then return "INTERFACE=br-openuf77\n" end
+				if path == "/proc/net/dev" then return "br-lan: 0 0\nbr-lan.77: 0 0\n" end
+				return nil
+			end
+			announce._holder = nil
+			local before = announce.get_ip("br-lan")
+			lease = true
+			local after = announce.get_ip("br-lan")
+			announce._popen, announce._read_file, announce._holder = orig, orig_read, nil
+			assert_eq(table.concat(before or {}, "."), "198.51.100.2", "still the only address there is")
+			assert_eq(table.concat(after, "."), "192.0.2.2", "br-lan's address as soon as it is there")
+		end
+	},
+	{
 		name = "announce: get_ip falls back to br-lan when the port is not in it",
 		fn = function()
 			announce._holder = nil
