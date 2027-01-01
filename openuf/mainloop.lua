@@ -583,6 +583,18 @@ function M._arm_trial(st, timeout, now)
 	M._state.save(st)
 end
 
+-- A push of our own copy: a trial, or its outcome, stays the controller's to end.
+local function apply_copy(st, cfg, sys)
+	local trial, effective = st.trial, st.cfgversion_effective
+	local ok, err = pcall(M.handle_response, cjson.encode({_type = "setparam",
+		system_cfg = sys, cfgversion = st.cfgversion}), st, cfg)
+	if trial or effective then
+		st.trial, st.cfgversion_effective = trial, effective
+		pcall(M._state.save, st)
+	end
+	return ok, err
+end
+
 -- The window starts again, as for the management address.
 function M._trial_boot(st)
 	if type(st.trial) == "table" then st.trial.at = M._time() end
@@ -605,8 +617,7 @@ function M._trial_check(st, cfg, reached, now)
 		.. "putting the one before it back\n")
 	-- Still under the new version: with the old one the controller would send
 	-- the same configuration again.
-	local ok, err = pcall(M.handle_response, cjson.encode({_type = "setparam",
-		system_cfg = sys, cfgversion = st.cfgversion}), st, cfg)
+	local ok, err = apply_copy(st, cfg, sys)
 	if not ok then io.stderr:write("inform: that failed: " .. tostring(err) .. "\n") end
 	st.cfgversion_effective = t.version
 	pcall(M._state.save, st)
@@ -660,8 +671,7 @@ local function undo_tick(st, cfg, now)
 			undo = nil
 			io.stderr:write("openuf: an unconfirmed LuCI change put the old /etc/config/" .. c
 				.. " back over the controller's settings -- applying them again\n")
-			local ok, err = pcall(M.handle_response, cjson.encode({_type = "setparam",
-				system_cfg = w.sys, cfgversion = st.cfgversion}), st, cfg)
+			local ok, err = apply_copy(st, cfg, w.sys)
 			if not ok then io.stderr:write("inform: that failed: " .. tostring(err) .. " -- " .. M.PUSH_HINT .. "\n") end
 			return true
 		end
@@ -684,8 +694,7 @@ function M._run_apply_again(st, cfg)
 	if not sys then return end
 	M._apply_again = nil
 	io.stderr:write("openuf: applying the controller's last configuration again\n")
-	local ok, err = pcall(M.handle_response, cjson.encode({_type = "setparam",
-		system_cfg = sys, cfgversion = st.cfgversion}), st, cfg)
+	local ok, err = apply_copy(st, cfg, sys)
 	if not ok then io.stderr:write("inform: that failed: " .. tostring(err) .. " -- " .. M.PUSH_HINT .. "\n") end
 end
 

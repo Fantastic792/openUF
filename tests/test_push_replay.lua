@@ -171,6 +171,30 @@ return {
 		end
 	},
 	{
+		-- An openUF update, a plugin change or LuCI's undo writes the tested
+		-- push again: that is not the controller's word on it.
+		name = "test and commit: applying our own copy again does not end the trial",
+		fn = function()
+			local h = fresh()
+			local inform, state = h.inform, h.inform._state
+			quiet(h, function()
+				local st = {adopted = true, cfgversion = ""}
+				inform.handle_response(push("v1"), st, CFG)
+				h.now = 1000
+				inform.handle_response((push("v2", SYS .. "aaa.2.ssid=b\n"):gsub("^{", '{"cfgtimeout":300,')), st, CFG)
+				inform._ask_again(st)
+				inform._run_apply_again(st, CFG)
+				assert_true(type(st.trial) == "table", "still on trial")
+				assert_eq(state.load().trial.version, "v1", "on disk too")
+				assert_eq(inform._trial_check(st, CFG, false, 1300), "rolled_back", "a cut-off AP still goes back")
+				inform._ask_again(st)
+				inform._run_apply_again(st, CFG)
+				assert_eq(st.cfgversion_effective, "v1", "and still says what really runs")
+			end)
+			os.remove(state.push_file()); os.remove(state.push_file(true))
+		end
+	},
+	{
 		name = "push replay: M.run applies a queued copy once, without the controller",
 		fn = function()
 			local h = fresh()
