@@ -103,23 +103,23 @@ release and may break things.
 - ⚪ WPA-Enterprise and RADIUS MAC login on OpenWrt 24.10 (beta 2)
 - ⚪ The controller shows the WiFi generation a device joined with, also while it is quiet (beta 2)
 - 🧪 A WiFi on a VLAN works on a meshed Xiaomi AX3000T, Cudy AP3000 Outdoor or BT Home Hub 5A, and whichever port
-  the cable is in (next beta)
-- ⚪ Private keys with a VLAN no longer take all WiFi down where the driver cannot do them (next beta)
-- 🧪 After an openUF update the last settings are applied again by themselves (packages only, next beta)
+  the cable is in (since 1.0.10 beta 3)
+- ⚪ Private keys with a VLAN no longer take all WiFi down where the driver cannot do them (since 1.0.10 beta 3)
+- 🧪 After an openUF update the last settings are applied again by themselves (packages only, since 1.0.10 beta 3)
 
 **Coming after beta 2**
-- 🧪 Block DHCP servers on WiFi, an openUF option, off by default (LuCI, the openUF settings, or `block_wifi_dhcp`) (next beta)
-- 🧪 Force 40 MHz on 2.4 GHz, an openUF option, off by default (LuCI, the openUF settings, or `force_40mhz_24ghz`):
-  without it a radio set to 40 MHz runs at 20 next to other networks (next beta)
-- ⚪ LED colour from the controller on a JioRouter AX6000 (JIDU6401 and its sisters): the nearest of seven colours, no
-  brightness (next beta)
+- 🧪 Block DHCP servers on WiFi, an openUF option, off by default (LuCI, the openUF settings, or `block_wifi_dhcp`) (since 1.0.10 beta 3)
+- ✅ Force 40 MHz on 2.4 GHz, an openUF option, off by default (LuCI, the openUF settings, or `force_40mhz_24ghz`):
+  without it a radio set to 40 MHz runs at 20 next to other networks (since 1.0.10 beta 3)
+- ✅ LED colour from the controller on a JioRouter AX6000 (JIDU6401 and its sisters): the nearest of seven colours, no
+  brightness (since 1.0.10 beta 3)
 - ✅ The controller's support file button (needs TCP port 28082 open on the controller): the AP sends its `openuf support` log, names, addresses and keys already
-  replaced (next beta)
+  replaced (since 1.0.10 beta 3)
 - 🧪 DNS Assistance per WiFi network, off by default (option `dns_assistance`, needs the `dnsmasq` package): a DNS cache
   on the AP with backup servers. Only for networks without a VLAN, IPv4, and clients that use the AP's own DNS server
-  (next beta)
+  (since 1.0.10 beta 3)
 - 🧪 The controller's reset button lock: pressing the button does nothing while it is on. Forget, or removing openUF, unlocks it;
-  holding the button while the router starts (OpenWrt's failsafe mode) still works (next beta)
+  holding the button while the router starts (OpenWrt's failsafe mode) still works (since 1.0.10 beta 3)
 - 🧪 Test and Commit: an AP that a tested change cut off goes back to its old settings by itself. Proven with a push we
   made by hand: our self-hosted controller (10.6.106) fails with an error of its own when it applies a test
 - ⚪ The AP reports its temperature, where the board has a sensor. Our controller (10.6.106) notes the sensor but shows no number
