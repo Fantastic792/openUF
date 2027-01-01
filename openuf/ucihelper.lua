@@ -3123,7 +3123,10 @@ function M.apply_config(resp, cfg, opts)
 					-- never appends it, so through UCI it would be stored and
 					-- dropped.
 					add_bss_option(extra,
-						"ipaddr_type_availability=" .. hs.ipaddr_type_avail)
+						-- Two hex digits, or hostapd refuses the file and the
+						-- whole radio stays dark; the wire is decimal.
+						("ipaddr_type_availability=%02x"):format(
+							tonumber(hs.ipaddr_type_avail)))
 				end
 				if hs.domain_name then
 					add_bss_option(extra, "domain_name=" .. hs.domain_name)

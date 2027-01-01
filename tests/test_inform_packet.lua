@@ -3532,7 +3532,8 @@ return {
 				.. "the whole config if it is not two hex chars)")
 			local raw = table.concat(s.hostapd_bss_options or {}, "\n")
 			for _, want in ipairs({
-				"ipaddr_type_availability=13",
+				-- hostapd reads two hex digits; 13 on the wire is decimal
+				"ipaddr_type_availability=0d",
 				"domain_name=example.com,example.net",
 				"venue_name=eng:openUF Lab",
 				"venue_name=fra:Labo openUF",
