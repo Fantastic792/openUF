@@ -25,8 +25,8 @@ uap = {
 		-- is available") during Stage 2c validation. An older ver here
 		-- makes the controller show a spurious "device has an update"
 		-- offer for a fake AP with no real firmware to install.
-		ver			= "8.8.16.20189",	-- bare M.m.p.build; the catalog's v8.8.16+20189 of 2026-12-07
-		buildtime	= "261123.0858",	-- format YYMMDD.HHMM
+		ver			= "8.9.6.21891",	-- bare M.m.p.build; the catalog's v8.9.6+21891 of 2026-12-31
+		buildtime	= "261217.1808",	-- format YYMMDD.HHMM
 		factoryver	= "6.5.28"
 	},
 	bootver			= "",

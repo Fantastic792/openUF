@@ -868,7 +868,7 @@ open, and the same fallback applies.
 The OpenWrt One profile selects `ufmodel/u6mp.lua`: the **U6 Mesh Pro**, the WiFi 6 AP with
 **two** sockets, chosen because the U6-InWall carries five and the UAP-AC-HD is WiFi 5.
 `platform`/`model` are `U6MP` (Ubiquiti's public device database; `UAP6MP` is the one-socket
-U6 Pro) and `fw.ver` (`8.8.14.20179`) is the catalog's release entry for that platform, subject
+U6 Pro) and `fw.ver` is the catalog's release entry for that platform, subject
 to the same bare-version rule.  Ubiquiti's database lists the U6 Mesh Pro without the
 AP-with-a-switch capability the U6-InWall has, so the controller may show the second socket's
 wired clients and offer no per-port settings, or not read the port table at all.  ⚠️ No
