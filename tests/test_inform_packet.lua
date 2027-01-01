@@ -4756,6 +4756,17 @@ return {
 		end
 	},
 	{
+		name = "inform packet: cmd get-support-file starts the upload",
+		fn = function()
+			local o, got = inform._supportfile.start, nil
+			inform._supportfile.start = function(r) got = r.token; return true end
+			local ok, err = pcall(inform.handle_response,
+				'{"_type":"cmd","cmd":"get-support-file","token":"t1"}', sample_state({adopted = true}))
+			inform._supportfile.start = o
+			assert_true(ok, tostring(err)); assert_eq(got, "t1")
+		end
+	},
+	{
 		name = "inform packet: handle_response cmd unset-locate clears st.locating",
 		fn = function()
 			local st = sample_state({locating = true})

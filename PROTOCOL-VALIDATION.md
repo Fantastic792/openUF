@@ -4671,3 +4671,18 @@ placeholder client entry was then deleted and the site left with no overrides.
 belongs to no device, so nothing authenticated against the accept list — the list's effect on
 a real association is still unproven on hardware, though `hostapd_check_acl()` is read above
 and the file hostapd loaded is the one openUF wrote.
+
+## get-support-file (the support file button), 2027-01-01
+
+Captured on a 10.6 controller in the VM lab with an AP that reports `fw2_caps` 0x10000. Its web page
+knows an error `DeviceSupportFileNotCapable`; asking without the bit was not tried.
+
+- Browser to controller: `GET /v2/api/site/<site>/support/<mac>` gives `status` (`READY_TO_GENERATE`, `GENERATING`,
+  `READY_TO_DOWNLOAD`); `POST .../generation` starts it, `GET .../download` fetches the file.
+- Controller to AP: `{"_type":"cmd","cmd":"get-support-file","token":...,"pinned_pubkey":"sha256//<base64>",
+  "upload_url":"https://<controller>:28082/v2/upload/api/site/<site>/support/upload?mac=<mac>&ts=<ms>"}`.
+  `pinned_pubkey` is curl's form: SHA-256 of the server's public key (DER).
+- AP to controller: a multipart `POST` with form field `file` and `Authorization: Bearer <token>`; 200 and the same bytes
+  come back on download, under the file name sent. Tried and refused: a raw body (500), `PUT` (405), the token in any other
+  header or missing (404 "Device only method").
+- openUF: `supportfile.lua`. Sent in 3 s on a lab VM, twice in a row, no private value in the text.

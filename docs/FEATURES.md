@@ -113,6 +113,8 @@ release and may break things.
   without it a radio set to 40 MHz runs at 20 next to other networks (next beta)
 - ⚪ LED colour from the controller on a JioRouter AX6000 (JIDU6401 and its sisters): the nearest of seven colours, no
   brightness (next beta)
+- 🧪 The controller's support file button: the AP sends its `openuf support` log, names, addresses and keys already
+  replaced (next beta)
 - 🧪 The controller's reset button lock: pressing the button does nothing while it is on. Forget, or removing openUF, unlocks it;
   holding the button while the router starts (OpenWrt's failsafe mode) still works (next beta)
 - 🧪 Test and Commit: an AP that a tested change cut off goes back to its old settings by itself. Proven with a push we

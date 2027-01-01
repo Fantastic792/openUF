@@ -1805,7 +1805,7 @@ return {
 				local d = build()
 				assert_eq(asked, 1, "one read for both masks")
 				assert_eq(d.fw_caps, MAC_VLAN_FW_CAPS + 0x800000, "the bit is still set")
-				assert_eq(d.fw2_caps, 0x80000, "and so is RadSec's")
+				assert_eq(d.fw2_caps, 0x90000, "and so is RadSec's, next to the support file")
 			end)
 			inform._sysinfo.hs20_supported = orig
 			if not ok then error(err, 0) end
@@ -2275,8 +2275,8 @@ return {
 			-- order, so fw_caps is sometimes the last one and followed by `}`.
 			assert_true(raw:find('"fw_caps":-2146430704', 1, true) ~= nil,
 				"and it is serialized as a negative integer, not 2148536592")
-			assert_eq(d.fw2_caps, 0,
-				"and no fw2_caps bit where Hotspot 2.0 is not supported")
+			assert_eq(d.fw2_caps, 0x10000,
+				"the support file, and no RadSec bit where Hotspot 2.0 is not supported")
 			assert_eq(d.fw3_caps, 0x2, "Test and Commit")
 			assert_nil(d.has_temperature, "no sensor, no field")
 			assert_eq(d.cfgversion_effective, d.cfgversion, "what it reports is what runs")
@@ -2295,7 +2295,7 @@ return {
 			local ok, err = pcall(function()
 				local d = build()
 				assert_eq(d.fw_caps, 0x901110 - 0x80000000, "the Hotspot 2.0 bit joins fw_caps")
-				assert_eq(d.fw2_caps, 0x80000, "and RadSec is claimed for the gate")
+				assert_eq(d.fw2_caps, 0x90000, "and RadSec is claimed for the gate, next to the support file")
 			end)
 			inform._sysinfo.hs20_supported = orig
 			if not ok then error(err, 0) end

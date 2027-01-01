@@ -55,6 +55,7 @@ local meshvlan  = _require_sibling("meshvlan")
 local assoctrack = _require_sibling("assoctrack")
 local staip      = _require_sibling("staip")
 local resetbtn   = _require_sibling("resetbtn")
+local supportfile = _require_sibling("supportfile")
 local satisfaction = _require_sibling("satisfaction")
 local minrssi   = _require_sibling("minrssi")
 local loadbalance = _require_sibling("loadbalance")
@@ -110,6 +111,7 @@ M._meshvlan   = meshvlan
 M._assoctrack = assoctrack
 M._staip      = staip
 M._resetbtn   = resetbtn
+M._supportfile = supportfile
 M._satisfaction = satisfaction
 M._stun      = stun
 M._rrbguard  = rrbguard
@@ -2550,7 +2552,8 @@ function M.build_json(st, cfg, ufhw)
 		-- than the behaviour without the bit, where the same server arrives
 		-- as a bare ip/port/secret, indistinguishable from a plaintext one,
 		-- and its shared secret goes out in the clear.
-		fw2_caps         = hs20_ok and 0x80000 or 0,
+		fw2_caps         = (hs20_ok and 0x80000 or 0)
+			+ (M._supportfile.available() and 0x10000 or 0),
 		fw3_caps         = 0x2,  -- Test and Commit (mainloop.lua _arm_trial)
 		-- An LED whose colour can be picked: the controller then sends ledbar.*
 		hw_caps          = M._led and M._led.has_color(cfg and cfg.led_colors) and 0x2 or nil,
@@ -5863,6 +5866,8 @@ function M.handle_response(json_str, st, cfg)
 			if type(resp.mac) == "string" then
 				M._firewall.deauth(resp.mac, M._bss_ifnames())
 			end
+		elseif cmd == "get-support-file" then
+			M._supportfile.start(resp)
 		elseif cmd == "rate-update" then
 			-- {"cmd":"rate-update","mac":...,"ul_max":kbps,"dl_max":kbps,
 			-- ...}: one client's WiFi Speed Limit, its own profile (or a
