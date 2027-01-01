@@ -182,8 +182,6 @@ if [ -z "$${IPKG_INSTROOT}" ] && [ "$${PKG_UPGRADE}" != 1 ] \
 		sed -i '/^ubnt:/d' /etc/passwd /etc/shadow
 		sed -i "/^openuf:[^:]*:$$_gid:/d" /etc/group
 	fi
-	# The controller's reset-button lock (resetbtn.lua).
-	umount /etc/rc.button/reset 2>/dev/null || true
 	# DNS Assistance's redirect and its own dnsmasq (dnsassist.lua).
 	nft delete table bridge openuf_dnsassist 2>/dev/null || true
 	if [ -s /var/run/openuf-dnsassist.pid ]; then

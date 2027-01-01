@@ -1270,7 +1270,6 @@ Persistent state is stored at `/etc/openuf/state.json`:
 | `swvlan_backup` | Original `ports` strings of the stock `switch_vlan` sections, snapshotted before per-port VLAN assignment first modifies them; used to restore them (see § 6) |
 | `swvlan_added` | The ports openUF added to a stock `switch_vlan` section, so that they leave it again when the controller no longer asks for them |
 | `trial`, `cfgversion_effective` | A push the controller is testing (Test and Commit), until it answers or the time is over; after the AP went back, the version it really runs. The push before it waits in `last-push-before` |
-| `resetbtn_locked` | The controller locked the reset button (`system.resetbtn=disabled`, `resetbtn.lua`): an empty script is mounted over `/etc/rc.button/reset`, in RAM, and again at every start. By hand: `umount /etc/rc.button/reset` |
 
 The sibling file `/etc/openuf/unhandled.json` is **not** state: it is the ledger of protocol
 surfaces openUF received and ignored (§ 3, `unhandled_file`). Deleting it loses history and

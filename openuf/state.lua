@@ -120,7 +120,6 @@ local TYPED = {
 	-- trigger a Locate displaced, for the unset-locate that may arrive after
 	-- a restart.
 	led_enabled               = "boolean",
-	resetbtn_locked           = "boolean",
 	led_color                 = "string",
 	-- mgmt_cfg's capability list asked for STA_ASSOC_TRACKER notifs. Only
 	-- carried by setparam, so it has to outlive a restart.

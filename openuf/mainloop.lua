@@ -1221,9 +1221,6 @@ M._FEATURES = {
 	end},
 	-- The device's own snmpd back, when the controller's SNMP setting took it over.
 	snmp = {forget = function(prev) if M._snmp then pcall(M._snmp.restore_if_owned, prev) end end},
-	-- The lock is a mount, gone with a reboot; a Forget never leaves it on.
-	resetbtn = {boot = function(st) if st.resetbtn_locked then pcall(M._resetbtn.set, true) end end,
-		forget = function() if M._resetbtn then pcall(M._resetbtn.set, false) end end},
 	-- DNS Assistance: the boot step decides what the bcfilt one after it may
 	-- build; the tick takes the redirect down when its dnsmasq is gone.
 	dnsassist = {boot = function(_, cfg) M._dnsassist.supported(cfg) end,
@@ -1282,9 +1279,9 @@ M._FEATURE_ORDER = {
 		"selfupdate"},
 	tick_late = {"shaper", "staip"},
 	forget = {"meshvlan", "switchvlan", "usteer", "ucihelper", "l2guard", "guest", "cron",
-		"snmp", "airtime", "led", "block", "shaper", "staip", "resetbtn", "dnsassist"},
+		"snmp", "airtime", "led", "block", "shaper", "staip", "dnsassist"},
 	boot = {"block", "dnsassist", "bcfilt", "locate", "led", "ledstatus", "airtime", "switchvlan", "l2guard",
-		"meshvlan", "guest", "resetbtn"},
+		"meshvlan", "guest"},
 }
 
 -- Runs one phase's hooks in that phase's order.

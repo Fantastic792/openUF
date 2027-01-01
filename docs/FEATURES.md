@@ -118,8 +118,6 @@ release and may break things.
 - 🧪 DNS Assistance per WiFi network, off by default (option `dns_assistance`, needs the `dnsmasq` package): a DNS cache
   on the AP with backup servers. Only for networks without a VLAN, IPv4, and clients that use the AP's own DNS server
   (since 1.0.10 beta 3)
-- 🧪 The controller's reset button lock: pressing the button does nothing while it is on. Forget, or removing openUF, unlocks it;
-  holding the button while the router starts (OpenWrt's failsafe mode) still works (since 1.0.10 beta 3)
 - 🧪 Test and Commit: an AP that a tested change cut off goes back to its old settings by itself. Proven with a push we
   made by hand: our self-hosted controller (10.6.106) fails with an error of its own when it applies a test
 - ⚪ The AP reports its temperature, where the board has a sensor. Our controller (10.6.106) notes the sensor but shows no number

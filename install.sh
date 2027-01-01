@@ -495,8 +495,6 @@ case "$ACTION" in
 				"$INIT_SCRIPT" disable 2>/dev/null
 				rm -f "$INIT_SCRIPT"
 			fi
-			# The controller's reset-button lock (resetbtn.lua).
-			umount /etc/rc.button/reset 2>/dev/null
 			# DNS Assistance's redirect and its own dnsmasq (dnsassist.lua).
 			nft delete table bridge openuf_dnsassist 2>/dev/null
 			[ -s /var/run/openuf-dnsassist.pid ] && kill "$(cat /var/run/openuf-dnsassist.pid)" 2>/dev/null
