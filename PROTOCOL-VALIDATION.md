@@ -4686,3 +4686,19 @@ knows an error `DeviceSupportFileNotCapable`; asking without the bit was not tri
   come back on download, under the file name sent. Tried and refused: a raw body (500), `PUT` (405), the token in any other
   header or missing (404 "Device only method").
 - openUF: `supportfile.lua`. Sent in 3 s on a lab VM, twice in a row, no private value in the text.
+
+## DNS Assistance (ported from jonasevcik/openUF `3e70d51`), 2027-01-01
+
+Sent per WLAN only to an AP that reports `fw3_caps` 0x8: `wireless.<n>.dns_cache.status`, `dns_bypass.status`, and in
+Manual `dns_bypass.servers=<ip>,<ip>`. Off sends none of them. What UniFi's own firmware does with them is not known;
+`dnsassist.lua` says what openUF does and why it needs no NAT. jonasevcik ran it on an AX3000T with controller 11.1.61.
+
+This project's VM lab, controller 10.6, a WiFi client asking the AP's own DNS server:
+
+- Main server up: its answer, the backup is not asked. Main server cut off for the AP: the backup's answer after 2.6 s
+  (the client's own retry), the same name again from the cache.
+- Own `dnsmasq` killed, openUF restarted, `wifi reload`: redirect and server back each time.
+- Auto: 1.1.1.1 and 8.8.8.8 behind the main server. Off: rules, process and files gone.
+
+Added here: it starts when the WiFi comes up after the push, it follows a new address or DNS server of the AP, and it is
+taken down on Forget and removal. Unit tests only for the new address, Forget and removal. Not run on a router here.

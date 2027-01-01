@@ -17,6 +17,7 @@ M._uci        = nil  -- override with a mock UCI table; nil = require("uci")
 -- "Multicast and Broadcast Blocker" enforcement (nftables). Injectable so
 -- tests can capture the reconciled rules without shelling out to real nft.
 M._bcfilter   = nil  -- nil = load openuf/bcfilter.lua on first use
+M._dnsassist  = nil  -- nil = load openuf/dnsassist.lua on first use
 -- "WiFi Speed Limit" enforcement (tc). Injectable for the same reason.
 -- Minimum RSSI's constants (wire offset, refusal margin).
 M._minrssi    = nil  -- nil = load openuf/minrssi.lua on first use
@@ -123,6 +124,11 @@ local function get_sibling(name, override)
 end
 
 local function get_bcfilter() return get_sibling("bcfilter", M._bcfilter) end
+-- The process's one instance (inform.lua loaded it and recorded the opt-in on
+-- it); loading a second copy by path would see the feature as opted out.
+local function get_dnsassist()
+	return M._dnsassist or package.loaded["openuf.dnsassist"] or get_sibling("dnsassist", nil)
+end
 local function get_minrssi()  return get_sibling("minrssi",  M._minrssi)  end
 local _plugins_mod
 local function get_plugins()
@@ -2449,15 +2455,39 @@ local function bcfilt_sig(rules)
 	return table.concat(parts, " ")
 end
 
-M._bcfilt_sig = nil   -- the ruleset last handed to bcfilter, as bcfilt_sig()
+M._bcfilt_sig = nil   -- what was last handed to bcfilter and dnsassist, as runtime_sig()
+
+local function dns_rules(entries)
+	local rules = {}
+	for _, e in ipairs(entries) do
+		if e.dns_assist then
+			rules[#rules + 1] = {ifname = e.ifname, servers = e.dns_assist.servers}
+		end
+	end
+	return rules
+end
+
+local function runtime_sig(bc, dns)
+	local parts = {}
+	for _, r in ipairs(dns) do
+		parts[#parts + 1] = r.ifname .. "~dns=" .. table.concat(r.servers or {}, ",")
+	end
+	table.sort(parts)
+	table.insert(parts, 1, bcfilt_sig(bc))
+	return table.concat(parts, " ")
+end
 
 local function reconcile_runtime(entries)
 	local bcfilter = get_bcfilter()
-	if bcfilter then
-		local rules = bcfilt_rules(entries)
-		bcfilter.reconcile(rules)
-		M._bcfilt_sig = bcfilt_sig(rules)
-	end
+	local rules, dns = bcfilt_rules(entries), dns_rules(entries)
+	if bcfilter then bcfilter.reconcile(rules) end
+	M._bcfilt_sig = runtime_sig(rules, dns)
+	-- DNS Assistance (dnsassist.lua), from the same entries: a private dnsmasq
+	-- and a bridge-family redirect to it. Reconciled unconditionally for the
+	-- same reason as the blocker (off in the controller must tear it down);
+	-- it forks nothing for a box that never used the feature.
+	local dnsassist = get_dnsassist()
+	if dnsassist then dnsassist.reconcile(dns) end
 end
 
 -- Security values whose BSS needs a passphrase (psk2, sae, sae-mixed).
@@ -3229,6 +3259,15 @@ function M.apply_config(resp, cfg, opts)
 					extra.openuf_bcfilt_bypass = table.concat(toks, " ")
 				end
 			end
+			if vap.dns_assist then
+				-- "DNS Assistance": recorded for the startup reapply, like the
+				-- blocker's stamps (the enforcement is dnsmasq plus nftables,
+				-- built after the wifi reload). Auto has no servers.
+				extra.openuf_dns_assist = "1"
+				if vap.dns_assist.servers and #vap.dns_assist.servers > 0 then
+					extra.openuf_dns_servers = table.concat(vap.dns_assist.servers, " ")
+				end
+			end
 			if vap.mcast_suppressor ~= nil then
 				-- "Multicast Suppression". Recorded for the same reason as the
 				-- blocker above: the enforcement is nftables, applied after the wifi
@@ -3523,6 +3562,7 @@ function M.apply_config(resp, cfg, opts)
 					bcfilt_macs      = vap.bcfilt_macs,
 					bcfilt_bypass    = vap.bcfilt_bypass,
 					mcast_suppressor = vap.mcast_suppressor,
+					dns_assist       = vap.dns_assist,
 				}
 			end
 		end
@@ -3624,7 +3664,9 @@ local function runtime_entries()
 		-- teardown: the reload that disabled it took its interface, and with it
 		-- every qdisc and every nft rule that named it.
 		if s.disabled == "1" then return end
-		if s.openuf_bcfilt == "1" or s.openuf_mcast_suppress == "1" then wanted = wanted + 1 end
+		if s.openuf_bcfilt == "1" or s.openuf_mcast_suppress == "1" or s.openuf_dns_assist == "1" then
+			wanted = wanted + 1
+		end
 		local ok_if, ifnames = pcall(M.get_ifnames_for_vap, s.device, s.ssid)
 		if not ok_if then return end
 		local macs = {}
@@ -3638,6 +3680,15 @@ local function runtime_entries()
 			bypass = bypass or {}
 			bypass[tok] = true
 		end
+		-- The shape the parser produces: nil off, {} Auto, {servers} Manual.
+		local dns_on
+		if s.openuf_dns_assist == "1" then
+			dns_on = {}
+			for ip in (s.openuf_dns_servers or ""):gmatch("%S+") do
+				dns_on.servers = dns_on.servers or {}
+				dns_on.servers[#dns_on.servers + 1] = ip
+			end
+		end
 		for _, ifname in ipairs(ifnames) do
 			entries[#entries + 1] = {
 				ifname           = ifname,
@@ -3645,6 +3696,7 @@ local function runtime_entries()
 				bcfilt_macs      = macs,
 				bcfilt_bypass    = bypass,
 				mcast_suppressor = (s.openuf_mcast_suppress == "1"),
+				dns_assist       = dns_on,
 			}
 		end
 	end)
@@ -3667,9 +3719,9 @@ end
 -- table is left alone. Returns true when it rebuilt.
 function M.resync_runtime_rules()
 	local entries, wanted = runtime_entries()
-	local rules = bcfilt_rules(entries)
-	if wanted > 0 and #rules == 0 then return false end
-	local sig = bcfilt_sig(rules)
+	local rules, dns = bcfilt_rules(entries), dns_rules(entries)
+	if wanted > 0 and #rules + #dns == 0 then return false end
+	local sig = runtime_sig(rules, dns)
 	if sig == M._bcfilt_sig then return false end
 	io.stderr:write("bcfilter: VAPs changed (" .. (sig ~= "" and sig or "none")
 		.. ") -- rebuilding\n")

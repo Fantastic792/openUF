@@ -241,6 +241,12 @@ config = {
 	-- DHCP server is connected by WiFi (a wireless bridge or repeater).
 	block_wifi_dhcp = false,
 
+	-- DNS Assistance (controller: WLAN -> Advanced -> DNS Assistance). OFF by
+	-- default: while on it takes over the DNS of every client on the WLANs that
+	-- enable it, with a private dnsmasq (the `dnsmasq` package, which this
+	-- needs). What it does and does not cover: USAGE.md, dnsassist.lua.
+	dns_assistance = false,
+
 	-- Uplink Connectivity Monitor: SSIDs go off the air while the uplink is
 	-- unreachable (uplinkmon.lua). nil = follow the controller's site setting;
 	-- true/false forces it. uplink_monitor_host: what to ping (default: the

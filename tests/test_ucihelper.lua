@@ -1266,6 +1266,62 @@ return {
 		end
 	},
 	{
+		name = "ucihelper: DNS Assistance is stamped, handed to dnsassist per netdev, and rebuilt from the stamps",
+		fn = function()
+			with_ucihelper(function(db)
+				local got
+				ucihelper._dnsassist = {reconcile = function(rules) got = rules end}
+				ucihelper.get_ifnames_for_vap = function(radio, ssid)
+					if ssid == "corp" then return {"wlan0"} end
+					if ssid == "iot" then return {"wlan1"} end
+					return {}
+				end
+				ucihelper.apply_config({radio_table = {}, vap_table = {
+					{ssid = "corp", radio = "radio0", security = "wpa2", x_passphrase = "hunter22",
+					 dns_assist = {servers = {"198.51.100.7", "198.51.100.8"}}},
+					{ssid = "iot", radio = "radio0", security = "wpa2", x_passphrase = "hunter22",
+					 dns_assist = {}},
+					{ssid = "plain", radio = "radio0", security = "wpa2", x_passphrase = "hunter22"},
+				}}, nil)
+				local s = db.wireless.openuf_radio0_corp
+				assert_eq(s.openuf_dns_assist, "1", "recorded on")
+				assert_eq(s.openuf_dns_servers, "198.51.100.7 198.51.100.8", "Manual servers, in order")
+				assert_eq(db.wireless.openuf_radio0_iot.openuf_dns_servers, nil, "Auto has no servers")
+				assert_eq(db.wireless.openuf_radio0_plain.openuf_dns_assist, nil, "Off leaves no stamp")
+				local by = {}
+				for _, r in ipairs(got) do by[r.ifname] = r end
+				assert_eq(#got, 2, "only the two WLANs that asked")
+				assert_eq(by.wlan0.servers[2], "198.51.100.8", "servers reach dnsassist")
+				assert_nil(by.wlan1.servers, "Auto reaches it as nil")
+
+				-- The startup reapply rebuilds the identical rules from the stamps.
+				got = nil
+				ucihelper.reapply_runtime_rules()
+				by = {}
+				for _, r in ipairs(got) do by[r.ifname] = r end
+				assert_eq(#got, 2, "same two after a reboot")
+				assert_eq(by.wlan0.servers[1], "198.51.100.7", "Manual restored")
+				assert_nil(by.wlan1.servers, "Auto restored")
+				ucihelper._dnsassist = nil
+			end)
+		end
+	},
+	{
+		name = "ucihelper: DNS Assistance off still reconciles, so the previous redirect is torn down",
+		fn = function()
+			with_ucihelper(function()
+				local got
+				ucihelper._dnsassist = {reconcile = function(rules) got = rules end}
+				ucihelper.apply_config({radio_table = {}, vap_table = {
+					{ssid = "corp", radio = "radio0", security = "wpa2", x_passphrase = "hunter22"},
+				}}, nil)
+				ucihelper._dnsassist = nil
+				assert_not_nil(got, "reconcile called")
+				assert_eq(#got, 0, "with no rules")
+			end)
+		end
+	},
+	{
 		name = "ucihelper: apply_config reconciles an empty ruleset when the blocker is off",
 		fn = function()
 			with_ucihelper(function(db)
@@ -5860,6 +5916,38 @@ Wiphy phy2
 				c:set("wireless", "openuf_radio0_corp", "openuf_bcfilt", "0")
 				assert_true(ucihelper.resync_runtime_rules(), "turned off: torn down")
 				assert_eq(#calls[3], 0, "an empty ruleset")
+			end)
+		end
+	},
+	{
+		name = "ucihelper: resync_runtime_rules also brings DNS Assistance up once the VAPs are there",
+		fn = function()
+			with_ucihelper(function()
+				local c = ucihelper._uci.cursor()
+				c:set("wireless", "openuf_radio0_corp", "wifi-iface")
+				c:set("wireless", "openuf_radio0_corp", "device", "radio0")
+				c:set("wireless", "openuf_radio0_corp", "ssid", "corp")
+				c:set("wireless", "openuf_radio0_corp", "openuf_dns_assist", "1")
+				local calls, live = {}, {}
+				ucihelper._bcfilter = {reconcile = function() end}
+				ucihelper._dnsassist = {reconcile = function(r) calls[#calls + 1] = r end}
+				ucihelper.get_ifnames_for_vap = function() return live end
+				local ok, err = pcall(function()
+					ucihelper.reapply_runtime_rules()
+					assert_eq(#calls[1], 0, "no netdev yet")
+					assert_false(ucihelper.resync_runtime_rules(), "left alone")
+					live = {"wlan0"}
+					assert_true(ucihelper.resync_runtime_rules(), "the VAP is up")
+					assert_eq(calls[2][1].ifname, "wlan0")
+					assert_false(ucihelper.resync_runtime_rules(), "unchanged")
+					c:set("wireless", "openuf_radio0_corp", "openuf_dns_servers", "198.51.100.7")
+					assert_true(ucihelper.resync_runtime_rules(), "other servers")
+					c:set("wireless", "openuf_radio0_corp", "openuf_dns_assist", "0")
+					assert_true(ucihelper.resync_runtime_rules(), "off")
+					assert_eq(#calls[4], 0)
+				end)
+				ucihelper._dnsassist = nil
+				if not ok then error(err, 0) end
 			end)
 		end
 	},

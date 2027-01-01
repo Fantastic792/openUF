@@ -115,6 +115,9 @@ release and may break things.
   brightness (next beta)
 - 🧪 The controller's support file button: the AP sends its `openuf support` log, names, addresses and keys already
   replaced (next beta)
+- 🧪 DNS Assistance per WiFi network, off by default (option `dns_assistance`, needs the `dnsmasq` package): a DNS cache
+  on the AP with backup servers. Only for networks without a VLAN, IPv4, and clients that use the AP's own DNS server
+  (next beta)
 - 🧪 The controller's reset button lock: pressing the button does nothing while it is on. Forget, or removing openUF, unlocks it;
   holding the button while the router starts (OpenWrt's failsafe mode) still works (next beta)
 - 🧪 Test and Commit: an AP that a tested change cut off goes back to its old settings by itself. Proven with a push we

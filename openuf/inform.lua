@@ -56,6 +56,7 @@ local assoctrack = _require_sibling("assoctrack")
 local staip      = _require_sibling("staip")
 local resetbtn   = _require_sibling("resetbtn")
 local supportfile = _require_sibling("supportfile")
+local dnsassist = _require_sibling("dnsassist")
 local satisfaction = _require_sibling("satisfaction")
 local minrssi   = _require_sibling("minrssi")
 local loadbalance = _require_sibling("loadbalance")
@@ -112,6 +113,7 @@ M._assoctrack = assoctrack
 M._staip      = staip
 M._resetbtn   = resetbtn
 M._supportfile = supportfile
+M._dnsassist  = dnsassist
 M._satisfaction = satisfaction
 M._stun      = stun
 M._rrbguard  = rrbguard
@@ -2554,7 +2556,9 @@ function M.build_json(st, cfg, ufhw)
 		-- and its shared secret goes out in the clear.
 		fw2_caps         = (hs20_ok and 0x80000 or 0)
 			+ (M._supportfile.available() and 0x10000 or 0),
-		fw3_caps         = 0x2,  -- Test and Commit (mainloop.lua _arm_trial)
+		-- 0x2 Test and Commit (mainloop.lua _arm_trial); 0x8 DNS Assistance, only
+		-- with openUF's option on and dnsmasq installed (dnsassist.lua).
+		fw3_caps         = 0x2 + (M._dnsassist.supported(cfg) and 0x8 or 0),
 		-- An LED whose colour can be picked: the controller then sends ledbar.*
 		hw_caps          = M._led and M._led.has_color(cfg and cfg.led_colors) and 0x2 or nil,
 		-- Device-level (not per-radio -- see radio_table_stats above)
@@ -4054,6 +4058,31 @@ function M._parse_wifi_system_cfg(sys_raw)
 				end
 			end
 
+			-- "DNS Assistance" (fw3_caps 0x8, so only when openUF claimed it; see
+			-- dnsassist.lua). Per WLAN, on 10.6.106:
+			--   wireless.<n>.dns_cache.status=enabled
+			--   wireless.<n>.dns_bypass.status=enabled
+			--   wireless.<n>.dns_bypass.servers=<ip>,<ip>   (Manual mode only)
+			-- Off sends none of it. {servers = nil} is Auto: the controller names
+			-- no fallback server, so dnsassist.lua picks its own. The servers
+			-- become dnsmasq `server=` lines, so each must be a dotted quad; a
+			-- malformed one is named and dropped, and at most two are kept (the
+			-- controller's own limit, API_ERROR_DNS_ASSISTANCE_TOO_MANY_SERVERS).
+			local dns_on
+			if _wire_bool(w["dns_cache.status"]) or _wire_bool(w["dns_bypass.status"]) then
+				dns_on = {}
+				for ip in tostring(w["dns_bypass.servers"] or ""):gmatch("[^,%s]+") do
+					if not util.is_ipv4(ip) then
+						io.stderr:write(("inform: dns assistance: ignoring server %q\n"):format(ip))
+					elseif #(dns_on.servers or {}) < 2 then
+						dns_on.servers = dns_on.servers or {}
+						dns_on.servers[#dns_on.servers + 1] = ip
+					else
+						io.stderr:write(("inform: dns assistance: ignoring third server %s\n"):format(ip))
+					end
+				end
+			end
+
 			-- Private Pre-Shared Keys: several passphrases on one SSID, each
 			-- landing its client on its own VLAN. Pushed only to a device
 			-- claiming wifi_caps 0x100000 (see build_json). Captured on 10.4.57:
@@ -4445,6 +4474,8 @@ function M._parse_wifi_system_cfg(sys_raw)
 					bcfilt_enabled        = _wire_bool(w["bcfilt.status"]),
 					bcfilt_macs           = bcfilt_macs,
 					bcfilt_bypass         = bcfilt_bypass,
+					-- DNS Assistance (dnsassist.lua): nil off, {} Auto, {servers} Manual.
+					dns_assist            = dns_on,
 					-- wireless.<n>.multicast.suppressor: "Multicast Suppression"
 					-- (Settings -> WiFi -> [WLAN] -> Advanced). CONFIRMED live
 					-- 2026-10-27 in the lab, on both band entries of the WLAN, once

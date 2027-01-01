@@ -497,6 +497,9 @@ case "$ACTION" in
 			fi
 			# The controller's reset-button lock (resetbtn.lua).
 			umount /etc/rc.button/reset 2>/dev/null
+			# DNS Assistance's redirect and its own dnsmasq (dnsassist.lua).
+			nft delete table bridge openuf_dnsassist 2>/dev/null
+			[ -s /var/run/openuf-dnsassist.pid ] && kill "$(cat /var/run/openuf-dnsassist.pid)" 2>/dev/null
 			# The former built-in translator's service (before 2026-11-02), and
 			# the veth pair openUF wrote into /etc/config/network for it.
 			if [ -f /etc/init.d/openuf-rrb ]; then

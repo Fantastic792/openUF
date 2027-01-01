@@ -184,6 +184,11 @@ if [ -z "$${IPKG_INSTROOT}" ] && [ "$${PKG_UPGRADE}" != 1 ] \
 	fi
 	# The controller's reset-button lock (resetbtn.lua).
 	umount /etc/rc.button/reset 2>/dev/null || true
+	# DNS Assistance's redirect and its own dnsmasq (dnsassist.lua).
+	nft delete table bridge openuf_dnsassist 2>/dev/null || true
+	if [ -s /var/run/openuf-dnsassist.pid ]; then
+		kill "$$(cat /var/run/openuf-dnsassist.pid)" 2>/dev/null || true
+	fi
 	# Not `[ ] && sed` last: a false test would be this file's status, and a
 	# failing prerm aborts the removal.
 	if [ -f /etc/shells ]; then

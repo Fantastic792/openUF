@@ -2283,6 +2283,33 @@ return {
 		end
 	},
 	{
+		name = "inform json: fw3_caps 0x8 (DNS Assistance) is claimed only on opt-in with dnsmasq installed",
+		fn = function()
+			-- supportsDnsAssistance() is hasFirmware3Capability(8) (10.6.106).
+			local da = inform._dnsassist
+			local orig = da._exists
+			local function json(cfg)
+				inject_sysinfo()
+				local st = {authkey = state.DEFAULT_KEY, inform_url = "http://10.0.0.1:8080/inform",
+					mac = "aa:bb:cc:dd:ee:ff"}
+				return cjson.decode(inform.build_json(st, cfg, ufhw))
+			end
+			local ok, err = pcall(function()
+				da._reset()
+				da._exists = function() return true end
+				assert_eq(json(nil).fw3_caps, 0x2, "no cfg: not claimed")
+				assert_eq(json({config = {}}).fw3_caps, 0x2, "default off: not claimed")
+				assert_eq(json({config = {dns_assistance = true}}).fw3_caps, 0xa, "opted in: claimed")
+				da._reset()
+				da._exists = function() return false end
+				assert_eq(json({config = {dns_assistance = true}}).fw3_caps, 0x2, "no dnsmasq: not claimed")
+			end)
+			da._exists = orig
+			da._reset()
+			if not ok then error(err, 0) end
+		end
+	},
+	{
 		name = "inform json: a Hotspot-2.0-capable hostapd adds fw_caps 0x800000 and fw2_caps 0x80000",
 		fn = function()
 			-- supportHotspot2() is hasFirmwareCapability(0x800000) and

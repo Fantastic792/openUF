@@ -1224,6 +1224,11 @@ M._FEATURES = {
 	-- The lock is a mount, gone with a reboot; a Forget never leaves it on.
 	resetbtn = {boot = function(st) if st.resetbtn_locked then pcall(M._resetbtn.set, true) end end,
 		forget = function() if M._resetbtn then pcall(M._resetbtn.set, false) end end},
+	-- DNS Assistance: the boot step decides what the bcfilt one after it may
+	-- build; the tick takes the redirect down when its dnsmasq is gone.
+	dnsassist = {boot = function(_, cfg) M._dnsassist.supported(cfg) end,
+		tick = function() pcall(M._dnsassist.watch) end,
+		forget = function() if M._dnsassist then pcall(M._dnsassist.reconcile, {}) end end},
 	-- A controller that switched Airtime Fairness off no longer does.
 	airtime = {boot = function(st) M._reapply_airtime(st) end,
 		forget = function() if M._airtime then pcall(M._airtime.set_enabled, true) end end},
@@ -1272,13 +1277,13 @@ end
 -- VLAN ports before the l2guard, a tick the other way round).
 M._FEATURE_ORDER = {
 	tick = {"stun", "neighbours", "scan_job", "rrm", "dfs_reset", "vap_watch", "l2guard",
-		"bcfilt", "backhaul", "uplinkmon", "meshvlan", "guest", "guest_wg", "das", "hairpin",
+		"bcfilt", "dnsassist", "backhaul", "uplinkmon", "meshvlan", "guest", "guest_wg", "das", "hairpin",
 		"usteer", "block", "sched", "rrbguard", "acsguard", "airwatch", "apguard", "net_info", "ledstatus",
 		"selfupdate"},
 	tick_late = {"shaper", "staip"},
 	forget = {"meshvlan", "switchvlan", "usteer", "ucihelper", "l2guard", "guest", "cron",
-		"snmp", "airtime", "led", "block", "shaper", "staip", "resetbtn"},
-	boot = {"block", "bcfilt", "locate", "led", "ledstatus", "airtime", "switchvlan", "l2guard",
+		"snmp", "airtime", "led", "block", "shaper", "staip", "resetbtn", "dnsassist"},
+	boot = {"block", "dnsassist", "bcfilt", "locate", "led", "ledstatus", "airtime", "switchvlan", "l2guard",
 		"meshvlan", "guest", "resetbtn"},
 }
 
