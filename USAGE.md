@@ -2097,7 +2097,7 @@ Both are rewritten on every push like the user SSIDs, neither is reported as a V
 downlink is kept out of the L2 hardening rules (a child's tagged frames and BPDUs cross it by
 design). The per-VLAN bridges need nothing extra on a DSA board: `br-lan.<vid>` sits on top
 of `br-lan`, which is where both backhaul netdevs land. That holds for a profile that names a
-port of `br-lan` as `lan_cpueth` too (since 1.0.10 beta 3); only a `br-lan` that filters VLANs
+port of `br-lan` as `lan_cpueth` too (since 1.0.10 beta 4); only a `br-lan` that filters VLANs
 keeps `<port>.<vid>` there.
 
 A swconfig board needs more, and gets it from `meshvlan.lua` (since 2026-10-18; **a tagged

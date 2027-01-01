@@ -103,21 +103,21 @@ release and may break things.
 - ⚪ WPA-Enterprise and RADIUS MAC login on OpenWrt 24.10 (beta 2)
 - ⚪ The controller shows the WiFi generation a device joined with, also while it is quiet (beta 2)
 - 🧪 A WiFi on a VLAN works on a meshed Xiaomi AX3000T, Cudy AP3000 Outdoor or BT Home Hub 5A, and whichever port
-  the cable is in (since 1.0.10 beta 3)
-- ⚪ Private keys with a VLAN no longer take all WiFi down where the driver cannot do them (since 1.0.10 beta 3)
-- 🧪 After an openUF update the last settings are applied again by themselves (packages only, since 1.0.10 beta 3)
+  the cable is in (since 1.0.10 beta 4)
+- ⚪ Private keys with a VLAN no longer take all WiFi down where the driver cannot do them (since 1.0.10 beta 4)
+- 🧪 After an openUF update the last settings are applied again by themselves (packages only, since 1.0.10 beta 4)
 
 **Coming after beta 2**
-- 🧪 Block DHCP servers on WiFi, an openUF option, off by default (LuCI, the openUF settings, or `block_wifi_dhcp`) (since 1.0.10 beta 3)
+- 🧪 Block DHCP servers on WiFi, an openUF option, off by default (LuCI, the openUF settings, or `block_wifi_dhcp`) (since 1.0.10 beta 4)
 - ✅ Force 40 MHz on 2.4 GHz, an openUF option, off by default (LuCI, the openUF settings, or `force_40mhz_24ghz`):
-  without it a radio set to 40 MHz runs at 20 next to other networks (since 1.0.10 beta 3)
+  without it a radio set to 40 MHz runs at 20 next to other networks (since 1.0.10 beta 4)
 - ✅ LED colour from the controller on a JioRouter AX6000 (JIDU6401 and its sisters): the nearest of seven colours, no
-  brightness (since 1.0.10 beta 3)
+  brightness (since 1.0.10 beta 4)
 - ✅ The controller's support file button (needs TCP port 28082 open on the controller): the AP sends its `openuf support` log, names, addresses and keys already
-  replaced (since 1.0.10 beta 3)
+  replaced (since 1.0.10 beta 4)
 - 🧪 DNS Assistance per WiFi network, off by default (option `dns_assistance`, needs the `dnsmasq` package): a DNS cache
   on the AP with backup servers. Only for networks without a VLAN, IPv4, and clients that use the AP's own DNS server
-  (since 1.0.10 beta 3)
+  (since 1.0.10 beta 4)
 - 🧪 Test and Commit: an AP that a tested change cut off goes back to its old settings by itself. Proven with a push we
   made by hand: our self-hosted controller (10.6.106) fails with an error of its own when it applies a test
 - ⚪ The AP reports its temperature, where the board has a sensor. Our controller (10.6.106) notes the sensor but shows no number
