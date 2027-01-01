@@ -209,6 +209,32 @@ return {
 		end
 	},
 	{
+		name = "state: load says when the file was damaged, which is no Forget",
+		fn = function()
+			local orig, orig_err = state._state_file, io.stderr
+			state._state_file = TMP
+			io.stderr = {write = function() end}
+			local function damaged(body)
+				local f = io.open(TMP, "w"); f:write(body); f:close()
+				return (select(2, state.load()))
+			end
+			local key = string.rep("ab", 16)
+			local ok, err = pcall(function()
+				assert_true(damaged('{"adopted":true,"auth'), "cut off")
+				assert_true(damaged('{"adopted":true,"authkey":"abcd"}'), "a short key")
+				assert_true(damaged('{"adopted":true}'), "adopted without a key")
+				assert_nil(damaged('{"adopted":true,"authkey":"' .. key .. '"}'), "a good one")
+				assert_nil(damaged('{"adopted":false}'), "a real Forget")
+				assert_nil(damaged(""), "an empty file is normal (install.sh)")
+				os.remove(TMP)
+				assert_nil((select(2, state.load())), "no file")
+			end)
+			os.remove(TMP)
+			state._state_file, io.stderr = orig, orig_err
+			if not ok then error(err, 0) end
+		end
+	},
+	{
 		name = "state: sched_vaps_down (the WiFi Blackout Schedule's ledger) round-trips",
 		fn = function()
 			with_tmp(function()

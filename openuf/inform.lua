@@ -1610,7 +1610,7 @@ function M.build_json(st, cfg, ufhw)
 			local failed_is_dropped = sat.failed_is_dropped(
 				M._sysinfo.wifi_driver and M._sysinfo.wifi_driver(ok_if and ifnames[1]))
 			-- Each station's AKM from hostapd, for is_11r below.
-			local akms = {}
+			local akms, gens = {}, {}
 			if #stas > 0 and M._sysinfo.sta_akms_cached then
 				local list = {}
 				for i, sta in ipairs(stas) do
@@ -1619,8 +1619,9 @@ function M.build_json(st, cfg, ufhw)
 							conn = tonumber(sta.connected_sec)}
 					end
 				end
-				local ok_akm, rv_akm = pcall(M._sysinfo.sta_akms_cached, list)
+				local ok_akm, rv_akm, rv_gen = pcall(M._sysinfo.sta_akms_cached, list)
 				if ok_akm and type(rv_akm) == "table" then akms = rv_akm end
+				if ok_akm and type(rv_gen) == "table" then gens = rv_gen end
 			end
 			local noise = noise_by_radio[vap.radio_name]
 			if type(noise) ~= "number" or noise >= 0 then noise = nil end
@@ -1666,7 +1667,7 @@ function M.build_json(st, cfg, ufhw)
 					roam_obs[#roam_obs + 1] = {
 						ifname = ifname, ssid = vap.essid, mac = sta.mac,
 						signal = sta.signal, connected_sec = sta.connected_sec,
-						threshold = vap.roam_assist_rssi,
+						inactive_ms = sta.inactive_ms, threshold = vap.roam_assist_rssi,
 					}
 				end
 				local prev = M._sta_stats_cache[sta.mac]
@@ -1711,6 +1712,7 @@ function M.build_json(st, cfg, ufhw)
 				local sta_state
 				if ps_ok and ps ~= nil then sta_state = ps and 0x10 or 0 end
 
+				local sta_gen = type(sta.mac) == "string" and gens[sta.mac:lower()] or sta.tx_generation
 				sta_table[#sta_table + 1] = {
 					-- On an uplink VAP the one "station" is the parent's downlink
 					-- BSS; serialno names the parent device, which is how the
@@ -1793,11 +1795,11 @@ function M.build_json(st, cfg, ufhw)
 					-- radio_proto left every live client showing "g"/"a" and
 					-- why nss (read directly, no derivation) worked
 					-- immediately: these booleans were the missing piece.
-					is_11n     = sta.tx_generation == "n",
-					is_11ac    = sta.tx_generation == "ac",
-					is_11ax    = sta.tx_generation == "ax",
-					is_11be    = sta.tx_generation == "be",
-					radio_proto = sta.tx_generation or (vap.radio == "na" and "a" or "g"),
+					is_11n     = sta_gen == "n",
+					is_11ac    = sta_gen == "ac",
+					is_11ax    = sta_gen == "ax",
+					is_11be    = sta_gen == "be",
+					radio_proto = sta_gen or (vap.radio == "na" and "a" or "g"),
 					nss         = sta.tx_nss or 1,
 					-- chwidth 0..3 = 20/40/80/160 MHz, from the tx rate's width
 					-- (antoniocosta/unifi-openwrt): without it the client panel
@@ -6367,7 +6369,10 @@ function M._reload_if_changed(st, cfg, last_mtime)
 	-- mac/ip/hostname are populated once at M.run() startup and never
 	-- persisted to state.json -- preserve them across the reload.
 	local mac, ip, hostname = st.mac, st.ip, st.hostname
-	local fresh = M._state.load()
+	local fresh, damaged = M._state.load()
+	-- Not an instruction from anybody (load has said why): keep what is in
+	-- memory, WLANs and all. The next save writes a good file again.
+	if damaged then return mtime end
 	for k in pairs(st) do st[k] = nil end
 	for k, v in pairs(fresh) do st[k] = v end
 	st.mac, st.ip, st.hostname = mac, ip, hostname

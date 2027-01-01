@@ -452,13 +452,17 @@ end
 -- The second result is the set of stations hostapd listed at all, so a
 -- station it listed without an AKM (an open network) can be told from one
 -- it never answered for.
+-- The third is the WiFi generation each station joined with ("n", "ac", "ax",
+-- "be"; nothing for older ones), from hostapd's flags= line. The last frame's
+-- rate is not that: an idle client gets null frames at 6 Mbit/s and would show
+-- as an old one (yesrab/openUF 0fb2618).
 function M.sta_akms(bsses)
-	local out, listed = {}, {}
+	local out, listed, gens = {}, {}, {}
 	local names = {}
 	for _, b in ipairs(bsses or {}) do
 		if b:match("^[%w%-%._]+$") then names[#names + 1] = b end
 	end
-	if #names == 0 then return out, listed end
+	if #names == 0 then return out, listed, gens end
 	local text = M._run_cmd("for b in " .. table.concat(names, " ")
 		.. "; do hostapd_cli -i $b all_sta; done")
 	local cur
@@ -470,9 +474,16 @@ function M.sta_akms(bsses)
 		elseif cur then
 			local akm = line:match("^AKMSuiteSelector=(%S+)")
 			if akm then out[cur] = akm:lower() end
+			local flags = line:match("^flags=(.*)$")
+			if flags then
+				gens[cur] = (flags:find("[EHT]", 1, true) and "be")
+					or (flags:find("[HE]", 1, true) and "ax")
+					or (flags:find("[VHT]", 1, true) and "ac")
+					or (flags:find("[HT]", 1, true) and "n") or nil
+			end
 		end
 	end
-	return out, listed
+	return out, listed, gens
 end
 
 -- A station's AKM is fixed for the life of its association, so it is asked
@@ -483,10 +494,10 @@ end
 -- hide. A station unseen for AKM_IDLE seconds is forgotten.
 M.AKM_IDLE = 300
 M.AKM_START_SLACK = 5
-M._akm_cache = {}   -- [mac] = {bss = ifname, start = s, akm = akm|false, seen = s}
+M._akm_cache = {}   -- [mac] = {bss = ifname, start = s, akm = akm|false, gen = gen|nil, seen = s}
 
 -- stas: {{mac = , bss = , conn = connected seconds}, ...}. Returns sta_akms'
--- map for those stations, running hostapd_cli only on BSSes that hold a
+-- map and generations for those stations, running hostapd_cli only on BSSes that hold a
 -- station with no current answer.
 function M.sta_akms_cached(stas)
 	local now_up = M.uptime()
@@ -495,40 +506,41 @@ function M.sta_akms_cached(stas)
 		for _, s in ipairs(stas) do
 			if not want[s.bss] then want[s.bss] = true; bsses[#bsses + 1] = s.bss end
 		end
-		return (M.sta_akms(bsses))
+		local akms, _, gens = M.sta_akms(bsses)
+		return akms, gens or {}
 	end
 	local cache = M._akm_cache
 	for mac, e in pairs(cache) do
 		if e.seen + M.AKM_IDLE < now_up then cache[mac] = nil end
 	end
-	local out = {}
+	local out, out_gen = {}, {}
 	for _, s in ipairs(stas) do
 		local mac = s.mac:lower()
 		local e = cache[mac]
 		if e and s.conn and e.bss == s.bss
 			and math.abs(now_up - s.conn - e.start) <= M.AKM_START_SLACK then
 			e.seen = now_up
-			out[mac] = e.akm or nil
+			out[mac], out_gen[mac] = e.akm or nil, e.gen
 		elseif not want[s.bss] then
 			want[s.bss] = true; bsses[#bsses + 1] = s.bss
 		end
 	end
-	if #bsses == 0 then return out end
-	local akms, listed = M.sta_akms(bsses)
-	listed = listed or {}
+	if #bsses == 0 then return out, out_gen end
+	local akms, listed, gens = M.sta_akms(bsses)
+	listed, gens = listed or {}, gens or {}
 	for _, s in ipairs(stas) do
 		if want[s.bss] then
 			local mac = s.mac:lower()
-			out[mac] = akms[mac]
+			out[mac], out_gen[mac] = akms[mac], gens[mac]
 			-- Only an answer hostapd gave is kept: a station it did not list
 			-- (it failed, or the station came after iw's read) is asked again.
 			if listed[mac] and s.conn then
 				cache[mac] = {bss = s.bss, start = now_up - s.conn,
-					akm = akms[mac] or false, seen = now_up}
+					akm = akms[mac] or false, gen = gens[mac], seen = now_up}
 			end
 		end
 	end
-	return out
+	return out, out_gen
 end
 
 -- AKM suites that use Fast BSS Transition (IEEE 802.11-2020 table 9-151:
@@ -1025,13 +1037,19 @@ M._eap_supported_cache = nil
 -- This answers one question -- should apply_config warn? -- because a device
 -- running a basic wpad brings the BSS up and then authenticates nobody, with
 -- nothing logged anywhere. Both halves are needed: the generator must know the
--- server options (ap.uc, iface_authentication_server) and the binary must
--- carry the RADIUS client.
+-- server options (ap.uc, iface_authentication_server; hostapd.sh up to 24.10)
+-- and the binary must carry the RADIUS client.
 function M.eap_supported()
 	if M._eap_supported_cache ~= nil then return M._eap_supported_cache end
 	local found = false
 	local gen = M._read_file("/usr/share/ucode/wifi/ap.uc")
-	if gen and gen:find("auth_server_addr", 1, true) then
+	local knows
+	if gen then
+		knows = gen:find("auth_server_addr", 1, true)
+	else
+		knows = (M._read_file("/lib/netifd/hostapd.sh") or ""):find("append_auth_server", 1, true)
+	end
+	if knows then
 		found = M._run_cmd("grep -qF 'auth_server_addr' /usr/sbin/hostapd && echo yes")
 			:find("yes", 1, true) ~= nil
 	end

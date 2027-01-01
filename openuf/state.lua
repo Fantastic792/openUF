@@ -142,6 +142,7 @@ local TYPED = {
 	-- the board shipped it (DSA). Without them restore() has nothing to put
 	-- back and the board keeps openUF's VLAN config forever.
 	swvlan_backup             = "table",
+	swvlan_added              = "table",  -- what openUF put into stock sections
 	dsa_brlan_ports           = "table",
 	-- Commit-confirm for a switch VLAN push ({at, fails}), until a controller
 	-- reply confirms it (mainloop.lua _swvlan_rollback).
@@ -236,6 +237,8 @@ end
 
 -- Load state from disk. Missing file returns defaults. Applies security
 -- invariant: resets authkey if adopted == false.
+-- Second result: true when the file was damaged (not JSON, or adopted without
+-- a usable key), which is not the controller forgetting the AP.
 function M.load()
 	local raw = read_raw(M._state_file)
 	M._seen[M._state_file] = raw or false
@@ -250,11 +253,12 @@ function M.load()
 		-- it must not be silent, because from the controller's side it is
 		-- indistinguishable from a factory reset. An EMPTY file is normal
 		-- (install.sh --bootstrap-adopt pre-creates one) and says nothing.
-		if type(raw) == "string" and raw:match("%S") then
+		local damaged = type(raw) == "string" and raw:match("%S") ~= nil or nil
+		if damaged then
 			io.stderr:write("state: " .. M._state_file .. " is not valid JSON -- "
 				.. "starting from defaults; the device will appear unadopted\n")
 		end
-		return defaults()
+		return defaults(), damaged
 	end
 
 	local st = defaults()
@@ -287,12 +291,13 @@ function M.load()
 	for i, e in ipairs(entries) do st.blocked_stas[i] = e[2] end
 
 	-- Security invariant: never use a custom key when not adopted
+	local damaged
 	if not st.adopted then
 		st.authkey = M.DEFAULT_KEY
-	elseif not st.authkey:match("^%x+$") or #st.authkey ~= 32 then
+	elseif type(tbl.authkey) ~= "string" or not st.authkey:match("^%x+$") or #st.authkey ~= 32 then
 		-- An AES-128 key is 32 hex digits; anything else cannot encrypt an
 		-- inform. Said out loud: the controller will see a key it never gave.
-		io.stderr:write("state: " .. M._state_file .. " authkey is not 32 hex digits -- "
+		io.stderr:write("state: " .. M._state_file .. " authkey is missing or not 32 hex digits -- "
 			.. "using the default key; the device will need adopting again\n")
 		st.authkey = M.DEFAULT_KEY
 		-- And unadopted with it. "Adopted, on the default key" is a state
@@ -300,9 +305,10 @@ function M.load()
 		-- while adopted is false, so the device informed on the default key
 		-- for good and every re-adoption was ignored.
 		st.adopted = false
+		damaged = true
 	end
 
-	return st
+	return st, damaged
 end
 
 -- Save state to disk. Creates the parent directory only if the first write

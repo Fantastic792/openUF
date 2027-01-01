@@ -645,9 +645,48 @@ local SECURITY_MAP = {
 -- entry at every space. hostapd refuses the leftover word as a line and the
 -- whole radio stays down (antoniocosta/unifi-openwrt b552aa3), so such a line
 -- is left out there and OpenWrt's own default stays.
+local function shell_wifi_scripts()
+	return not M._read_file("/usr/share/ucode/wifi/ap.uc")
+		and M._read_file("/lib/netifd/hostapd.sh") ~= nil
+end
+
+-- The names hostapd.sh reads. 25.12's schema has them as aliases of the ones
+-- apply_config writes; the shell scripts ignore those without a word, so a
+-- WPA-Enterprise WLAN came up with no RADIUS server (jonasevcik/openUF 95e2fc7).
+local SHELL_NAMES = {
+	auth_server_addr             = "auth_server",
+	auth_server_port             = "auth_port",
+	auth_server_shared_secret    = "auth_secret",
+	acct_server_addr             = "acct_server",
+	acct_server_port             = "acct_port",
+	acct_server_shared_secret    = "acct_secret",
+	radius_acct_interim_interval = "acct_interval",
+	nas_identifier               = "nasid",
+	okc                          = "auth_cache",
+}
+local function shell_options(extra, ssid, eap_bss)
+	for new, old in pairs(SHELL_NAMES) do
+		if extra[new] ~= nil then
+			if extra[old] == nil then extra[old] = extra[new] end
+			extra[new] = nil
+		end
+	end
+	-- The script joins client and secret itself, on an Enterprise BSS only.
+	if extra.radius_das_client then
+		local client, secret = tostring(extra.radius_das_client):match("^(%S+) (.+)$")
+		if eap_bss and client then
+			extra.dae_client, extra.dae_secret = client, secret
+			extra.dae_port = extra.radius_das_port
+		else
+			io.stderr:write(("openuf: %s: this OpenWrt has RADIUS Dynamic Authorization "
+				.. "on WPA-Enterprise WLANs only -- not set\n"):format(tostring(ssid)))
+		end
+		extra.radius_das_client, extra.radius_das_port = nil, nil
+	end
+end
+
 local function add_bss_option(extra, line)
-	if line:find("%s") and not M._read_file("/usr/share/ucode/wifi/ap.uc")
-		and M._read_file("/lib/netifd/hostapd.sh") then
+	if line:find("%s") and shell_wifi_scripts() then
 		io.stderr:write(("ucihelper: hostapd option %s left out: this OpenWrt's wifi "
 			.. "scripts cannot carry a value with a space\n"):format(line:match("^[^=]*")))
 		return
@@ -2845,6 +2884,8 @@ function M.apply_config(resp, cfg, opts)
 			-- every client, every hour. UniFi firmware writes 0 (vulturm/openUF
 			-- 761a245, read off a U7 Lite and a U7 In-Wall).
 			if eap_bss then extra.eap_reauth_period = "0" end
+			-- hostapd.sh takes the server options on every auth type.
+			local shell_wifi = shell_wifi_scripts()
 			if vap.radius then
 				local function servers(list, kind, addr_opt, port_opt, secret_opt, raw)
 					local first = list and list[1]
@@ -2877,7 +2918,7 @@ function M.apply_config(resp, cfg, opts)
 					end
 				end
 				servers(vap.radius.auth, "authentication", "auth_server_addr",
-					"auth_server_port", "auth_server_shared_secret", not eap_bss)
+					"auth_server_port", "auth_server_shared_secret", not (eap_bss or shell_wifi))
 				servers(vap.radius.acct, "accounting", "acct_server_addr",
 					"acct_server_port", "acct_server_shared_secret")
 				if vap.radius.interim_interval then
@@ -3266,6 +3307,7 @@ function M.apply_config(resp, cfg, opts)
 				end
 			end
 
+			if shell_wifi then shell_options(extra, vap.ssid, eap_bss) end
 			local section = M.wlan_add(vap.radio, vap.ssid, vap.security,
 				vap.x_passphrase, extra, network, vap.wlanconf_id, vap.pairwise,
 				wcursor)

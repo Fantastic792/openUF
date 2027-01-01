@@ -2723,6 +2723,52 @@ return {
 		end
 	},
 	{
+		-- 24.10's hostapd.sh declares auth_server, auth_port, dae_client and so on and
+		-- ignores the 25.12 names without a word (openwrt-24.10 hostapd.sh).
+		name = "ucihelper: RADIUS options take the names the shell wifi scripts read (24.10)",
+		fn = function()
+			with_ucihelper(function(db)
+				local saved, err_out, said = ucihelper._read_file, io.stderr, {}
+				ucihelper._read_file = function(p)
+					if p == "/usr/share/ucode/wifi/ap.uc" then return nil end
+					if p == "/lib/netifd/hostapd.sh" then return "append_auth_server() {" end
+					return saved(p)
+				end
+				io.stderr = {write = function(_, t) said[#said + 1] = t end}
+				local ok, err = pcall(ucihelper.apply_config, {radio_table = {}, vap_table = {
+					{ssid = "corp", radio = "radio0", security = "wpa2-enterprise", okc = true,
+					 radius = {auth = {{ip = "192.0.2.10", port = "1812", secret = "s e c"}},
+						acct = {{ip = "192.0.2.12", port = "1813", secret = "b"}},
+						interim_interval = "600", nas_id = "ap",
+						das = {relay = true, client = "192.0.2.10", secret = "hop it", port = "3801"}}},
+					{ssid = "guest", radio = "radio0", security = "open", mac_auth = true,
+					 radius = {auth = {{ip = "192.0.2.10", port = "1812", secret = "a"}}, acct = {},
+						das = {client = "192.0.2.11", secret = "x", port = "3802"}}},
+				}}, nil)
+				ucihelper._read_file, io.stderr = saved, err_out
+				assert_true(ok, tostring(err))
+				local s = db.wireless.openuf_radio0_corp
+				assert_eq(table.concat(s.auth_server or {}, " "), "192.0.2.10", "auth_server")
+				assert_eq(s.auth_port, "1812"); assert_eq(s.auth_secret, "s e c")
+				assert_eq(table.concat(s.acct_server or {}, " "), "192.0.2.12", "acct_server")
+				assert_eq(s.acct_port, "1813"); assert_eq(s.acct_secret, "b")
+				assert_eq(s.acct_interval, "600"); assert_eq(s.nasid, "ap"); assert_eq(s.auth_cache, "1")
+				-- the script joins client and secret itself
+				assert_eq(s.dae_client, "127.0.0.1"); assert_eq(s.dae_secret, "hop it"); assert_eq(s.dae_port, "3801")
+				for _, k in ipairs({"auth_server_addr", "auth_server_port", "auth_server_shared_secret",
+						"acct_server_addr", "nas_identifier", "okc", "radius_das_client", "radius_das_port"}) do
+					assert_nil(s[k], k)
+				end
+				local g = db.wireless.openuf_radio0_guest
+				assert_eq(table.concat(g.auth_server or {}, " "), "192.0.2.10", "the script takes servers on an open WLAN too")
+				-- raw lines come last, so a MAC filter's own macaddr_acl does not win
+				assert_eq(table.concat(g.hostapd_bss_options, ","), "macaddr_acl=2", "no raw server lines")
+				assert_nil(g.dae_client, "the script has this on Enterprise WLANs only")
+				assert_contains(table.concat(said), "Dynamic Authorization", "and it is said")
+			end)
+		end
+	},
+	{
 		name = "ucihelper: an EAP vap gets its RADIUS servers and no passphrase",
 		fn = function()
 			with_ucihelper(function(db)

@@ -330,6 +330,31 @@ return {
 		end
 	},
 	{
+		name = "sysinfo: sta_akms() also tells the WiFi generation each station joined with",
+		fn = function()
+			local function sta(n, flags) return "00:00:5e:00:53:4" .. n .. "\nflags=[AUTH][ASSOC]" .. flags .. "\n" end
+			with_fixtures({}, {["all_sta"] = sta(1, "[WMM][HT]") .. sta(2, "[WMM][HT][VHT]")
+				.. sta(3, "[HT][VHT][HE]") .. sta(4, "[HT][VHT][HE][EHT]") .. sta(5, "[WMM]")}, function()
+				local _, _, g = sysinfo.sta_akms({"phy0-ap0"})
+				local m = "00:00:5e:00:53:4"
+				assert_eq(g[m .. 1], "n"); assert_eq(g[m .. 2], "ac"); assert_eq(g[m .. 3], "ax")
+				assert_eq(g[m .. 4], "be"); assert_nil(g[m .. 5], "older than WiFi 4")
+				sysinfo._akm_cache = {}
+				local up = sysinfo.uptime
+				sysinfo.uptime = function() return 1000 end
+				local stas = {{mac = m .. 3, bss = "phy0-ap0", conn = 50}}
+				local _, first = sysinfo.sta_akms_cached(stas)
+				local real, asked = sysinfo._run_cmd, 0
+				sysinfo._run_cmd = function(c) asked = asked + 1; return real(c) end
+				local _, again = sysinfo.sta_akms_cached(stas)
+				sysinfo._run_cmd, sysinfo.uptime, sysinfo._akm_cache = real, up, {}
+				assert_eq(first[m .. 3], "ax", "asked")
+				assert_eq(again[m .. 3], "ax", "remembered")
+				assert_eq(asked, 0, "without asking again")
+			end)
+		end
+	},
+	{
 		name = "sysinfo: sta_akms_cached() asks hostapd once per association",
 		fn = function()
 			local files = {["/proc/uptime"] = "1000.00 0\n"}
@@ -1404,6 +1429,13 @@ return {
 				assert_eq(#cmds, 0, "and hostapd is not even searched")
 				assert_false(probe("let x = 'psk-sae';", true),
 					"a generator without the server options -> not supported")
+				sysinfo._eap_supported_cache = nil
+				sysinfo._read_file = function(path)
+					if path == "/lib/netifd/hostapd.sh" then return "append_auth_server() {" end
+				end
+				sysinfo._run_cmd = function() return "yes\n" end
+				assert_true(sysinfo.eap_supported(), "24.10's shell scripts")
+				sysinfo._eap_supported_cache = false
 				sysinfo._read_file = function() error("probed twice") end
 				assert_false(sysinfo.eap_supported(), "cached")
 			end)

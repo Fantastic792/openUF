@@ -1498,8 +1498,14 @@ return {
 				inform_url = "http://10.0.0.1:8080/inform", mac = "aa:bb:cc:dd:ee:ff",
 				ip = "192.168.1.100", hostname = "testap",
 			}
+			local stations = inform._sysinfo.sta_table
+			inform._sysinfo.sta_table = function(...)
+				local t = stations(...)
+				for _, s in ipairs(t) do s.inactive_ms = 20000 end
+				return t
+			end
 			local d = cjson.decode(inform.build_json(st, {config = {roam_assist_diff_db = 6}}, ufhw))
-			inform._roamassist = orig
+			inform._roamassist, inform._sysinfo.sta_table = orig, stations
 			assert_eq(#seen, 2, "both stations observed")
 			local by_mac = {}
 			for _, o in ipairs(seen) do by_mac[o.mac] = o end
@@ -1508,6 +1514,7 @@ return {
 			assert_eq(o.ssid, "test", "vap essid")
 			assert_eq(o.signal, -75, "signal")
 			assert_eq(o.connected_sec, 42, "connected time")
+			assert_eq(o.inactive_ms, 20000, "how long it has been silent")
 			assert_eq(o.threshold, -70, "the vap's threshold")
 			assert_true(type(seen_now) == "number", "a clock")
 			assert_eq(seen_opts.diff_db, 6, "conf override passed through")

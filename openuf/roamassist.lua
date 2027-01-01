@@ -71,6 +71,7 @@ M.DEFAULT_DIFF_DB  = 8      -- candidate must be this much louder
 M.BELOW_HOLD       = 30     -- s below threshold before acting
 M.MIN_CONNECTED    = 60     -- s associated before acting
 M.COOLDOWN         = 120    -- s between actions on one client
+M.SILENT_MS        = 15000  -- a client silent this long is asleep: not asked (antoniocosta/unifi-openwrt 745452e)
 M.GRACE            = 10     -- s from the BTM request to the disassociation
 M.BAN_MS           = 30000  -- hostapd ban on the source BSS after it
 M.RECHECK          = 30     -- s between looks for a better AP, per client
@@ -220,6 +221,7 @@ function M.tick(observations, now, opts)
 				and (tonumber(o.connected_sec) or 0) >= M.MIN_CONNECTED
 				and (cs.acted_at == nil or now - cs.acted_at >= M.COOLDOWN)
 				and (cs.checked_at == nil or now - cs.checked_at >= M.RECHECK)
+				and (tonumber(o.inactive_ms) or 0) < M.SILENT_MS
 				and cs.refused_on ~= o.ifname then
 				if nodes == nil then
 					nodes = {}

@@ -117,6 +117,21 @@ return {
 		end
 	},
 	{
+		-- Its last signal is old, and a sleeping phone does not hear the request:
+		-- GRACE later it would be disconnected for not answering.
+		name = "roamassist: a silent client gets no request until it talks again",
+		fn = function()
+			with_ra(sticky(), function(cmds)
+				local o = obs()
+				o.inactive_ms = ra.SILENT_MS + 1
+				assert_eq(run_until_decided(o, 1000), 0, "silent: left alone")
+				assert_eq(#cmds, 0, "nothing sent")
+				o.inactive_ms = 200
+				assert_eq(ra.tick({o}, 1000 + ra.BELOW_HOLD + 1), 1, "it talks: asked at once")
+			end)
+		end
+	},
+	{
 		name = "roamassist: a far client with no better AP is never touched",
 		fn = function()
 			local clients = {[FAR] = {

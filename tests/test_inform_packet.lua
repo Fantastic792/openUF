@@ -5918,6 +5918,27 @@ return {
 		end
 	},
 	{
+		name = "inform: a damaged state.json read while running changes nothing",
+		fn = function()
+			local o = {r = inform._run_cmd, f = inform._read_file, s = inform._state, g = inform._forget_controller}
+			local forgot = false
+			inform._run_cmd = function() return "" end
+			inform._read_file = function() return '{"adopted":tr' end
+			inform._state = {
+				_state_file = "/etc/openuf/state.json",
+				load = function() return {adopted = false, authkey = "default"}, true end,
+			}
+			inform._forget_controller = function() forgot = true end
+			local st = {adopted = true, authkey = "mine"}
+			local token = inform._reload_if_changed(st, nil, "an-older-token")
+			inform._run_cmd, inform._read_file, inform._state, inform._forget_controller = o.r, o.f, o.s, o.g
+			assert_eq(st.adopted, true, "still adopted")
+			assert_eq(st.authkey, "mine", "same key")
+			assert_false(forgot, "the WLANs stay up")
+			assert_eq(token, '{"adopted":tr', "and the file is not read again every heartbeat")
+		end
+	},
+	{
 		name = "inform: _sync_bootstrap_account is a no-op without a configured user",
 		fn = function()
 			local calls = {}
