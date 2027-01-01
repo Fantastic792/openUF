@@ -54,6 +54,7 @@ local backhaul  = _require_sibling("backhaul")
 local meshvlan  = _require_sibling("meshvlan")
 local assoctrack = _require_sibling("assoctrack")
 local staip      = _require_sibling("staip")
+local resetbtn   = _require_sibling("resetbtn")
 local satisfaction = _require_sibling("satisfaction")
 local minrssi   = _require_sibling("minrssi")
 local loadbalance = _require_sibling("loadbalance")
@@ -108,6 +109,7 @@ M._backhaul   = backhaul
 M._meshvlan   = meshvlan
 M._assoctrack = assoctrack
 M._staip      = staip
+M._resetbtn   = resetbtn
 M._satisfaction = satisfaction
 M._stun      = stun
 M._rrbguard  = rrbguard
@@ -4862,6 +4864,7 @@ local RECOGNIZED_SYSTEM_CFG = {
 	-- deliberately NOT here: the pushed account does not exist and the jobs
 	-- run as root, so the key stays in the ledger as ignored.
 	"^system%.timezone$",
+	"^system%.resetbtn$",  -- the reset button lock (resetbtn.lua)
 	"^locale%.timezone$",
 	"^ntpclient%.status$",
 	"^ntpclient%.%d+%.",
@@ -5565,6 +5568,11 @@ function M.handle_response(json_str, st, cfg)
 				if not ok_sc then stage_failed("sysconf", err_sc) end
 			end
 
+			if M._resetbtn and want("resetbtn") then
+				local ok_rb, err_rb = pcall(M._apply_resetbtn, st, sys_raw)
+				if not ok_rb then stage_failed("resetbtn", err_rb) end
+			end
+
 			-- SNMP Monitoring onto net-snmp (snmp.lua). Off is the block missing
 			-- from a full system_cfg -- one carrying ebtables.status -- so a
 			-- partial push never turns it off. The ledger goes to state.json.
@@ -5932,6 +5940,14 @@ function M.handle_response(json_str, st, cfg)
 	end
 
 	return false
+end
+
+-- The reset-button lock of a push, kept in st for the next start.
+function M._apply_resetbtn(st, sys_raw)
+	local locked = M._resetbtn.parse(sys_raw)
+	if locked == nil then return end
+	st.resetbtn_locked = locked or nil
+	M._resetbtn.set(locked)
 end
 
 -- The WLAN options the controller last pushed were built with the plugins

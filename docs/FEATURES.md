@@ -108,6 +108,8 @@ release and may break things.
 - 🧪 After an openUF update the last settings are applied again by themselves (packages only, next beta)
 
 **Coming after beta 2**
+- 🧪 The controller's reset button lock: pressing the button does nothing while it is on. Forget, or removing openUF, unlocks it;
+  holding the button while the router starts (OpenWrt's failsafe mode) still works (next beta; the lock tried in a VM, not yet from a controller)
 - 🧪 Test and Commit: an AP that a tested change cut off goes back to its old settings by itself. Proven with a push we
   made by hand: our self-hosted controller (10.6.106) fails with an error of its own when it applies a test
 - ⚪ The controller gets the AP's temperature, where the board has a sensor

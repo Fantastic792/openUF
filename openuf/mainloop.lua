@@ -1218,6 +1218,9 @@ M._FEATURES = {
 	end},
 	-- The device's own snmpd back, when the controller's SNMP setting took it over.
 	snmp = {forget = function(prev) if M._snmp then pcall(M._snmp.restore_if_owned, prev) end end},
+	-- The lock is a mount, gone with a reboot; a Forget never leaves it on.
+	resetbtn = {boot = function(st) if st.resetbtn_locked then pcall(M._resetbtn.set, true) end end,
+		forget = function() if M._resetbtn then pcall(M._resetbtn.set, false) end end},
 	-- A controller that switched Airtime Fairness off no longer does.
 	airtime = {boot = function(st) M._reapply_airtime(st) end,
 		forget = function() if M._airtime then pcall(M._airtime.set_enabled, true) end end},
@@ -1271,9 +1274,9 @@ M._FEATURE_ORDER = {
 		"selfupdate"},
 	tick_late = {"shaper", "staip"},
 	forget = {"meshvlan", "switchvlan", "usteer", "ucihelper", "l2guard", "guest", "cron",
-		"snmp", "airtime", "led", "block", "shaper", "staip"},
+		"snmp", "airtime", "led", "block", "shaper", "staip", "resetbtn"},
 	boot = {"block", "bcfilt", "locate", "led", "ledstatus", "airtime", "switchvlan", "l2guard",
-		"meshvlan", "guest"},
+		"meshvlan", "guest", "resetbtn"},
 }
 
 -- Runs one phase's hooks in that phase's order.

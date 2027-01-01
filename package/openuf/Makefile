@@ -182,6 +182,8 @@ if [ -z "$${IPKG_INSTROOT}" ] && [ "$${PKG_UPGRADE}" != 1 ] \
 		sed -i '/^ubnt:/d' /etc/passwd /etc/shadow
 		sed -i "/^openuf:[^:]*:$$_gid:/d" /etc/group
 	fi
+	# The controller's reset-button lock (resetbtn.lua).
+	umount /etc/rc.button/reset 2>/dev/null || true
 	# Not `[ ] && sed` last: a false test would be this file's status, and a
 	# failing prerm aborts the removal.
 	if [ -f /etc/shells ]; then

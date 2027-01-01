@@ -313,6 +313,7 @@ local test_files = {
 	"tests/test_plugins.lua",
 	"tests/test_rrb_unifi_compat.lua",
 	"tests/test_support_scrub.lua",
+	"tests/test_resetbtn.lua",
 }
 
 do

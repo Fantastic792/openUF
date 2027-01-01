@@ -495,6 +495,8 @@ case "$ACTION" in
 				"$INIT_SCRIPT" disable 2>/dev/null
 				rm -f "$INIT_SCRIPT"
 			fi
+			# The controller's reset-button lock (resetbtn.lua).
+			umount /etc/rc.button/reset 2>/dev/null
 			# The former built-in translator's service (before 2026-11-02), and
 			# the veth pair openUF wrote into /etc/config/network for it.
 			if [ -f /etc/init.d/openuf-rrb ]; then
