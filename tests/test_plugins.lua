@@ -449,6 +449,29 @@ return {
 		end
 	},
 	{
+		name = "inform: switching a width option applies the last push again at that start",
+		fn = function()
+			OPENUF_TEST_MODE = true
+			local inform = dofile("openuf/inform.lua")
+			local o_state, o_plug, o_self = inform._state, inform._plugins, inform._selfupdate
+			inform._state = setmetatable({save = function() end,
+				kept_push = function() return "aaa.1.ssid=x\n" end}, {__index = o_state})
+			inform._plugins, inform._selfupdate = {fingerprint = function() return "" end}, {}
+			local s = {adopted = true, cfgversion = "v1"}
+			local function start(config)
+				inform._apply_again = nil
+				inform._reconcile_plugins(s, {config = config})
+				return inform._apply_again ~= nil
+			end
+			assert_false(start({}), "nothing changed")
+			assert_true(start({force_40mhz_24ghz = true}), "switched on")
+			assert_false(start({force_40mhz_24ghz = true}), "once")
+			assert_true(start({honour_controller_width = true}), "another one")
+			assert_true(start({}), "and off again")
+			inform._state, inform._plugins, inform._selfupdate = o_state, o_plug, o_self
+		end
+	},
+	{
 		name = "inform: the first start of another openUF version applies the last push again, once",
 		fn = function()
 			-- A fix in what a push writes did nothing on an updated AP until

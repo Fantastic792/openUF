@@ -3748,6 +3748,44 @@ Wiphy phy2
 		end
 	},
 	{
+		-- sahin2859 in yesrab/openUF issue 22: with neighbours near, hostapd
+		-- runs a 40 MHz 2.4 GHz radio at 20 unless noscan is set.
+		name = "ucihelper: force_ht40 sets noscan on a 40 MHz 2.4 GHz radio only, and takes back only its own",
+		fn = function()
+			with_ucihelper(function(db)
+				ucihelper._popen = function() return JIDU6101_IW_PHY end
+				seed_radios({"radio0", "radio1"})
+				local c = ucihelper._uci.cursor()
+				c:set("wireless", "radio0", "band", "2g")
+				c:set("wireless", "radio1", "band", "5g")
+				local r0 = db.wireless.radio0
+				local function run(radio, width, on)
+					ucihelper.rf_config(radio, width, radio == "radio1" and 36 or 6, nil, nil, nil,
+						nil, nil, nil, nil, {force_ht40 = on})
+				end
+				run("radio0", "HT40", false)
+				assert_nil(r0.noscan, "off is the default")
+				run("radio0", "HT40", true)
+				assert_eq(r0.noscan, "1", "40 MHz asked for, and kept next to neighbours")
+				assert_eq(r0.openuf_noscan, "1", "marked as ours")
+				run("radio0", "HT20", true)
+				assert_nil(r0.noscan, "20 MHz needs none")
+				run("radio0", "HT40", true)
+				run("radio0", "HT40", false)
+				assert_nil(r0.noscan, "switched off"); assert_nil(r0.openuf_noscan)
+				r0.noscan = "1"
+				run("radio0", "HT40", true); run("radio0", "HT40", false)
+				assert_eq(r0.noscan, "1", "the user's own stays")
+				run("radio1", "HT40", true)
+				assert_nil(db.wireless.radio1.noscan, "not on 5 GHz")
+				r0.noscan = nil
+				run("radio0", "HT40", true)
+				ucihelper.forget()
+				assert_nil(r0.noscan, "a Forget takes ours back"); assert_nil(r0.openuf_noscan)
+			end)
+		end
+	},
+	{
 		name = "ucihelper: a country override programs the driver but reports the controller's",
 		fn = function()
 			with_ucihelper(function(db)

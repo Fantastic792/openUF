@@ -283,6 +283,11 @@ return view.extend({
 		o.default = '0';
 		o.rmempty = false;
 
+		o = s.taboption('features', form.Flag, 'force_40mhz_24ghz', _('Force 40 MHz on 2.4 GHz'),
+			_('Only matters when the controller is set to 40 MHz for 2.4 GHz. On: the radio stays at 40 MHz even when it hears other networks. This takes most of the 2.4 GHz band from everyone nearby, and is often slower when neighbours are busy. Off: the radio drops to 20 MHz next to other networks, as the WiFi rules say.'));
+		o.default = '0';
+		o.rmempty = false;
+
 		o = s.taboption('features', form.Flag, 'controller_updates', _('Update openUF from the controller'),
 			_('On: when a newer openUF is in this router\'s package feed, the controller offers an update for this access point, and its Update button installs openUF. The controller shows a UniFi version number, not openUF\'s. Its automatic updates count too, so a faulty openUF release could reach every access point in one night. An update that does not work is undone. Off: that button installs nothing.'));
 		o.default = '0';

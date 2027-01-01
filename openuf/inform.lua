@@ -5961,6 +5961,10 @@ function M._reconcile_plugins(st, cfg)
 	if not plugins then return end
 	local ok, fp = pcall(plugins.fingerprint, cfg)
 	if not ok then return end
+	-- The owner's options that change how a push is written count too.
+	for _, o in ipairs({"honour_controller_width", "force_40mhz_24ghz"}) do
+		if cfg and cfg.config and cfg.config[o] then fp = fp .. "+" .. o end
+	end
 	if fp ~= (st.plugins_fp or "") then
 		M._ask_again(st)
 		st.plugins_fp = fp

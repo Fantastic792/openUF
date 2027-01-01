@@ -2070,6 +2070,18 @@ function M.rf_config(radio, htmode, chan, txpwr, minrssi_enabled, minrssi_raw, r
 				radio, requested, clamped))
 		end
 		cursor:set("wireless", radio, "htmode", clamped)
+		-- openuf.main.force_40mhz_24ghz: hostapd falls back to 20 MHz next to
+		-- other networks unless noscan is set. A noscan of the user's own stays.
+		local ours = cursor:get("wireless", radio, "openuf_noscan") == "1"
+		if band == "ng" and type(opts) == "table" and opts.force_ht40 and clamped:match("40$") then
+			if not ours and cursor:get("wireless", radio, "noscan") ~= "1" then
+				cursor:set("wireless", radio, "noscan", "1")
+				cursor:set("wireless", radio, "openuf_noscan", "1")
+			end
+		elseif ours then
+			cursor:delete("wireless", radio, "noscan")
+			cursor:delete("wireless", radio, "openuf_noscan")
+		end
 	end
 	if acspin then
 		-- ACS failed for one width and country. With another one it may work,
@@ -2708,6 +2720,7 @@ function M.apply_config(resp, cfg, opts)
 				radio.country, cfg and cfg.radio,
 				{force_wifi4 = iot_by_radio[radio.name] or false,
 				 honour_width = (cfg and cfg.config and cfg.config.honour_controller_width) or false,
+				 force_ht40 = (cfg and cfg.config and cfg.config.force_40mhz_24ghz) or false,
 				 maxsta = radio.loadbalance_maxsta,
 				 country_beacon = country_beacon_by_radio[radio.name],
 				 acs_exclude_dfs = radio.acs_exclude_dfs,
@@ -3522,6 +3535,7 @@ end
 -- markers, deleted only where the marker is.
 local FORGET_RADIO_OPTS  = {"minrssi_enabled", "minrssi_rssi", "loadbalance_maxsta"}
 local FORGET_RADIO_STAMP = {
+	openuf_noscan = {"noscan"},
 	openuf_minrssi = {"rssi_reject_assoc_rssi", "rssi_ignore_probe_request"},
 	openuf_rates   = {"basic_rate", "supported_rates", "legacy_rates", "beacon_rate"},
 }

@@ -230,6 +230,12 @@ config = {
 	-- (WiFi -> Default WiFi Speeds, or per AP) if you want it with this on.
 	honour_controller_width = false,
 
+	-- 40 MHz on 2.4 GHz: when the controller asks for it, the radio still runs at
+	-- 20 MHz as long as it hears other networks (the 802.11 rule). true keeps it
+	-- at 40 MHz. That takes most of the 2.4 GHz band from everybody near, and
+	-- with busy neighbours it is often slower, not faster.
+	force_40mhz_24ghz = false,
+
 	-- Uplink Connectivity Monitor: SSIDs go off the air while the uplink is
 	-- unreachable (uplinkmon.lua). nil = follow the controller's site setting;
 	-- true/false forces it. uplink_monitor_host: what to ping (default: the
