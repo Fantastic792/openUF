@@ -7065,38 +7065,35 @@ Wiphy phy1
 		end
 	},
 	{
-		name = "ucihelper: mac_vlan_fdb_shell clears an override client's old entries, and only those",
+		name = "ucihelper: roam_fdb_shell makes a joining client local once on the bridge under a VLAN WiFi",
 		fn = function()
-			local dir = os.tmpname(); os.remove(dir); os.execute("mkdir -p " .. dir)
+			local dir = os.tmpname(); os.remove(dir)
 			local function put(name, body)
 				local f = assert(io.open(dir .. "/" .. name, "w")); f:write(body); f:close()
 			end
-			put("macvlan-openuf_x", "\n# note\n00:00:5e:00:53:01 88\n")
-			put("show", table.concat({
-				"00:00:5e:00:53:01 dev wan vlan 88 master br-lan ",
-				"00:00:5e:00:53:01 dev wan self ",
-				"00:00:5e:00:53:01 dev phy1-ap3.sta1 master br-lan ",
-				"00:00:5e:00:53:01 dev phy1-ap0-88 master br-openuf88 ",
-				"00:00:5e:00:53:01 dev lan2 master br-lan permanent",
-				"00:00:5e:00:53:02 dev wan master br-lan ",
-			}, "\n") .. "\n")
+			os.execute("mkdir -p " .. dir .. "/net/phy1-ap3.sta1/brport " .. dir .. "/net/br-lan.77/brport "
+				.. dir .. "/net/br-lan.77/lower_br-lan/bridge")
+			put("show", "00:00:5e:00:53:01 dev lan1 master br-lan \n"
+				.. "00:00:5e:00:53:01 dev lan1 self \n"
+				.. "00:00:5e:00:53:02 dev br-lan master br-lan permanent\n")
 			put("bridge", '#!/bin/sh\n[ "$2" = show ] && cat ' .. dir .. '/show || echo "$*" >> ' .. dir .. "/log\n")
 			os.execute("chmod +x " .. dir .. "/bridge")
-			local sh = ucihelper.mac_vlan_fdb_shell("m"):gsub("/etc/openuf", dir)
+			local sh = ucihelper.roam_fdb_shell("m"):gsub("/sys/class/net", dir .. "/net")
 			local function run(mac)
 				os.remove(dir .. "/log")
 				put("run", "PATH=" .. dir .. ":$PATH; m=" .. mac .. "; " .. sh .. "\n")
 				os.execute("sh " .. dir .. "/run")
 				local f = io.open(dir .. "/log"); if not f then return "" end
-				local s = f:read("*a"); f:close(); return s
+				local t = f:read("*a"); f:close(); return t
 			end
-			local log, other = run("00:00:5e:00:53:01"), run("00:00:5e:00:53:02")
+			local log, own = run("00:00:5e:00:53:01"), run("00:00:5e:00:53:02")
+			os.execute("rm -r " .. dir .. "/net/br-lan.77")
+			local plain = run("00:00:5e:00:53:01")
 			os.execute("rm -r " .. dir)
-			assert_eq(log, "fdb del 00:00:5e:00:53:01 dev wan master vlan 88\n"
-				.. "fdb del 00:00:5e:00:53:01 dev wan self\n"
-				.. "fdb del 00:00:5e:00:53:01 dev phy1-ap3.sta1 master\n",
-				"uplink, switch and mesh child; not its own AP interface or a permanent one")
-			assert_eq(other, "", "a client without an override is left alone")
+			assert_eq(log, "fdb replace 00:00:5e:00:53:01 dev br-lan self permanent\n"
+				.. "fdb del 00:00:5e:00:53:01 dev br-lan self\n", "added and taken out again")
+			assert_eq(own, "", "the AP's own address is never touched, whoever claims it")
+			assert_eq(plain, "", "no VLAN WiFi: nothing to do")
 		end
 	},
 }

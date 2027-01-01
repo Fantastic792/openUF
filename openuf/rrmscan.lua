@@ -589,13 +589,16 @@ end
 -- untimestamped lines until the next `wifi reload` happened to kill it.
 function M.collector_ensure(opts)
 	local want = M.collector_script(opts)
+	local objs = M.hostapd_objects()
 	if M.collector_running() then
+		-- Matched with its arguments: a BSS added without a hostapd restart
+		-- leaves the subscriber alive and deaf to the new one.
 		local have = M._read_file(M.COLLECTOR_SCRIPT)
-		local ours = (M._popen("pgrep -f '" .. M.COLLECTOR_SCRIPT .. "' 2>/dev/null") or ""):match("%d")
+		local args = #objs > 0 and " " .. table.concat(objs, " ") .. "$" or ""
+		local ours = (M._popen("pgrep -f '" .. M.COLLECTOR_SCRIPT .. args .. "' 2>/dev/null") or ""):match("%d")
 		if have == want and ours then return false end
 		M.collector_stop()
 	end
-	local objs = M.hostapd_objects()
 	if #objs == 0 then return false end
 	-- The script's fdb half outlives a `ubus subscribe` that a wifi reload
 	-- killed (it is its own pipeline): without this every reload would add

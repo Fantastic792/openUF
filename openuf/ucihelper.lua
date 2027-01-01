@@ -965,27 +965,24 @@ function M.mac_vlan_path(section)
 end
 
 -- Shell for the event collector's on_auth hook, with the station's MAC in the
--- named variable: a client with a Virtual Network Override that arrives here
--- gets every old bridge/switch entry for its address deleted.
+-- named variable: a client joining this AP loses its old bridge/switch entry.
 --
--- While it was on another AP, its frames were learned on this AP's uplink.
--- Here it lands on a dynamic-VLAN netdev in another bridge, so its own frames
--- do not displace that entry, and the DHCP answer goes back out of the cable:
--- the client sits on 169.254 until the entry ages out (minutes; seen by
--- beimeowbei/openUF-mt7531 on a Buffalo WSR-3200AX4S, c903263).
+-- While it was on another AP, its frames were learned on this AP's uplink. On a
+-- VLAN WiFi its own frames enter br-lan from above (br-lan.<vid>), so they never
+-- displace that entry, and the switch chip drops all that comes in for it by
+-- cable until the entry ages out (up to 5 minutes, measured on a JIDU6401).
 --
--- Kept: `permanent` (the AP's own) and the AP interface it is joining. A mesh
--- child's port (`<ap>.sta<n>`) is an old place like any other. Each entry needs
--- its own vlan and master/self in the delete, or it stays.
-function M.mac_vlan_fdb_shell(var)
+-- Made local on the bridge and taken out again, which the chip follows. A plain
+-- delete does not reach the chip's own entry there, nor does a port flush.
+-- `permanent` is an address of this AP: never touched, whoever claims it.
+-- Seen first by beimeowbei/openUF-mt7531 (c903263), for override clients.
+function M.roam_fdb_shell(var)
 	local m = "$" .. var
-	return 'grep -qs "^' .. m .. ' " ' .. MACVLAN_DIR .. "/macvlan-* && "
-		.. 'bridge fdb show 2>/dev/null | grep "^' .. m .. ' " | grep -v permanent'
-		.. " | while read -r _ _ d r; do"
-		.. ' case "$d" in *.sta*) ;; wl*|*-ap[0-9]*) continue ;; esac;'
-		.. ' v=; case "$r" in *"vlan "*) v=${r#*vlan }; v="vlan ${v%% *}" ;; esac;'
-		.. ' k=master; case " $r " in *" self "*) k=self ;; esac;'
-		.. " bridge fdb del " .. m .. ' dev "$d" $k $v 2>/dev/null; done'
+	return 'for b in /sys/class/net/*.*/lower_*/bridge; do [ -e "$b" ] || continue;'
+		.. " b=${b%/bridge}; b=${b##*/lower_};"
+		.. ' bridge fdb show | grep "^' .. m .. ' " | grep -q permanent && break;'
+		.. " bridge fdb replace " .. m .. ' dev "$b" self permanent'
+		.. " && bridge fdb del " .. m .. ' dev "$b" self; done 2>/dev/null'
 end
 
 -- Decide what (if anything) this VAP's accept file will hold, before the

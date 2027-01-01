@@ -1891,10 +1891,10 @@ network; the controller refuses a VLAN-only one.
   hostapd cannot read, or a malformed line, takes the whole WLAN off the air. So the option
   is only written once the file is, and every address is validated when the push is parsed.
 
-- **A client that roams in loses its old bridge entries first.** While it was on another AP its
-  address was learned on this AP's uplink, and the DHCP answer followed that entry back out of
-  the cable. When a listed client authenticates or associates, the event collector deletes
-  every other entry for it (`ucihelper.mac_vlan_fdb_shell`). No collector (802.11k enrichment
+- **A client that roams in loses its old switch entry first**, on every WLAN while the AP carries a
+  VLAN. While it was on another AP its address was learned on this AP's uplink, and the switch chip
+  then drops what comes in for it by cable. When a client authenticates or associates, the event
+  collector clears that entry (`ucihelper.roam_fdb_shell`). No collector (802.11k enrichment
   and connection tracking both off), no clean-up: the entry then ages out in minutes.
 
 ⚠️ jonasevcik's lab captured the push on a live controller with a gateway, and confirmed the

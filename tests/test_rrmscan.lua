@@ -601,6 +601,21 @@ return {
 						assert_true(rrmscan.collector_ensure({on_auth = "true"}), "replaced on opts change")
 					end)
 				end)
+				-- A WiFi added without a hostapd restart leaves the subscriber
+				-- alive and deaf to it (B, 2027-01-02): replaced.
+				with_popen(function(cmd)
+					if cmd:find("ubus list", 1, true) then return "hostapd.phy0-ap0\nhostapd.phy0-ap1\n" end
+					if cmd:find("pgrep", 1, true) then
+						return cmd:find("phy0-ap1", 1, true) and "" or "4711\n"
+					end
+					return ""
+				end, function()
+					with_exec(function(cmds)
+						assert_true(rrmscan.collector_ensure({on_auth = "true"}), "replaced for a new BSS")
+						assert_true(table.concat(cmds, "\n"):find("hostapd.phy0-ap0 hostapd.phy0-ap1", 1, true) ~= nil,
+							"and hears both")
+					end)
+				end)
 				-- And left alone once it matches.
 				with_popen(answers, function()
 					with_exec(function(cmds)

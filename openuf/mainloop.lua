@@ -212,9 +212,9 @@ function M._rrm_tick(cfg, st)
 		-- only: the radar event comes off the control socket, so a DFS-only
 		-- site pays for the monitors and not for the subscriber.
 		if rrm_on or assoc_on then
-			-- The override's stale entries go whichever of the two wants the
-			-- collector; a client not in an accept file costs one grep.
-			local on_auth = M._ucihelper and M._ucihelper.mac_vlan_fdb_shell("m") or nil
+			-- A roamed client's stale switch entry goes whichever of the two
+			-- wants the collector; without a VLAN WiFi it costs one glob.
+			local on_auth = M._ucihelper and M._ucihelper.roam_fdb_shell("m") or nil
 			if assoc_on then
 				local forget = M._assoctrack.forget_shell("m")
 				on_auth = on_auth and (forget .. "; " .. on_auth) or forget
