@@ -19,7 +19,7 @@ import tomllib
 
 FORMAT = 1
 
-# One id per row of the README's results table. Add an id here before a report may use it.
+# One id per row of the results table in docs/TESTING.md. Add an id here before a report may use it.
 FEATURES = {
     "install": "Package or file install, and an upgrade in place",
     "adoption": "Found on the LAN and adopted (L2)",

@@ -1161,7 +1161,7 @@ AP that still reaches the gateway. openUF keeps beaconing. Is that a gap?
 
 **This tree (2026-10-25).** Since the mesh work, openUF claims `wifi_caps` `0x1` on every board,
 so a site with the monitor on now pushes `connectivity.status=enabled`. `uplinkmon.lua`
-implements the firmware's behaviour (see README "Uplink Connectivity Monitor"):
+implements the firmware's behaviour (see "Uplink Connectivity Monitor" in docs/TESTING.md):
 - one verdict per heartbeat, from two pings to the gateway or `connectivity.uplink`;
 - 5 failed verdicts take the user and guest VAPs down;
 - the first answer brings them back.
