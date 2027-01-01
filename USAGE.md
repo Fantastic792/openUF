@@ -2420,7 +2420,7 @@ source tree, or copy just that file over: `scp -O tools/selfcheck.sh root@<ap>:/
 
 Each line is `OK`, `FAIL`, `SKIP` (the controller has not turned that feature on: nothing to
 check, not a pass) or `INFO`. The exit status is 1 if anything failed. Many features are
-unit-tested only (⚠️ in the README); a clean run on real hardware is what moves them to ✅. The
+unit-tested only (🧪 or ⚪ in [docs/FEATURES.md](docs/FEATURES.md)); a clean run on real hardware is what moves them to ✅. The
 `INFO the real test:` lines name the client-side test to finish the job, such as iperf3 for
 speed limits or joining the guest SSID.
 

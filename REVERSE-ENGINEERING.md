@@ -1117,8 +1117,8 @@ capture was made.
 - openUF puts the name in the WPS Device Name; stock uses the vendor element above. On
   OpenWrt that is a per-interface hostapd `vendor_elements=dd<len>00156d01<hex>`
   (*inferred*, not tried), with no WPS needed.
-- With no name, stock beacons nothing; openUF beacons `openUF` (the README Known issue).
-- Hostname: stock sets it from the sanitised `resolv.host.1.name`; openUF does not (README
+- With no name, stock beacons nothing; openUF beacons `openUF` (docs/KNOWN-ISSUES.md).
+- Hostname: stock sets it from the sanitised `resolv.host.1.name`; openUF does not (docs/KNOWN-ISSUES.md
   Known issue). openUF's default `openUF` vs stock `UBNT` / the model.
 - Example: `system.ap_name = "Lab"` gives the element `dd0700156d014c6162`.
 

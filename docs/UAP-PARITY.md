@@ -67,7 +67,7 @@ knows them from its firmware catalog files.
 
 **Proof**
 
-- `hardware`: seen on real routers, listed in README "Tested on real hardware".
+- `hardware`: seen on real routers, listed in [TESTING.md](TESTING.md).
 - `lab`: seen in the VM lab only (simulated radios, no switch chip, no PoE).
 - `unit`: unit tests only.
 - `inherited`: reported by the original project, not re-run on this code.
@@ -132,7 +132,7 @@ Model counts are from the controller's model list (67 AP models).
 
 - Names like `single.boot` and `multi.roam` are checks of the automated suite
   (`python3 labtest/run.py single`, `python3 labtest/run.py multi`; see `labtest/README.md`).
-- `README row` = the line of that feature in README "Tested on real hardware".
+- `README row` = the line of that feature in [TESTING.md](TESTING.md).
 - H1 to H4 are run on real hardware, on the router over SSH:
 
 | Id | Command | Passes when |
