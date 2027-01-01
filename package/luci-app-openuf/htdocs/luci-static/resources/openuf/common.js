@@ -21,8 +21,25 @@ function arr(v) {
 	return Array.isArray(v) ? v : [];
 }
 
+// Run an allowed command, and ask again when it is refused. cgi-io waits only
+// 500 ms for rpcd to say whether this session may run it, and rpcd is busy
+// with the page's own status call for longer than that: about one call in ten
+// got a 403 (yesrab/openUF 2d4e3c2). A refused command has not run, so asking
+// again is safe; any other failure is passed on.
+function execRetry(cmd, args, type, left) {
+	if (left == null)
+		left = 4;
+	return fs.exec_direct(cmd, args, type || 'text', false, true).catch(function(e) {
+		if (left <= 0 || !e || e.name != 'PermissionError')
+			throw e;
+		return new Promise(function(done) { window.setTimeout(done, 1200); })
+			.then(function() { return execRetry(cmd, args, type, left - 1); });
+	});
+}
+
 return baseclass.extend({
 	arr: arr,
+	execRetry: execRetry,
 
 	// A tarball install (setup.sh / install.sh) has no `main` section in
 	// /etc/config/openuf. The first save creates it, and from then on it is
@@ -83,7 +100,7 @@ return baseclass.extend({
 							args.push('--wpad', chosen.replace(/^(wpad|hostapd)-/, ''));
 						ui.showModal(_('Installing'), [ E('p', { 'class': 'spinning' }, _('Downloading and installing. This takes a minute or two; the page reloads when it is done.')) ]);
 						const close = E('div', { 'class': 'right' }, E('button', { 'class': 'btn', 'click': function() { window.location.reload(); } }, _('Close')));
-						return fs.exec_direct('/usr/bin/openuf', args, 'text', false, true).then(function(out) {
+						return execRetry('/usr/bin/openuf', args).then(function(out) {
 							ui.showModal(label, [ E('pre', {}, out || _('(no output)')), close ]);
 						}).catch(function(e) {
 							ui.showModal(label, [ E('pre', {}, String(e.message || e)), close ]);

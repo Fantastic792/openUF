@@ -1,8 +1,8 @@
 'use strict';
 'require view';
-'require fs';
 'require poll';
 'require ui';
+'require openuf.common as common';
 
 // Every prefix openUF's modules log under, since the daemon logs as the
 // module that spoke, not as one name. Filtered here, not by logread -e: on
@@ -12,7 +12,7 @@
 const PATTERN = /openuf|inform|announce|l2guard|roamassist|sysconf|airtime|usteer|rrmscan|switchvlan|bcfilter|shaper/i;
 
 function fetchLog() {
-	return fs.exec_direct('/sbin/logread', [ '-e', '^' ]).then(function(all) {
+	return common.execRetry('/sbin/logread', [ '-e', '^' ]).then(function(all) {
 		return String(all || '').split('\n').filter(function(l) { return PATTERN.test(l); }).join('\n');
 	}).catch(function(e) {
 		return _('Unable to read the log: %s').format(e.message);
@@ -49,7 +49,7 @@ return view.extend({
 
 	// `openuf support --stdout` scrubs on the router; the browser only saves it.
 	handleSupport: function() {
-		return fs.exec_direct('/usr/bin/openuf', [ 'support', '--stdout' ]).then(function(text) {
+		return common.execRetry('/usr/bin/openuf', [ 'support', '--stdout' ]).then(function(text) {
 			const a = E('a', {
 				'href': URL.createObjectURL(new Blob([ text ], { type: 'text/plain' })),
 				'download': 'openuf-support-' + new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '') + '.txt'
