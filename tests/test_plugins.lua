@@ -449,6 +449,40 @@ return {
 		end
 	},
 	{
+		name = "inform: the first start of another openUF version applies the last push again, once",
+		fn = function()
+			-- A fix in what a push writes did nothing on an updated AP until
+			-- somebody changed a setting (fonix232/openUF PR 5).
+			OPENUF_TEST_MODE = true
+			local inform = dofile("openuf/inform.lua")
+			local o_state, o_plug, o_self = inform._state, inform._plugins, inform._selfupdate
+			local kept = "aaa.1.ssid=x\n"
+			inform._state = setmetatable({save = function() end,
+				kept_push = function(v) return v == "v1" and kept or nil end}, {__index = o_state})
+			inform._plugins = {fingerprint = function() return "" end}
+			inform._selfupdate = {running = "1.0.10_beta3"}
+			local function start(s)
+				inform._apply_again = nil
+				inform._reconcile_plugins(s, {})
+				return inform._apply_again
+			end
+			local s = {adopted = true, cfgversion = "v1"}
+			assert_eq(start(s), kept, "updated from a version that kept no note")
+			assert_nil(start(s), "the next start is an ordinary one")
+			inform._selfupdate.running = "1.0.10"
+			assert_eq(start(s), kept, "the next update")
+			assert_eq(s.cfgversion, "v1", "the controller is not involved")
+			assert_nil(start({adopted = false, cfgversion = "v1"}), "never adopted")
+			kept = nil
+			s = {adopted = true, cfgversion = "v1", written_by = "1.0.9"}
+			assert_nil(start(s), "no copy")
+			assert_eq(s.cfgversion, "v1", "and the version the controller knows stays")
+			kept, inform._selfupdate.running = "x", nil
+			assert_nil(start({adopted = true, cfgversion = "v1"}), "a source install has no version")
+			inform._state, inform._plugins, inform._selfupdate = o_state, o_plug, o_self
+		end
+	},
+	{
 		name = "plugins: list() reports every requested plugin's load state once, with the reason",
 		fn = function()
 			with_plugins({good = plugin_src("return"), bad = "return {api = 7, vap_options = function() end}"},

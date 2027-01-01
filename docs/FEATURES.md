@@ -67,8 +67,9 @@ here (some have upstream's own results, [see here](TESTING.md#inherited-results-
 In the beta and alpha channels, **not in the stable release** ([how to switch](INSTALL-OPTIONS.md)). It is a test
 release and may break things.
 
-**Read more:** [short notes](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta1.md) ·
-[detailed notes](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta1_details.md)
+**Read more:** [beta 2](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta2.md) ·
+[beta 1](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta1.md) ·
+[beta 1 in detail](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta1_details.md)
 (every fix, who found it, how it was tested)
 
 ✅ passed on a JioRouter JIDU6401 · 🧪 VM lab only · ⚪ unit tests only
@@ -101,6 +102,10 @@ release and may break things.
 - 🧪 Port VLANs and WiFi on a VLAN work beside your own `config bridge-vlan` list on `br-lan` (beta 2)
 - ⚪ WPA-Enterprise and RADIUS MAC login on OpenWrt 24.10 (beta 2)
 - ⚪ The controller shows the WiFi generation a device joined with, also while it is quiet (beta 2)
+- 🧪 A WiFi on a VLAN works on a meshed Xiaomi AX3000T, Cudy AP3000 Outdoor or BT Home Hub 5A, and whichever port
+  the cable is in (next beta)
+- ⚪ Private keys with a VLAN no longer take all WiFi down where the driver cannot do them (next beta)
+- 🧪 After an openUF update the last settings are applied again by themselves (packages only, next beta)
 
 **Mesh**
 - ✅ An AP goes to the mesh when its cable has link but no network behind it

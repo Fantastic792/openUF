@@ -2085,7 +2085,9 @@ and openUF turns them into two `wifi-iface` sections on the 5 GHz radio:
 Both are rewritten on every push like the user SSIDs, neither is reported as a VAP, and the
 downlink is kept out of the L2 hardening rules (a child's tagged frames and BPDUs cross it by
 design). The per-VLAN bridges need nothing extra on a DSA board: `br-lan.<vid>` sits on top
-of `br-lan`, which is where both backhaul netdevs land.
+of `br-lan`, which is where both backhaul netdevs land. That holds for a profile that names a
+port of `br-lan` as `lan_cpueth` too (since 1.0.10 beta 3); only a `br-lan` that filters VLANs
+keeps `<port>.<vid>` there.
 
 A swconfig board needs more, and gets it from `meshvlan.lua` (since 2026-10-18; **a tagged
 SSID across the hop is not yet confirmed on hardware**, though the untagged mesh ran on a Deco

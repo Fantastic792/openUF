@@ -4659,6 +4659,57 @@ Wiphy phy2
 		end
 	},
 	{
+		name = "ucihelper: a tagged WLAN rides br-lan.<vid> when the map names a port of br-lan (yesrab/openUF issue 25)",
+		fn = function()
+			-- wan.20 is dead on a mesh child (the uplink is in br-lan, over the
+			-- air) and when the cable sits in another socket.
+			local function tagged(cfg, seed)
+				local dev
+				with_ucihelper(function(db)
+					seed_radios({"radio0"})
+					local c = ucihelper._uci.cursor()
+					c:set("network", "br_lan", "device")
+					c:set("network", "br_lan", "name", "br-lan")
+					c:set("network", "br_lan", "type", "bridge")
+					c:set("network", "br_lan", "ports", {"lan2", "wan"})
+					if seed then seed(c) end
+					ucihelper.apply_config({radio_table = {}, vap_table = {{ssid = "iot", radio = "radio0",
+						security = "wpa2", x_passphrase = "hunter22", vlan_enabled = true, vlan = 20}}}, cfg)
+					dev = table.concat(db.network.openuf_brdev20.ports, ",")
+					assert_eq(db.network.openuf_brport20.name, dev, "the port section follows")
+				end)
+				return dev
+			end
+			local wan = {net = {lan_cpueth = "wan"}}
+			assert_eq(tagged(wan), "br-lan.20", "a port of br-lan")
+			assert_eq(tagged(wan, function(c)   -- what an older openUF left
+				c:set("network", "openuf_brdev20", "device")
+				c:set("network", "openuf_brdev20", "name", "br-openuf20")
+				c:set("network", "openuf_brdev20", "type", "bridge")
+				c:set("network", "openuf_brdev20", "ports", {"wan.20"})
+				c:set("network", "openuf_brport20", "device")
+				c:set("network", "openuf_brport20", "name", "wan.20")
+			end), "br-lan.20", "an upgrade swaps it")
+			assert_eq(tagged({net = {lan_cpueth = "br-lan"}}), "br-lan.20", "a map naming the bridge: as ever")
+			assert_eq(tagged({net = {lan_cpueth = "eth0"}}), "eth0.20", "a port that is not in the bridge")
+			assert_eq(tagged({net = {lan_cpueth = "wan"}, vlan = {ports = {}}}), "wan.20",
+				"swconfig: the switch trunks eth0.<vid>, meshvlan.lua does the rest")
+			assert_eq(tagged(wan, function(c) c:set("network", "br_lan", "vlan_filtering", "1") end), "wan.20",
+				"a filtering bridge does not pass a VLAN it does not list")
+			assert_eq(tagged(wan, function(c)
+				c:set("network", "bv1", "bridge-vlan")
+				c:set("network", "bv1", "device", "br-lan")
+				c:set("network", "bv1", "vlan", "1")
+				c:set("network", "bv1", "ports", {"lan2:u*", "wan:u*"})
+			end), "wan.20", "nor does one with a bridge-vlan list, which filters without the option")
+			assert_eq(tagged(wan, function(c)
+				c:set("network", "mgmt", "interface")
+				c:set("network", "mgmt", "device", "br-lan.20")
+				c:set("network", "mgmt", "proto", "static")
+			end), "wan.20", "the user's own address on br-lan.20 stays")
+		end
+	},
+	{
 		name = "ucihelper: ensure_vlan_network turns learning off on the tagged uplink port",
 		fn = function()
 			-- On a DSA board the untagged uplink and its VLAN sub-device are
@@ -6691,6 +6742,61 @@ Wiphy phy1
 				assert_false(has("five"), "and so would the fifth")
 				assert_not_nil(db.wireless.mesh0, "the mesh link is never touched")
 			end)
+		end
+	},
+	{
+		name = "ucihelper: without AP/VLAN in the driver, keys and clients with a VLAN of their own are left out",
+		fn = function()
+			-- hostapd makes those VLAN netdevs while the radio starts, and one
+			-- refusal takes every WLAN of the radio down (lab, 2027-01-01).
+			-- antoniocosta/unifi-openwrt PR 42, seen on an ath11k.
+			local HEAD = "\tSupported interface modes:\n\t\t * managed\n\t\t * AP\n"
+			local WITH = HEAD .. "\t\t * AP/VLAN\n"
+			local function run(modes, vap)
+				local out, got = {}, nil
+				with_ucihelper(function()
+					local dump = "Wiphy phy0\n" .. modes .. "\tBand 1:\n\t\tFrequencies:\n"
+						.. "\t\t\t* 2412.0 MHz [1] (20.0 dBm)\n"
+					ucihelper._popen = function(cmd) return cmd == "iw phy" and dump or "" end
+					seed_radios({"radio0"})
+					ucihelper._uci.cursor():set("wireless", "radio0", "band", "2g")
+					vap.ssid, vap.radio, vap.security = "iot", "radio0", "wpa2"
+					local old = io.stderr
+					io.stderr = {write = function(_, m) out[#out + 1] = m end}
+					local ok, kept = pcall(ucihelper.usable_vaps, {vap}, nil, nil)
+					io.stderr = old
+					assert_true(ok, tostring(kept))
+					got = kept[1]
+				end)
+				return got, table.concat(out)
+			end
+			local function keys() return {{key = "a2345678", vid = 20}, {key = "b2345678"}} end
+			local vap = {ppsk = keys()}
+			local got, log = run(HEAD, vap)
+			assert_eq(#got.ppsk, 1, "the key with a VLAN is left out")
+			assert_eq(got.ppsk[1].key, "b2345678", "the other stays")
+			assert_true(log:find('"iot".*AP/VLAN') ~= nil, "and the log says so")
+			assert_eq(#vap.ppsk, 2, "the push itself is not edited")
+
+			got, log = run(HEAD, {ppsk = {{key = "a2345678", vid = 20}}, x_passphrase = "hunter22"})
+			assert_nil(got, "no key left: off, not open to the WLAN's plain passphrase")
+
+			got, log = run(HEAD, {x_passphrase = "hunter22", mac_vlans = {{mac = "00:00:5e:00:53:01", vid = 20}}})
+			assert_nil(got.mac_vlans, "a client's VLAN override")
+			assert_true(log:find("AP/VLAN", 1, true) ~= nil, "logged too")
+
+			for what, v in pairs({
+				["no VLAN on any key"] = {HEAD, {ppsk = {{key = "b2345678"}}}, 1},
+				["a driver that has it"] = {WITH, {ppsk = keys()}, 2},
+				["iw lists no modes: unknown"] = {"", {ppsk = keys()}, 2},
+			}) do
+				got, log = run(v[1], v[2])
+				assert_eq(#got.ppsk, v[3], what)
+				assert_eq(log, "", what .. ": nothing to say")
+			end
+			got, log = run(HEAD, {x_passphrase = "hunter22", vlan_enabled = true, vlan = 20})
+			assert_eq(got.vlan, 20, "the WLAN's own VLAN needs none of it")
+			assert_eq(log, "", "nor a word")
 		end
 	},
 	{

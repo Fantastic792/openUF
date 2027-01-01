@@ -308,6 +308,9 @@ local function parse_phy_caps(out, ciphers_by_phy)
 		-- set beacon parameters" -> "Interface initialization failed"), so the
 		-- radio never starts -- see rf_config.
 		if phy and line:match("BEACON_RATE_LEGACY") then phy.beacon_rate = true end
+		-- hostapd puts a station on a VLAN of its own through an AP/VLAN netdev.
+		if phy and line:match("^\tSupported interface modes:") then phy.ap_vlan = false end
+		if phy and line:match("^%s*%* AP/VLAN%s*$") then phy.ap_vlan = true end
 		if cur then
 			if line:match("HT20/HT40") then cur.ht40 = true end
 			if line:match("^%s*VHT Capabilities") then cur.vht = true end
@@ -412,6 +415,8 @@ local function parse_phy_caps(out, ciphers_by_phy)
 				channels = (b.channels and #b.channels > 0) and b.channels or nil,
 				-- BSSes the radio can host; nil = unknown, caps nothing.
 				max_bss = max_bss(b.phy),
+				-- false only when `iw` lists the modes and AP/VLAN is not one.
+				ap_vlan = b.phy and b.phy.ap_vlan,
 			}
 			if prev then
 				caps[key].max_kind  = math.max(prev.max_kind, caps[key].max_kind)
@@ -424,6 +429,7 @@ local function parse_phy_caps(out, ciphers_by_phy)
 				caps[key].max_bss = prev.max_bss and caps[key].max_bss
 					and math.max(prev.max_bss, caps[key].max_bss) or nil
 				caps[key].beacon_rate = prev.beacon_rate or caps[key].beacon_rate
+				if prev.ap_vlan ~= false then caps[key].ap_vlan = prev.ap_vlan end
 				-- Channels fold as a UNION: either phy could end up hosting
 				-- the band, and a channel the one that does cannot use is
 				-- dropped by ACS itself, while a channel missing from the
@@ -1383,20 +1389,36 @@ local function netifd_uses_device_sections(cursor)
 	return modern
 end
 
--- The bridge's own VLAN device ("br-lan.50") when a `config bridge-vlan` of the
--- user's already carries vlan_id on the uplink, else nil. A "wan.50" on the
--- port would take that VLAN before the bridge sees it and silence the wired
--- ports in it. Not when an interface with an address sits on that device:
--- enslaving it would take the address off the network.
-local function user_vlan_device(cursor, cpueth, vlan_id)
-	local dev
+-- The LAN bridge's own VLAN device ("br-lan.50") where that is the way to the
+-- uplink for a map naming a PORT of the bridge as cpueth, else nil:
+--   * a `config bridge-vlan` of the user's carries vlan_id on that port. A
+--     "wan.50" on the port would take the VLAN before the bridge sees it and
+--     silence the wired ports in it;
+--   * dsa, and the bridge does not filter VLANs. "wan.50" is dead when the
+--     uplink is another socket or the mesh station; br-lan.50 follows br-lan.
+--     Read from UCI: a mesh child has its wired ports out of the live bridge.
+-- Not when an interface with an address sits on that device: enslaving it
+-- would take the address off the network.
+local function bridge_vlan_device(cursor, cpueth, vlan_id, dsa)
+	local dev, filters = nil, {}
 	cursor:foreach("network", "bridge-vlan", function(s)
-		if tostring(s.vlan) ~= tostring(vlan_id) or not s.device then return end
+		if not s.device then return end
+		filters[s.device] = true
+		if tostring(s.vlan) ~= tostring(vlan_id) then return end
 		local ports = type(s.ports) == "table" and s.ports or {s.ports}
 		for _, p in ipairs(ports) do
 			if p:match("^[^:]+") == cpueth then dev = s.device .. "." .. tostring(vlan_id) end
 		end
 	end)
+	if dsa and not dev then
+		cursor:foreach("network", "device", function(s)
+			if s.type ~= "bridge" or not s.name or filters[s.name] or s.vlan_filtering == "1"
+				or s[".name"]:sub(1, #OPENUF_PREFIX) == OPENUF_PREFIX then return end
+			for _, p in ipairs(type(s.ports) == "table" and s.ports or {s.ports}) do
+				if p == cpueth then dev = s.name .. "." .. tostring(vlan_id) end
+			end
+		end)
+	end
 	if dev then
 		cursor:foreach("network", "interface", function(s)
 			if (s.device or s.ifname) == dev and s.proto and s.proto ~= "none" then dev = nil end
@@ -1422,12 +1444,13 @@ end
 --   bridge.2.port.2.devname=eth0.20   (the tagged uplink)
 -- which is a specification, not decoration.
 --
+-- dsa: the board has no swconfig switch (bridge_vlan_device above).
 -- Returns the UCI network/interface section name.
-function M.ensure_vlan_network(cpueth, vlan_id)
+function M.ensure_vlan_network(cpueth, vlan_id, dsa)
 	local uci = get_uci()
 	local cursor = uci.cursor()
 	local section_name = OPENUF_PREFIX .. "vlan" .. tostring(vlan_id)
-	local ifname = user_vlan_device(cursor, cpueth, vlan_id) or (cpueth .. "." .. tostring(vlan_id))
+	local ifname = bridge_vlan_device(cursor, cpueth, vlan_id, dsa) or (cpueth .. "." .. tostring(vlan_id))
 	local br_section = OPENUF_PREFIX .. "brdev" .. tostring(vlan_id)
 	local br_name = "br-" .. OPENUF_PREFIX:gsub("_$", "") .. tostring(vlan_id)
 	local port_section = OPENUF_PREFIX .. "brport" .. tostring(vlan_id)
@@ -1456,7 +1479,7 @@ function M.ensure_vlan_network(cpueth, vlan_id)
 			if type(ports) == "string" then ports = {ports} end
 			ports = ports or {}
 			local have = false
-			-- The uplink member may change name (user_vlan_device); the port
+			-- The uplink member may change name (bridge_vlan_device); the port
 			-- section still holds the one written before.
 			local old = cursor:get("network", port_section, "name")
 			for i = #ports, 1, -1 do
@@ -2457,6 +2480,22 @@ end
 
 local PSK_SECURITY = {["wpa2"] = true, ["wpa3"] = true, ["wpa2/wpa3"] = true}
 
+local function without_own_vlans(vap)
+	if #M.vap_vlan_ids({ppsk = vap.ppsk, mac_vlans = vap.mac_vlans}) == 0 then return vap end
+	local out = {}
+	for k, v in pairs(vap) do out[k] = v end
+	out.mac_vlans = nil
+	if vap.ppsk then
+		out.ppsk = {}
+		for _, k in ipairs(vap.ppsk) do
+			if not k.vid then out.ppsk[#out.ppsk + 1] = k end
+		end
+	end
+	io.stderr:write(("openuf: WLAN %q (%s): the WiFi driver has no AP/VLAN mode -- keys and "
+		.. "clients with a VLAN of their own are left out\n"):format(vap.ssid, vap.radio))
+	return out
+end
+
 -- The vap_table without the WLANs this AP cannot put on the air, each one
 -- logged by name. hostapd refuses a PSK or SAE BSS with no key, and a radio
 -- given more BSSes than its `iw phy` interface combinations allow fails the
@@ -2467,6 +2506,9 @@ local PSK_SECURITY = {["wpa2"] = true, ["wpa3"] = true, ["wpa2/wpa3"] = true}
 -- leaves up. A disabled WLAN uses no BSS; an OWE transition WLAN uses two.
 -- An unknown cap (no `iw`, no combination line) caps nothing.
 -- Known gap: a single phy serving two radios shares one cap; counted per radio.
+-- A driver without AP/VLAN (ath11k) cannot give a key or a client a VLAN of its
+-- own. hostapd makes those netdevs while the radio starts and one refusal takes
+-- the whole radio down, so they are left out (without_own_vlans).
 function M.usable_vaps(vap_table, cfg, opts)
 	local conf = cfg and cfg.config or {}
 	local exclusive = conf.use_only_unifi_wlan == true
@@ -2476,7 +2518,7 @@ function M.usable_vaps(vap_table, cfg, opts)
 		kept[tostring(name)] = true
 	end
 	local bh = opts and opts.backhaul or {}
-	local cursor, used, caps = nil, {}, {}
+	local cursor, used, caps, no_ap_vlan = nil, {}, {}, {}
 	local function cap_of(radio)
 		if caps[radio] == nil then
 			cursor = cursor or get_uci().cursor()
@@ -2487,6 +2529,7 @@ function M.usable_vaps(vap_table, cfg, opts)
 			})
 			local c = band and M.phy_caps()[band]
 			caps[radio] = c and c.max_bss or false
+			no_ap_vlan[radio] = c and c.ap_vlan == false
 			local n = 0
 			cursor:foreach("wireless", "wifi-iface", function(sec)
 				local name = sec[".name"] or ""
@@ -2507,7 +2550,13 @@ function M.usable_vaps(vap_table, cfg, opts)
 	for _, vap in ipairs(vap_table) do
 		local keep = true
 		if vap.ssid and vap.radio then
-			if PSK_SECURITY[vap.security] and (vap.x_passphrase or "") == ""
+			cap_of(vap.radio)
+			if no_ap_vlan[vap.radio] then vap = without_own_vlans(vap) end
+			if vap.ppsk and #vap.ppsk == 0 then
+				io.stderr:write(("openuf: WLAN %q (%s) has no usable private pre-shared key -- "
+					.. "left off the air\n"):format(vap.ssid, vap.radio))
+				keep = false
+			elseif PSK_SECURITY[vap.security] and (vap.x_passphrase or "") == ""
 					and not vap.ppsk then
 				io.stderr:write(("openuf: WLAN %q (%s) arrived with no passphrase -- "
 					.. "left off the air; hostapd refuses a %s BSS without one\n")
@@ -2560,6 +2609,7 @@ function M.apply_config(resp, cfg, opts)
 	-- rates, VLANs, bcfilter, shaper -- sees what actually goes on the air.
 	local vap_table     = M.usable_vaps(resp.vap_table or {}, cfg, opts)
 	local cpueth = cfg and cfg.net and cfg.net.lan_cpueth
+	local dsa = not (cfg and cfg.vlan and cfg.vlan.ports)
 	local sig_before = opts and opts.live_acl and M._wireless_sig()
 
 	-- "Minimum Data Rate" arrives per WLAN but OpenWrt's rate options are
@@ -3253,7 +3303,7 @@ function M.apply_config(resp, cfg, opts)
 			local vlan_networks = {}
 			if cpueth then
 				for _, vid in ipairs(M.vap_vlan_ids(vap)) do
-					vlan_networks[vid] = M.ensure_vlan_network(cpueth, vid)
+					vlan_networks[vid] = M.ensure_vlan_network(cpueth, vid, dsa)
 					wanted_vlans[vid] = true
 				end
 			end
@@ -3386,7 +3436,7 @@ function M.apply_config(resp, cfg, opts)
 	for vid in pairs((opts and opts.keep_vlans) or {}) do
 		local n = tonumber(vid) or vid
 		if not wanted_vlans[n] and cpueth then
-			M.ensure_vlan_network(cpueth, n)
+			M.ensure_vlan_network(cpueth, n, dsa)
 			wanted_vlans[n] = true
 		end
 	end
