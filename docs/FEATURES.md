@@ -96,6 +96,9 @@ release and may break things.
 - 🧪 Fast roaming with genuine UniFi APs starts when the WiFi networks are on several VLANs
   (a user's AP beside a UniFi gateway: works, [issue 3](https://github.com/Fantastic792/openUF/issues/3))
 - ⚪ WPA-Enterprise clients no longer log in again every hour
+- ⚪ Band steering only asks a device to move, and never disconnects it, also with the newer usteer of OpenWrt 25.12 (beta 2)
+- ⚪ WPA-Enterprise and RADIUS MAC login on OpenWrt 24.10 (beta 2)
+- ⚪ The controller shows the WiFi generation a device joined with, also while it is quiet (beta 2)
 
 **Mesh**
 - ✅ An AP goes to the mesh when its cable has link but no network behind it

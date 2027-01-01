@@ -8,6 +8,8 @@ What is open now, then what each version fixed.
 
 - **A WiFi set to WPA1 comes up with no password in 1.0.9**, so anyone nearby can join. Set it to WPA2 in the
   controller. Fixed in the 1.0.10 beta.
+- **Band Steering can disconnect devices on OpenWrt 25.12**, in 1.0.9 and 1.0.10 beta 1: the newer steering service
+  (usteer, December 2026) drops a 2.4 GHz device that does not move. Turn Band Steering off until you have beta 2.
 - **A WiFi schedule can run at the wrong hours when the controller has an old time zone name**, such as
   `Asia/Calcutta`. Seen with the linuxserver.io controller image (Network 10.6.106): it has no data for the old
   name and sends the AP no time zone, so the AP keeps the one it had, often UTC. Pick the current name
@@ -76,6 +78,13 @@ What is open now, then what each version fixed.
   clean-up could take a meshed AP's 5 GHz WiFi off the air.
 - **Band steering and roaming help** stayed off after their service hung.
 - **OpenWrt updates** removed openUF.
+
+**Fixed in beta 2** ([notes](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta2.md)), unit tests only so far:
+
+- **Band Steering** disconnected devices with the newer usteer of OpenWrt 25.12.
+- **WPA-Enterprise and RADIUS MAC login** on OpenWrt 24.10: nobody could log in.
+- **VLAN on a LAN port** of a router with a swconfig switch never reached the uplink cable.
+- **A damaged settings file** took WiFi down.
 - **LuCI's Overview** prints only the status LED's name, not what the LED is doing. Trust the openUF device page.
 
 ## 1.0.9

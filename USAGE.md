@@ -1258,6 +1258,7 @@ Persistent state is stored at `/etc/openuf/state.json`:
 | `mac` | The identity MAC the previous run informed under (read off `lan_cpueth` at startup). Compared against the live one on the next start: a difference on an adopted device is the HTTP-400-forever condition, and is shouted about |
 | `locating`, `led_enabled` | The controller's Locate and Manage → LED state, so a restart does not forget them |
 | `swvlan_backup` | Original `ports` strings of the stock `switch_vlan` sections, snapshotted before per-port VLAN assignment first modifies them; used to restore them (see § 6) |
+| `swvlan_added` | The ports openUF added to a stock `switch_vlan` section, so that they leave it again when the controller no longer asks for them |
 
 The sibling file `/etc/openuf/unhandled.json` is **not** state: it is the ledger of protocol
 surfaces openUF received and ignored (§ 3, `unhandled_file`). Deleting it loses history and
