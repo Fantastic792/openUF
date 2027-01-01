@@ -42,8 +42,10 @@ meet it.
 - **Turning a LAN port off** from the controller also needs **Port VLAN** on (1.0.10 alpha 3).
 - **WPA-Enterprise (802.1X)** works with a RADIUS profile on the WLAN. Use one port and one
   shared secret for all of a profile's servers (OpenWrt has one of each per WLAN), plain RADIUS
-  rather than RadSec, and a full `wpad` build. A RADIUS-assigned VLAN only works for VLANs the
-  AP already carries.
+  rather than RadSec, and a full `wpad` build. A VLAN chosen by the
+  RADIUS server works for every VLAN that a WiFi on the same AP uses, also with RADIUS MAC login.
+  For any other VLAN the client stays in the WiFi's own network, or is refused when the profile
+  says "required".
 - **A client's Virtual Network Override** (MAC-based VLAN, set on the client's page) puts it
   on that network's VLAN on any SSID. The controller only sends it when the site has a UniFi
   gateway and every AP and switch in the site supports it, so one older AP turns it off

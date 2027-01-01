@@ -2773,6 +2773,11 @@ function M.apply_config(resp, cfg, opts)
 	-- Every VLAN this push still wants an L2 for; anything else gets pruned
 	-- after the loop.
 	local wanted_vlans = {}
+	-- Every VLAN any WLAN of this push uses: what a RADIUS server may choose from.
+	local carried_vlans = {}
+	for _, vap in ipairs(vap_table) do
+		for _, vid in ipairs(M.vap_vlan_ids(vap)) do carried_vlans[vid] = true end
+	end
 	-- One read of the plugin list for the whole loop instead of one per VAP
 	-- (plugins.lua's begin_pass note). Closed after the commit below.
 	do
@@ -3379,17 +3384,28 @@ function M.apply_config(resp, cfg, opts)
 			-- values, but "2" (required) alongside PPSK would reject every local
 			-- key that has no VLAN, so the harmless branch is the safe one.
 			--
-			-- The same RADIUS profile reaches a MAC-authenticated PSK or open
-			-- WLAN since 2026-10-27, and there the value is deliberately NOT
-			-- written: hostapd needs a vlan_file (ap.uc builds one from wifi-vlan
-			-- sections, which openUF creates none of) before it can put a station
-			-- on a RADIUS-assigned VLAN, so "2" (required) would reject every
-			-- client on a WLAN that worked a moment earlier. Honouring it needs
-			-- the dynamic-VLAN plumbing, which is its own piece of work.
+			-- hostapd puts a station on a RADIUS-assigned VLAN only when its
+			-- vlan_file names it (one wifi-vlan section each, added after
+			-- wlan_add), so the server can choose among carried_vlans.
+			-- shortcut: a VLAN no WLAN of this AP uses is not offered; upgrade
+			-- with a wildcard vlan_file once someone needs one. A
+			-- MAC-authenticated PSK or open WLAN with no VLAN on offer keeps
+			-- no mode at all: "2" (required) would reject its every client.
+			local radius_vlan = not vap.ppsk and vap.radius and vap.radius.dynamic_vlan
 			if vap.ppsk then
 				extra.dynamic_vlan = "1"
-			elseif eap_bss and vap.radius and vap.radius.dynamic_vlan then
-				extra.dynamic_vlan = vap.radius.dynamic_vlan
+			elseif radius_vlan and eap_bss then
+				extra.dynamic_vlan = radius_vlan
+			elseif radius_vlan and vap.mac_auth and next(carried_vlans) then
+				if vap.security == "open" or vap.security == "owe" then
+					-- ap.uc writes neither on an open BSS.
+					add_bss_option(extra, "dynamic_vlan=" .. radius_vlan)
+					add_bss_option(extra, "vlan_no_bridge=1")
+				else
+					extra.dynamic_vlan = radius_vlan
+				end
+			else
+				radius_vlan = nil
 			end
 
 			-- MAC-based VLANs ("Virtual Network Override"). The plan writes the
@@ -3449,6 +3465,11 @@ function M.apply_config(resp, cfg, opts)
 			end
 			if mac_vlan and section then
 				M.mac_vlans_add(section, mac_vlan, vlan_networks, wcursor)
+			end
+			if radius_vlan and section and cpueth then
+				for vid in pairs(carried_vlans) do
+					vlan_section(wcursor, section, vid, M.ensure_vlan_network(cpueth, vid, dsa))
+				end
 			end
 		end
 	end

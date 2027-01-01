@@ -3042,6 +3042,50 @@ return {
 		end
 	},
 	{
+		name = "ucihelper: a VLAN chosen by the RADIUS server gets every VLAN the AP carries",
+		fn = function()
+			-- hostapd puts a station on a RADIUS-assigned VLAN only when its
+			-- vlan_file names it (one wifi-vlan section each). Without them an
+			-- "optional" WLAN silently left the client on the main network (night
+			-- run 2027-01-02, Cudy 6401).
+			with_ucihelper(function(db)
+				local c = ucihelper._uci.cursor()
+				c:set("network", "br_lan", "device")
+				c:set("network", "br_lan", "name", "br-lan")
+				local function rad(v) return {auth = {{ip = "192.0.2.10", port = "1812",
+					secret = "a"}}, acct = {}, dynamic_vlan = v} end
+				silently(function()
+					ucihelper.apply_config({radio_table = {}, vap_table = {
+						{ssid = "corp", radio = "radio0", security = "wpa2-enterprise",
+						 radius = rad("1")},
+						{ssid = "keys", radio = "radio0", security = "wpa2",
+						 x_passphrase = "hunter22", mac_auth = true, radius = rad("2")},
+						{ssid = "guest", radio = "radio0", security = "open",
+						 mac_auth = true, radius = rad("1")},
+						{ssid = "plain", radio = "radio0", security = "wpa2",
+						 x_passphrase = "hunter22"},
+						{ssid = "iot", radio = "radio0", security = "wpa2",
+						 x_passphrase = "hunter22", vlan_enabled = true, vlan = 20},
+					}}, {net = {lan_cpueth = "eth1"}})
+				end)
+				local w = db.wireless
+				for _, n in ipairs({"corp", "keys", "guest"}) do
+					local v = w["openuf_radio0_" .. n .. "_vlan20"]
+					assert_not_nil(v, n .. ": VLAN 20 offered to the RADIUS server")
+					assert_eq(table.concat(v.network, ","), "openuf_vlan20", n .. ": its network")
+				end
+				assert_nil(w.openuf_radio0_plain_vlan20, "a WLAN without RADIUS gets none")
+				assert_nil(w.openuf_radio0_iot_vlan20, "nor the VLAN's own WLAN")
+				assert_eq(w.openuf_radio0_corp.dynamic_vlan, "1", "Enterprise: optional")
+				assert_eq(w.openuf_radio0_keys.dynamic_vlan, "2", "MAC login: required")
+				local raw = table.concat(w.openuf_radio0_guest.hostapd_bss_options, "\n")
+				-- ap.uc writes neither on an open BSS
+				assert_contains(raw, "dynamic_vlan=1", "open: raw")
+				assert_contains(raw, "vlan_no_bridge=1", "open: netifd bridges")
+			end)
+		end
+	},
+	{
 		name = "ucihelper: MAC authentication writes nothing unless the controller asks",
 		fn = function()
 			with_ucihelper(function(db)

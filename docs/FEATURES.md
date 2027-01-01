@@ -28,11 +28,11 @@ here (some have upstream's own results, [see here](TESTING.md#inherited-results-
 - ✅ Band steering, minimum RSSI, load balance, per-client speed limits, WiFi Blackout
   Schedules, the multicast and broadcast blocker, the AP's name in the beacon
 - ✅ VLAN per SSID, hidden SSIDs, channel, width and power per radio, 802.11r/k/v
-- 🧪 WPA-Enterprise (802.1X) with the controller's RADIUS profile; Multicast Suppression
-  (both modes)
-- ⚪ Hotspot 2.0 / Passpoint, RADIUS MAC authentication and CoA/Disconnect, MAC-based VLANs
-  (Virtual Network Override), Lock to AP, guest restrictions without the portal, SNMP
-  monitoring, TDLS and Country IE, auto-channel limits, DFS radar reporting
+- ✅ WPA-Enterprise (802.1X, WPA2 and WPA3) with the controller's RADIUS profile, RADIUS MAC
+  authentication, accounting and CoA/Disconnect; Multicast Suppression (both modes)
+- ✅ Hotspot 2.0 / Passpoint, MAC-based VLANs (Virtual Network Override), Lock to AP, guest
+  restrictions, TDLS and Country IE
+- ⚪ SNMP monitoring, auto-channel limits, DFS radar reporting
 - ⚪ New in 1.0.2: remote logging to the syslog server set in the controller (the plain
   kind; UniFi's encrypted logging is not supported); WPA2 networks no longer offer the extra
   `WPA-PSK-SHA256` mode that some older Apple devices refuse, matching a real UniFi AP
