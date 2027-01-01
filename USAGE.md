@@ -875,6 +875,11 @@ wired clients and offer no per-port settings, or not read the port table at all.
 controller has adopted a device under this identity yet, and it needs Network 8.1.127 or newer;
 the same fallback applies.
 
+No profile selects `ufmodel/u6m.lua` by itself: the **U6 Mesh**, UniFi's outdoor WiFi 6 AP with **one** socket, is a
+choice for one-socket boards such as the Cudy AP3000 Outdoor v1. Adopted in the VM lab on 2027-01-01 (controller 10.6.106):
+one port in the Ports view, the board's own streams, WiFi on a VLAN, no update offer. The controller keeps the model an AP
+was adopted with, so to change the identity of an adopted AP, Forget it first. Airtime Fairness is not offered for this model.
+
 ### `/etc/config/openuf` (package installs)
 
 On a package install the configuration is UCI, and whenever `/etc/config/openuf` has a

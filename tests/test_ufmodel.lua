@@ -157,6 +157,15 @@ return {
 		end
 	},
 	{
+		name = "ufmodel: u6m is the U6 Mesh with the catalog's bare firmware version",
+		fn = function()
+			-- The one-socket outdoor WiFi 6 identity; U6MP is the two-socket Pro.
+			local uap = dofile(UFMODEL_DIR .. "/u6m.lua")
+			assert_eq(uap.model, "U6M"); assert_eq(uap.platform, "U6M")
+			assert_eq(uap.fw.pre, "U6M.")
+		end
+	},
+	{
 		name = "ufmodel: every identity has every field the validated u6iw identity has",
 		fn = function()
 			-- u6iw is the identity validated end-to-end and the one

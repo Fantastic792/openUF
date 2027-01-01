@@ -50,6 +50,8 @@
 	              two sockets ← the Deco M5 and M4R maps; ⚠️ adopted once (M4R v1)
 	  u6mp.lua  — presents as U6 Mesh Pro (U6MP), the WiFi 6 AP with two
 	              sockets ← the OpenWrt One map; ⚠️ not yet adopted
+	  u6m.lua   — presents as U6 Mesh (U6M), the outdoor WiFi 6 AP with one
+	              socket ← no map; a choice for one-socket outdoor boards
 	  uapg1-lr.lua — presents as UAP-LR (BZ2LR), single-radio 2.4 GHz ← the
 	              WR1043ND v2 and generic single-band maps; ⚠️ BZ2-era model
 	  uapg1.lua — presents as UAP Gen1 (BZ2); ⚠️ BZ2-era model

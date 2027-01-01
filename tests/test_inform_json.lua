@@ -536,7 +536,7 @@ return {
 		-- older one shows an update offer that never goes away.
 		name = "ufmodel: the U6 identities are on the catalog's build of 2026-12-31",
 		fn = function()
-			for _, m in ipairs({"u6iw", "u6mp"}) do
+			for _, m in ipairs({"u6iw", "u6mp", "u6m"}) do
 				local fw = dofile("openuf/ufmodel/" .. m .. ".lua").fw
 				assert_eq(fw.ver, "8.9.6.21891", m)
 				assert_eq(fw.buildtime, "261217.1808", m .. ": that build's stamp")
