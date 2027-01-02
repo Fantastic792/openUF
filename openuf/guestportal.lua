@@ -658,6 +658,10 @@ function M.reconcile(spec, vaps, macs, selfrun, garden)
 	stmts[#stmts + 1] = authorized_stmt(macs)
 	if portal then
 		if selfrun then stmts[#stmts + 1] = SELFRUN_RULE:format(T) end
+		-- M.PORT listens on every address: let only the marked frames in.
+		stmts[#stmts + 1] = "add chain " .. M.NAT_TABLE .. " inp { type filter hook input priority -10; }"
+		stmts[#stmts + 1] = "add rule " .. M.NAT_TABLE .. " inp iifname != lo meta mark and 0xc0000000 != "
+			.. M.MARK_HTTP .. " tcp dport " .. M.PORT .. " drop"
 		-- The marked frames reach the bridge's own stack; send them to M.PORT.
 		stmts[#stmts + 1] = "add chain " .. M.NAT_TABLE .. " pre { type nat hook prerouting priority -101; }"
 		stmts[#stmts + 1] = "add rule " .. M.NAT_TABLE .. " pre meta mark and 0xc0000000 == " .. M.MARK_HTTP

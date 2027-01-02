@@ -600,6 +600,8 @@ return {
 			assert_not_nil(find(cmds, "add element bridge openuf_guest authorized { de:ad:be:ef:00:02 }"), "the ledger")
 			assert_not_nil(find(cmds, "meta mark and 0xc0000000 == 0x40000000 meta l4proto tcp redirect to :8820"),
 				"NAT to the answer's port")
+			assert_not_nil(find(cmds, "inp iifname != lo meta mark and 0xc0000000 != 0x40000000 tcp dport 8820 drop"),
+				"only redirected guest traffic reaches that port")
 			assert_eq(find(cmds, "443"), nil, "no HTTPS answer: 443 falls to the drop")
 		end
 	},
