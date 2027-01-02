@@ -27,8 +27,6 @@ What is open now, then what each version fixed.
 - **A VLAN you exclude on a LAN port is not kept off it** on boards with a DSA switch (most newer routers), when the port
   stays on the main network. Its tagged frames may still pass. Since 1.0.10 beta 5 the log says so. To keep a device
   away from your other networks, give its port a network of its own.
-- **The guest portal's helper (port 8820) answers on every address of the AP**, not only on
-  the guest network. A fix needs a guest-portal test on a router first.
 - **One report: an iPhone that roamed between an openUF AP and a stock U6+ within a second got
   no address** until the gateway was restarted. Not reproduced; the cause is not known.
 - **"Open UniFi Network" opens port 8443 on a UniFi OS controller**, because that is the link
