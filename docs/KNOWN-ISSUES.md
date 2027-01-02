@@ -24,6 +24,9 @@ What is open now, then what each version fixed.
 - **A WiFi on a VLAN has no network on a meshed Xiaomi AX3000T, Cudy AP3000 Outdoor or BT Home Hub 5A**, or when the
   cable is not in the port the profile names. Found by [DEEJCUK](https://github.com/DEEJCUK), in
   [yesrab/openUF issue 25](https://github.com/yesrab/openUF/issues/25). Fixed in 1.0.10 beta 4 (proven in the lab only).
+- **A VLAN you exclude on a LAN port is not kept off it** on boards with a DSA switch (most newer routers), when the port
+  stays on the main network. Its tagged frames may still pass. Since 1.0.10 beta 5 the log says so. To keep a device
+  away from your other networks, give its port a network of its own.
 - **The guest portal's helper (port 8820) answers on every address of the AP**, not only on
   the guest network. A fix needs a guest-portal test on a router first.
 - **One report: an iPhone that roamed between an openUF AP and a stock U6+ within a second got

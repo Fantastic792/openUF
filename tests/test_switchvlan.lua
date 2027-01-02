@@ -575,6 +575,23 @@ return {
 		end
 	},
 	{
+		name = "switchvlan/dsa: an excluded VLAN that cannot be kept off a br-lan socket is logged",
+		fn = function()
+			local function said(vlans)
+				local out, real = {}, io.stderr
+				io.stderr = {write = function(_, t) out[#out + 1] = tostring(t) end}
+				local ok, err = pcall(switchvlan.dsa_members, {enabled = true, ports = {[3] = {vlans = vlans}}}, DSA_CFG, "wan")
+				io.stderr = real
+				assert_true(ok, err)
+				return table.concat(out)
+			end
+			assert_true(said({[1] = "untagged", [88] = "exclude", [77] = "exclude"}):find("lan3: VLAN 77, 88 excluded", 1, true) ~= nil,
+				"both named, in order")
+			assert_eq(said({[1] = "exclude", [77] = "untagged", [88] = "exclude"}), "", "a moved socket is out of br-lan")
+			assert_eq(said({[1] = "untagged"}), "", "nothing excluded, nothing said")
+		end
+	},
+	{
 		name = "switchvlan/dsa: a port left on the management VLAN stays in br-lan",
 		fn = function()
 			local u = dsa_board()

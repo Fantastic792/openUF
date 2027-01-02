@@ -765,14 +765,23 @@ function M.dsa_members(sw, cfg, uplink_ifname)
 			io.stderr:write(("switchvlan: skipping port_idx %s (%s)\n")
 				:format(tostring(port_idx), why or "unmappable"))
 		else
-			local native, tagged = nil, {}
+			local native, tagged, excluded = nil, {}, {}
 			for vid, mode in pairs(p.vlans or {}) do
 				local n = tonumber(vid)
 				if n and mode == "untagged" and n ~= mgmt then
 					native = n
 				elseif n and mode == "tagged" and n ~= mgmt then
 					tagged[#tagged + 1] = n
+				elseif n and mode == "exclude" and n ~= mgmt then
+					excluded[#excluded + 1] = n
 				end
+			end
+			if not native and #excluded > 0 then
+				-- br-lan runs without vlan_filtering, so the switch does not
+				-- look at the tag of a frame it passes on.
+				table.sort(excluded)
+				io.stderr:write(("switchvlan: port %s: VLAN %s excluded -- not applied, "
+					.. "its tagged frames may still pass\n"):format(ifname, table.concat(excluded, ", ")))
 			end
 			if native then
 				out[native] = out[native] or {}
