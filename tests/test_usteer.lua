@@ -296,6 +296,35 @@ return {
 		end
 	},
 	{
+		-- hostapd's temporary name during a WiFi reload can stay in usteer's list (6401, 2027-01-02).
+		name = "selfcheck: an SSID without a name fails only while hostapd still has it",
+		fn = function()
+			local dir = os.tmpname()
+			os.remove(dir)
+			assert(os.execute("mkdir " .. dir))
+			local function put(name, body)
+				local f = assert(io.open(dir .. "/" .. name, "w"))
+				f:write("#!/bin/sh\n" .. body)
+				f:close()
+				os.execute("chmod +x " .. dir .. "/" .. name)
+			end
+			put("uci", "echo 1\n")
+			local function roam(live)
+				put("ubus", 'case "$*" in\n*local_info) printf \'{\\n\\t"hostapd.phy0-ap0": {\\n\\t\\t"ssid": "Home"\\n\\t},\\n'
+					.. '\\t"hostapd.tmp_1": {\\n\\t\\t"ssid": ""\\n\\t}\\n}\\n\' ;;\n'
+					.. '"list hostapd.tmp_1") exit ' .. (live and 0 or 4) .. " ;;\nesac\n")
+				local p = io.popen("PATH=" .. dir .. ":$PATH sh tools/selfcheck.sh roam 2>&1")
+				local out = p:read("*a")
+				p:close()
+				return out
+			end
+			local gone, live = roam(false), roam(true)
+			os.execute("rm -r " .. dir)
+			assert_contains(gone, "OK   usteer knows the name of every SSID here", "gone from hostapd: fine")
+			assert_contains(live, "FAIL usteer has no name for an SSID", "still there: reported")
+		end
+	},
+	{
 		name = "usteer: watchdog restarts a daemon that has no name for a running SSID, three times at most",
 		fn = function()
 			with_usteer(function(db, cmds)

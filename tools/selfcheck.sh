@@ -456,7 +456,10 @@ if want roam; then
 	elif ! mine=$(ubus -t 3 call usteer local_info 2>/dev/null); then
 		fail "usteer does not answer -- /etc/init.d/usteer restart"
 	else
-		if echo "$mine" | grep -q '"ssid": ""'; then
+		# usteer can keep hostapd's temporary name from a WiFi reload: only one hostapd still has counts.
+		nameless=$(echo "$mine" | awk -F'"' '/^\t"hostapd/ { n = $2 } /"ssid": ""/ { print n }' | while read -r n; do
+			ubus list "$n" >/dev/null 2>&1 && echo "$n"; done)
+		if [ -n "$nameless" ]; then
 			fail "usteer has no name for an SSID, so nobody is steered on it -- openUF restarts usteer within about 3 minutes; if this stays: /etc/init.d/usteer restart"
 		else ok "usteer knows the name of every SSID here"; fi
 		peers=$(ubus -t 3 call usteer remote_hosts 2>/dev/null | sed -n 's/^	"\(.*\)": {.*/\1/p')
