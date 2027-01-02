@@ -49,7 +49,7 @@ here (some have upstream's own results, [see here](TESTING.md#inherited-results-
 - ✅ One-hop mesh: the AP switches to a wireless uplink when its cable goes and back when it
   returns, with a loop guard; cold boot without a cable
 - 🧪 Multi-hop mesh
-- ✅ Fast roaming (802.11r) between openUF APs, also on a WiFi with a VLAN (needs 1.0.10 beta 5: before, a phone
+- ✅ Fast roaming (802.11r) between openUF APs, also on a WiFi with a VLAN (needs 1.0.10: before, a phone
   could be without data for minutes after the move)
 - ⚪ Fast roaming to and from genuine UniFi APs, through
   [d-malinowski's rrb-unifi translator](https://github.com/d-malinowski/unifi-openwrt-roaming); a user reports that it
@@ -58,7 +58,7 @@ here (some have upstream's own results, [see here](TESTING.md#inherited-results-
 **Statistics**
 - ✅ Clients with WiFi Experience, radios and channel use, the uplink, wired hosts per port,
   neighbouring APs and RF scans
-- ⚪ New in 1.0.2: each client's channel width (20/40/80/160 MHz) in the client panel,
+- ✅ New in 1.0.2: each client's channel width (20/40/80/160 MHz) in the client panel,
   which showed 20 MHz for everyone before
 
 **Install**
@@ -105,7 +105,7 @@ release and may break things.
   the settings checked on two routers, not with a device)
 - ✅ Port VLANs and WiFi on a VLAN work beside your own `config bridge-vlan` list on `br-lan` (beta 2)
 - ⚪ WPA-Enterprise and RADIUS MAC login on OpenWrt 24.10 (beta 2)
-- ⚪ The controller shows the WiFi generation a device joined with, also while it is quiet (beta 2)
+- ✅ The controller shows the WiFi generation a device joined with, also while it is quiet (beta 2)
 - 🧪 A WiFi on a VLAN works on a meshed Xiaomi AX3000T, Cudy AP3000 Outdoor or BT Home Hub 5A, and whichever port
   the cable is in (since 1.0.10 beta 4)
 - ⚪ Private keys with a VLAN no longer take all WiFi down where the driver cannot do them (since 1.0.10 beta 4)

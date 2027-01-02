@@ -33,7 +33,7 @@
 
 ---
 
-**Status: young, and still changing.** The stable version is 1.0.9; 1.0.10 is in beta. We test on two routers
+**Status: young, and still changing.** The newest version is 1.0.10. We test on two routers
 and in a virtual lab. Read the [known issues](#known-issues) before people depend on this WiFi.
 Not affiliated with Ubiquiti.
 
@@ -65,29 +65,26 @@ More: [all screenshots](docs/SCREENSHOTS.md)
 | | What works |
 |---|---|
 | **Setup** | ✅ Found by the controller and adopted with one click · ✅ A simple page on the AP · ✅ Updates from our package feed |
-| **WiFi** | ✅ WPA2, WPA3, Enhanced Open · ✅ A VLAN per WiFi · ✅ Private pre-shared keys · ✅ Channel, width and power · ✅ Schedules · ✅ Speed limits · 🧪 WPA-Enterprise · ⚪ Passpoint |
+| **WiFi** | ✅ WPA2, WPA3, Enhanced Open · ✅ A VLAN per WiFi · ✅ Private pre-shared keys · ✅ Channel, width and power · ✅ Schedules · ✅ Speed limits · ✅ WPA-Enterprise · ✅ Passpoint |
 | **Roaming** | ✅ Fast roaming between openUF APs · ✅ Band steering · ✅ Minimum RSSI · ⚪ Fast roaming with real UniFi APs (a user [reports it works](https://github.com/Fantastic792/openUF/issues/3)) |
 | **Mesh** | ✅ An AP goes to the mesh when its cable fails, and back when it returns · 🧪 More than one hop |
 | **Guests** | ✅ UniFi's guest portal, with limits per guest |
-| **LAN ports** | ✅ A VLAN per port (needs the 1.0.10 beta; in 1.0.9 such a port has no connection) |
+| **LAN ports** | ✅ A VLAN per port, and port off and on (from 1.0.10) |
 | **In the controller** | ✅ Clients, WiFi Experience, channel use, neighbours, Locate, block a client |
 
 More: [every feature and its test state](docs/FEATURES.md)
 
-### New in the 1.0.10 beta
+### New in 1.0.10
 
-- ✅ Turn a LAN port off and on from the controller
-- ✅ WiFi schedules stay off when they should, also after a restart without the controller
+- ✅ Turn a LAN port off and on, or give it a VLAN, from the controller
+- ✅ See the IP address and VLAN of every WiFi client
 - ✅ An AP goes to the mesh when its cable has link but no network behind it
+- ✅ Phones move between APs on a VLAN WiFi without a gap
 - 🧪 Update openUF with the controller's own **Update** button (off until you turn it on)
-- 🧪 See the IP address and VLAN of every WiFi client
 - 🧪 openUF comes back by itself after an OpenWrt update
 - 🧪 OpenWrt 24.10 routers can be adopted
 
-This is a test release, so things may break. More:
-[beta 2](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta2.md) ·
-[beta 1](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta1.md) ·
-[all details](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta1_details.md)
+More: [what changed in 1.0.10](docs/release-notes/1.0.10.md)
 
 ## Install
 
@@ -144,13 +141,11 @@ More: [all results, and what earlier projects reported](docs/TESTING.md)
 
 ## Known issues
 
-- **A WiFi set to WPA1 has no password in 1.0.9**, so anyone nearby can join. Set it to WPA2. Fixed in the beta.
+- **On 1.0.9 or older? Update.** There a WiFi set to WPA1 has no password, and a LAN port with its own VLAN has no
+  connection. Both are fixed in 1.0.10.
 - **WiFi schedules can run at the wrong hours** when the controller has an old time zone name. See the tip above.
-- **A LAN port with its own VLAN has no connection in 1.0.9**, and a port turned off in UniFi stays on. Fixed in the
-  beta.
-- **On OpenWrt 24.10, 1.0.9 can hang at "Adopting".** Fixed in the beta (tested in the lab only).
+- **A VLAN you exclude on a LAN port is not kept off it** on most newer routers. The log says so.
 - **Fast roaming *to* a UniFi Dream Machine 7 can fail.** A user reported it, also with real UniFi APs.
-- **The guest portal's helper (port 8820)** answers on every address of the AP, not only for guests.
 - **One iPhone got no address** after it roamed between an openUF AP and a UniFi U6+. The cause is not known.
 - **"Open UniFi Network" opens the wrong port on UniFi OS.** Use the **UniFi OS (port 443)** button beside it.
 - **India as the site's country:** channels 52 to 144 can't be used.
@@ -164,7 +159,7 @@ Any dual-band OpenWrt router with enough space can work. These have their own pr
 | Router | State |
 |---|---|
 | JioRouter AX6000 JIDU6401 and its family | ✅ JIDU6401 tested here |
-| Cudy AP3000 Outdoor v1 | A user runs three (profile in the 1.0.10 beta) |
+| Cudy AP3000 Outdoor v1 | A user runs three (profile from 1.0.10) |
 | JioRouter JIDU6101, Xiaomi AX3000T, TP-Link Archer C5 v1, TL-WDR3500 v1, Deco M4R, BT Home Hub 5A | Worked for earlier projects, not tested here |
 | OpenWrt One, Linksys WRT3200ACM, TP-Link Archer A7 and C7, Deco M5, Dynalink DL-WRX36, and more | Profile only, never run by us |
 

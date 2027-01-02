@@ -13,8 +13,8 @@ d-malinowski's [rrb-unifi](https://github.com/d-malinowski/unifi-openwrt-roaming
 (USAGE.md § 6) at a pinned release: `tests/test_rrb_unifi_compat.lua` runs that plugin through
 this tree's hook on every suite run, and `tools/rrb-unifi-compat.sh` checks his latest release
 both ways before the pin moves. Status here: unit-tested through `apply_config`; a log-only plugin has run on a real AP; the
-rrb-unifi plugin ran on its author's BT Home Hub 5A against a U7 Lite. ⚠️ No plugin that changes
-hostapd behaviour has run on this tree's own APs yet.
+rrb-unifi plugin ran on its author's BT Home Hub 5A against a U7 Lite. A test plugin that changes
+hostapd settings has run on a JioRouter JIDU6401 (both radios).
 
 ## The contract
 

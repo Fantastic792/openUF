@@ -6,10 +6,8 @@ What is open now, then what each version fixed.
 
 ## Open now
 
-- **A WiFi set to WPA1 comes up with no password in 1.0.9**, so anyone nearby can join. Set it to WPA2 in the
-  controller. Fixed in the 1.0.10 beta.
-- **Band Steering can disconnect devices on OpenWrt 25.12**, in 1.0.9 and 1.0.10 beta 1: the newer steering service
-  (usteer, December 2026) drops a 2.4 GHz device that does not move. Turn Band Steering off until you have beta 2.
+- **On 1.0.9 or older, a WiFi set to WPA1 has no password**, so anyone nearby can join. And **Band Steering can disconnect
+  devices on OpenWrt 25.12** with the newer steering service (usteer, December 2026). Both are fixed in 1.0.10: update.
 - **A WiFi schedule can run at the wrong hours when the controller has an old time zone name**, such as
   `Asia/Calcutta`. Seen with the linuxserver.io controller image (Network 10.6.106): it has no data for the old
   name and sends the AP no time zone, so the AP keeps the one it had, often UTC. Pick the current name
@@ -21,11 +19,8 @@ What is open now, then what each version fixed.
 - **Private pre-shared keys with a VLAN need a WiFi driver that lists `AP/VLAN`** in `iw phy`. Reported for the
   same feature elsewhere on ath11k (Linksys MX8500), whose standard driver does not. Up to 1.0.10 beta 2 one such key
   takes down every WiFi of that radio. Since beta 4 those keys are left out, the log says so, and the rest stays up.
-- **A WiFi on a VLAN has no network on a meshed Xiaomi AX3000T, Cudy AP3000 Outdoor or BT Home Hub 5A**, or when the
-  cable is not in the port the profile names. Found by [DEEJCUK](https://github.com/DEEJCUK), in
-  [yesrab/openUF issue 25](https://github.com/yesrab/openUF/issues/25). Fixed in 1.0.10 beta 4 (proven in the lab only).
 - **A VLAN you exclude on a LAN port is not kept off it** on boards with a DSA switch (most newer routers), when the port
-  stays on the main network. Its tagged frames may still pass. Since 1.0.10 beta 5 the log says so. To keep a device
+  stays on the main network. Its tagged frames may still pass. Since 1.0.10 the log says so. To keep a device
   away from your other networks, give its port a network of its own.
 - **One report: an iPhone that roamed between an openUF AP and a stock U6+ within a second got
   no address** until the gateway was restarted. Not reproduced; the cause is not known.
@@ -93,10 +88,19 @@ What is open now, then what each version fixed.
 - **VLAN on a LAN port** of a router with a swconfig switch never reached the uplink cable.
 - **A damaged settings file** took WiFi down.
 
-**Fixed in beta 5** ([notes](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta5.md)), on a real router:
+**Fixed in beta 4** ([notes](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_beta4.md)), in the lab only:
+
+- **A WiFi on a VLAN had no network on a meshed Xiaomi AX3000T, Cudy AP3000 Outdoor or BT Home Hub 5A**, or when the
+  cable is not in the port the profile names. Found by [DEEJCUK](https://github.com/DEEJCUK), in
+  [yesrab/openUF issue 25](https://github.com/yesrab/openUF/issues/25).
+
+**Fixed in release candidate 1** ([notes](https://github.com/Fantastic792/openUF/blob/beta/docs/release-notes/1.0.10_rc1.md)), on a real router:
 
 - **Moving between two APs on a WiFi with a VLAN** could leave a phone without data for up to 5 minutes.
 - **Passpoint** could take every WiFi of a radio off the air.
+- **UniFi discovery** never answered on many routers with a package install.
+- **Remote logging** stayed on after you turned it off.
+- **The guest portal's helper (port 8820)** answered everyone, not only guests.
 
 Still open:
 
