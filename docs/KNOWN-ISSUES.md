@@ -58,8 +58,8 @@ What is open now, then what each version fixed.
 - **Silent disconnects.** Minimum RSSI and load balance disconnect clients without a log line.
 - **Re-adoption.** After a Forget, a `set-inform` sent while the reset's own one is pending
   is overwritten, and the `ubnt` account is locked only when openUF next restarts.
-- **Mesh switch time.** After the cable goes, the mesh link started 15 to 22 s later instead of
-  10. Fixed in 1.0.10 alpha 7: 11 to 12 s in the lab, not measured on a router yet.
+- **Mesh switch time.** After the cable goes, an AP has no network for about 18 s (measured on a router): 11 s until it
+  is sure, then its 5 GHz radio restarts.
 - **IPv6-only controller.** The controller's wake-up call (STUN) works over IPv4 only. Without
   it a click in the controller waits for the AP's next report, a few seconds.
 - **ath10k radios and background scans.** The firmware of some of these chips (QCA9882) can
