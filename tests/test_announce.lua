@@ -574,6 +574,36 @@ return {
 		end
 	},
 	{
+		name = "announce: the settings come from /etc/config/openuf when the package has them there",
+		fn = function()
+			-- The package ships conf.lua with the generic profile (eth1) and
+			-- the real one in UCI: read from conf.lua alone, a DSA board has
+			-- no eth1, and was never announced nor answered a request.
+			local orig_dofile, orig_dev = dofile, rawget(_G, "dev")
+			local custom
+			rawset(_G, "dofile", function(path)
+				if path == "conf.lua" then
+					rawset(_G, "dev", {conf = {net = {lan_cpueth = "eth1"}}, openuf = {uap = {ufmodel = "generic"}}})
+				elseif path == "uciconf.lua" then
+					return {apply = function()
+						rawset(_G, "dev", {conf = {net = {lan_cpueth = "br-lan"}}, openuf = {uap = {ufmodel = "u6iw"}}})
+						return custom
+					end}
+				else
+					return {file = path}
+				end
+			end)
+			local ok, err = pcall(function()
+				assert_eq(announce._load_settings().file, "ufmodel/u6iw.lua", "the model UCI names")
+				assert_eq(rawget(_G, "dev").conf.net.lan_cpueth, "br-lan", "the interface UCI names")
+				custom = {platform = "own"}
+				assert_eq(announce._load_settings().platform, "own", "a custom identity is used as it is")
+			end)
+			rawset(_G, "dofile", orig_dofile); rawset(_G, "dev", orig_dev)
+			if not ok then error(err, 0) end
+		end
+	},
+	{
 		name = "announce: an address found behind an empty br-lan is not remembered",
 		fn = function()
 			-- DHCP on br-lan starts while the bridge of a VLAN WiFi has an

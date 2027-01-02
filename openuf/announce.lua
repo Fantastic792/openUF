@@ -605,6 +605,14 @@ function M.run(cfg)
 	end
 end
 
+-- Load dev and config as inform.lua does: conf.lua, then /etc/config/openuf
+-- over it (the package keeps the board's profile there). Returns the identity.
+function M._load_settings()
+	dofile("conf.lua")
+	local custom_uap = dofile("uciconf.lua").apply()
+	return custom_uap or dofile("ufmodel/" .. dev.openuf.uap.ufmodel .. ".lua")
+end
+
 -- ─── Script entry point ───────────────────────────────────────────────────────
 -- When run directly (lua announce.lua from the openuf/ directory), load config
 -- and start the main loop. When loaded as a module via dofile/require, the
@@ -613,10 +621,7 @@ end
 if not OPENUF_TEST_MODE then
 	local ok, err = pcall(function()
 		if not ufpkt then dofile("lib/lib.lua") end
-		dofile("conf.lua")
-
-		local ufhw = {}
-		ufhw.uap = dofile("ufmodel/" .. dev.openuf.uap.ufmodel .. ".lua")
+		local ufhw = {uap = M._load_settings()}
 
 		local iface = dev.conf.net.lan_cpueth or "br-lan" -- audit F-8
 		-- nil when unreadable: nothing is announced until _refresh finds them.
