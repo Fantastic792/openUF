@@ -397,7 +397,8 @@ return {
 			assert_eq(cmds[#cmds], "/etc/init.d/log restart >/dev/null 2>&1", "logd restarted")
 			assert_false(sysconf.apply_syslog(on), "same push: no write")
 			assert_eq(#commits, 1, "one commit")
-			with_stderr(function() assert_true(sysconf.apply_syslog({enabled = false}), "restored") end)
+			-- Network 10.6 turns it off by leaving every syslog.* line out (2027-01-02).
+			with_stderr(function() assert_true(sysconf.apply(sysconf.parse(CAPTURE)).syslog, "restored") end)
 			assert_eq(sec.log_ip, "192.0.2.5", "board's own ip back")
 			assert_nil(sec.log_port, "no port of its own: deleted")
 			assert_nil(sec.log_proto, "nor proto")

@@ -411,10 +411,11 @@ end
 -- logd's remote target <- the pushed syslog block. Written only when it
 -- differs; the board's own log_ip/log_port are stamped once and put back
 -- when the controller turns it off (or asks for encrypted syslog, which logd
--- cannot send). Absent block: nothing. Returns true when something was written.
+-- cannot send). Network 10.6 turns it off by leaving the block out, so absent
+-- means off. Returns true when something was written.
 local LOG_OPTS = {"log_ip", "log_port", "log_proto"}
 function M.apply_syslog(sl)
-	if type(sl) ~= "table" then return false end
+	sl = type(sl) == "table" and sl or {}
 	local want
 	if sl.enabled and not sl.encrypt then
 		local port = sl.port
